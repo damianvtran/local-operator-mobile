@@ -136,3 +136,39 @@ describe("lazy expo-location boundary", () => {
 		);
 	});
 });
+
+describe("captureOnce minRecordedAtMs freshness floor (M2)", () => {
+	it("rejects pre-prompt last-known cached fixes instead of returning guaranteed 409 bytes", async () => {
+		const promptMs = Date.now();
+		const prePromptTs = promptMs - 20_000;
+		const mod = fakeModule({
+			getCurrentPositionAsync: vi.fn(async () =>
+				position({ timestamp: prePromptTs }),
+			),
+			getLastKnownPositionAsync: vi.fn(async () =>
+				position({ timestamp: prePromptTs }),
+			),
+		});
+		const adapter = createLocationSensorAdapter(async () => mod);
+		await expect(
+			adapter.captureOnce("balanced", 100, { minRecordedAtMs: promptMs }),
+		).rejects.toBeInstanceOf(LocationCaptureError);
+		expect(mod.getLastKnownPositionAsync).toHaveBeenCalledTimes(1);
+	});
+
+	it("accepts last-known fix newer than prompt created_at_ms inside bounded budget", async () => {
+		const promptMs = Date.now() - 5_000;
+		const freshTs = promptMs + 1_000;
+		const mod = fakeModule({
+			getCurrentPositionAsync: vi.fn(() => new Promise<never>(() => {})),
+			getLastKnownPositionAsync: vi.fn(async () =>
+				position({ timestamp: freshTs }),
+			),
+		});
+		const adapter = createLocationSensorAdapter(async () => mod);
+		const fix = await adapter.captureOnce("balanced", 50, {
+			minRecordedAtMs: promptMs,
+		});
+		expect(fix.recordedAtMs).toBe(freshTs);
+	});
+});

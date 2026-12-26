@@ -57,8 +57,10 @@ export interface LocationModuleLike {
  *  (CoreLocation error descriptions can embed coordinates). */
 export class LocationCaptureError extends Error {
 	override readonly name = "LocationCaptureError";
-	constructor(readonly reason: "timeout" | "fix_failed" | "unavailable") {
+	readonly reason: "timeout" | "fix_failed" | "unavailable";
+	constructor(reason: "timeout" | "fix_failed" | "unavailable") {
 		super(`location capture failed: ${reason}`);
+		this.reason = reason;
 	}
 }
 
@@ -160,9 +162,12 @@ export function createLocationSensorAdapter(
 		async captureOnce(
 			precision: LocationPrecision,
 			timeoutMs: number,
+			options?: { minRecordedAtMs?: number },
 		): Promise<LocationFix> {
 			const mod = await getModule();
 			if (mod === null) throw new LocationCaptureError("unavailable");
+			const minRecordedAtMs = options?.minRecordedAtMs ?? 0;
+			const deadlineAt = Date.now() + Math.max(20, timeoutMs);
 			const accuracy =
 				precision === "coarse"
 					? mod.LocationAccuracy.Low
@@ -215,23 +220,31 @@ export function createLocationSensorAdapter(
 						// Location from a tool capture: fail honestly to `location_cancel`.
 						mayShowUserSettingsDialog: false,
 					}),
-					timeoutMs,
+					Math.max(20, deadlineAt - Date.now()),
 				);
-				return toFix(pos, reduced);
+				const fresh = toFix(pos, reduced);
+				// A cached position returned by getCurrentPositionAsync before the prompt
+				// was created is guaranteed to fail broker freshness (rm >= created_at_ms).
+				if (fresh.recordedAtMs >= minRecordedAtMs) return fresh;
 			} catch {
-				// Bounded last-known fallback, strictly limited to maxAge 45 s and
-				// carrying its REAL timestamp so the broker's freshness window still
-				// governs admission. Never fabricate a fresh timestamp on old bytes.
-				try {
-					const last = await mod.getLastKnownPositionAsync({
-						maxAge: 45_000,
-					});
-					if (last !== null) return toFix(last, reduced);
-				} catch {
-					/* fall through to typed failure */
-				}
-				throw new LocationCaptureError("fix_failed");
+				/* fall through to bounded last-known fallback */
 			}
+			// Bounded last-known fallback inside the SAME deadline budget (never outside
+			// `withTimeout`), carrying its REAL timestamp and filtered against
+			// `minRecordedAtMs` so a pre-prompt cached fix is never submitted. Never
+			// fabricate a fresh timestamp on old bytes.
+			try {
+				const last = await withTimeout(
+					mod.getLastKnownPositionAsync({ maxAge: 45_000 }),
+					Math.max(50, deadlineAt - Date.now()),
+				);
+				if (last !== null && last.timestamp >= minRecordedAtMs) {
+					return toFix(last, reduced);
+				}
+			} catch {
+				/* fall through to typed failure */
+			}
+			throw new LocationCaptureError("fix_failed");
 		},
 
 		async openSystemSettings(): Promise<void> {

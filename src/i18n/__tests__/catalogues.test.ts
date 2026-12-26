@@ -250,7 +250,7 @@ const NAMESPACES = [
 		name: "mobile.places",
 		messages: places,
 		context: placesContext,
-		expected: 53,
+		expected: 75,
 	},
 	{
 		name: "mobile.projects",

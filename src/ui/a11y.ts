@@ -1059,13 +1059,16 @@ export const CONTROL = {
 	locationBannerCancel: "location-banner-cancel",
 	locationBannerRetry: "location-banner-retry",
 	placesLazyExpand: "places-lazy-expand",
-	locationBannerResume: "location-banner-resume",
 	locationSettingsRevoke: "location-settings-revoke",
 	locationSettingsNetworkApprox: "location-settings-network-approx",
 	locationSettingsPrecisionCoarse: "location-settings-precision-coarse",
 	locationSettingsPrecisionBalanced: "location-settings-precision-balanced",
 	locationSettingsPrecisionPrecise: "location-settings-precision-precise",
 	locationSettingsOsSettings: "location-settings-os-settings",
+	locationSettingsBlockRequests: "location-settings-block-requests",
+	locationSettingsAllowRequests: "location-settings-allow-requests",
+	locationSettingsRetry: "location-settings-retry",
+	locationSettingsPrecisionGroup: "location-settings-precision-group",
 } as const;
 
 /**
@@ -1694,6 +1697,8 @@ export const SURFACE = {
 	placesCard: "places-card",
 	placesWarning: "places-warning",
 	placesStubNotice: "places-stub-notice",
+	placesAttribution: "places-attribution",
+	locationConsentSummary: "location-consent-summary",
 	locationBanner: "location-banner",
 	locationSettings: "location-settings",
 } as const;

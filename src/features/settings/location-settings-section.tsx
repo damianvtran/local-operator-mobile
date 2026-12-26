@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { useConnection } from "@/features/auth/connection-provider";
 import { SwitchRow } from "@/features/sessions/sidebar-view-controls";
 import { t } from "@/i18n";
 import { locationConsentViewFromSummary } from "@/location/consent-model";
 import { loadLocalIdentityFacts } from "@/location/local-identity";
-import { setLocationDeviceIdentity } from "@/location/location-store";
 import type { LocationPrecision } from "@/location/types";
 import type { LocationConsentSummary, RelayEndpoints } from "@/relay";
 import { CONTROL, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
 import { SectionHeader } from "@/ui/components/section-header";
+import { Segmented } from "@/ui/components/segmented";
 
 type LocationEndpoints = Pick<
 	RelayEndpoints,
@@ -18,210 +18,307 @@ type LocationEndpoints = Pick<
 >;
 
 /**
- * Settings → Location controls:
- * - remembers Layer-1 status on THIS device (`GET /api/location-consent`);
- * - per-device `Revoke on this device` (`block_all: false` — never a hard block);
- * - explicit opt-in `Allow approximate network location` switch (with cellular/VPN note);
- * - default precision selector (`Coarse` / `Balanced` / `Precise`);
- * - OS location settings link (`Linking.openSettings()`).
+ * Settings → Location controls (D3/C1/C3/S-2):
+ * - `ask|allow|deny` truth: `deny` shows explicit blocked state with Allow
+ *   (`all_devices: true, block_all: false` → Phase A `revoke_all(block_all=False)`
+ *   sets `location_access="ask"`), never misreporting as remembered/not-yet-asked;
+ * - failed GET never paints `not_remembered` and offers a Retry button;
+ * - failed writes name the failed action (`change_failed` / `revoke_failed`);
+ * - `block_all: true` Block requests kill switch (S-2) + per-device Revoke;
+ * - precision uses house `Segmented` radio group (D9).
  */
 export const LocationSettingsSection = ({
 	endpoints: injectedEndpoints,
 }: {
 	endpoints?: LocationEndpoints | null;
-}) => {
+} = {}) => {
 	const connection = useConnection();
 	const endpoints =
 		injectedEndpoints !== undefined ? injectedEndpoints : connection.relay();
-
 	const [summary, setSummary] = useState<LocationConsentSummary | null>(null);
-	const [localIds, setLocalIds] = useState<{
-		installId: string | null;
-		pushDeviceId: string | null;
-		operatorDeviceId: string | null;
-	}>({ installId: null, pushDeviceId: null, operatorDeviceId: null });
-	const [headers, setHeaders] = useState<Record<string, string>>({});
-	const [loaded, setLoaded] = useState(false);
+	const [identity, setIdentity] = useState<{
+		installId?: string | null;
+		pushDeviceId?: string | null;
+		operatorDeviceId?: string | null;
+	}>({});
+	const headersRef = useRef<Record<string, string>>({});
+	const [loadFailed, setLoadFailed] = useState(false);
+	const [changeFailed, setChangeFailed] = useState(false);
+	const [revokeFailed, setRevokeFailed] = useState(false);
+	const [revokedDone, setRevokedDone] = useState(false);
 	const [busy, setBusy] = useState(false);
-	const [failed, setFailed] = useState(false);
-	const [revokedNotice, setRevokedNotice] = useState(false);
+	// S-4/N4 guard: synchronous ref lock prevents sub-frame double taps while busy.
+	const busyRef = useRef(false);
 
-	const refresh = useCallback(
-		async (activeHeaders: Record<string, string>) => {
-			if (endpoints === null) {
-				setLoaded(true);
-				return;
-			}
-			try {
-				const next = await endpoints.locationConsent({
-					headers: activeHeaders,
-				});
-				setSummary(next);
-				setFailed(false);
-				if (next.this_device_id) {
-					setLocationDeviceIdentity(next.this_device_id, [
-						activeHeaders["X-Lop-Device"] ?? "",
-					]);
-				}
-			} catch {
-				setFailed(true);
-			} finally {
-				setLoaded(true);
-			}
-		},
-		[endpoints],
-	);
+	const refresh = useCallback(async () => {
+		if (endpoints === null) return;
+		try {
+			const next = await endpoints.locationConsent({
+				headers: headersRef.current,
+			});
+			setSummary(next);
+			setLoadFailed(false);
+		} catch {
+			setLoadFailed(true);
+		}
+	}, [endpoints]);
 
 	useEffect(() => {
 		let cancelled = false;
-		void loadLocalIdentityFacts().then((bundle) => {
+		void loadLocalIdentityFacts().then((facts) => {
 			if (cancelled) return;
-			setHeaders(bundle.deviceHeaders);
-			setLocalIds({
-				installId: bundle.identity.installId ?? null,
-				pushDeviceId: bundle.identity.pushDeviceId ?? null,
-				operatorDeviceId: bundle.identity.operatorDeviceId ?? null,
-			});
-			void refresh(bundle.deviceHeaders);
+			headersRef.current = facts.deviceHeaders;
+			// S-4: identity stays component-local; never write shared locationStore.localIds.
+			setIdentity(facts.identity);
+			void refresh();
 		});
 		return () => {
 			cancelled = true;
 		};
 	}, [refresh]);
 
-	const runMutation = (work: () => Promise<unknown>) => {
-		if (busy || endpoints === null) return;
+	const runMutation = async (
+		fn: (
+			ep: LocationEndpoints,
+			opts: { headers: Record<string, string> },
+		) => Promise<unknown>,
+		onOk?: () => void,
+		isRevoke = false,
+	) => {
+		if (endpoints === null || busyRef.current) return;
+		busyRef.current = true;
 		setBusy(true);
-		setFailed(false);
-		void work()
-			.then(() => refresh(headers))
-			.catch(() => setFailed(true))
-			.finally(() => setBusy(false));
+		setChangeFailed(false);
+		setRevokeFailed(false);
+		try {
+			await fn(endpoints, { headers: headersRef.current });
+			// Set confirmation in the same commit as summary refresh so React
+			// never paints an intermediate not_remembered flash after Revoke.
+			setRevokedDone(isRevoke);
+			await refresh();
+			onOk?.();
+		} catch {
+			if (isRevoke) setRevokeFailed(true);
+			else setChangeFailed(true);
+		} finally {
+			busyRef.current = false;
+			setBusy(false);
+		}
 	};
 
-	const view = locationConsentViewFromSummary(summary, localIds);
-
-	const onRevoke = () => {
-		if (endpoints === null || busy) return;
-		setBusy(true);
-		setFailed(false);
-		void endpoints
-			.revokeLocationConsent({ headers })
-			.then(async () => {
-				setRevokedNotice(true);
-				await refresh(headers);
-			})
-			.catch(() => setFailed(true))
-			.finally(() => setBusy(false));
-	};
-
-	const onPrecision = (precision: LocationPrecision) => {
-		setRevokedNotice(false);
-		runMutation(
-			() =>
-				endpoints?.updateLocationConsent(
-					{ action: "set_precision", precision },
-					{ headers },
-				) ?? Promise.resolve(),
+	const view = locationConsentViewFromSummary(summary, identity);
+	const onRevokeDevice = () =>
+		void runMutation(
+			(ep, opts) =>
+				ep.revokeLocationConsent({
+					...opts,
+					allDevices: false,
+					blockAll: false,
+				}),
+			undefined,
+			true,
 		);
-	};
+	const onBlockAll = () =>
+		void runMutation(
+			(ep, opts) =>
+				ep.revokeLocationConsent({
+					...opts,
+					allDevices: true,
+					blockAll: true,
+				}),
+			undefined,
+			true,
+		);
+	const onAllowRequests = () =>
+		void runMutation(
+			(ep, opts) =>
+				ep.revokeLocationConsent({
+					...opts,
+					allDevices: true,
+					blockAll: false,
+				}),
+			() => setRevokedDone(false),
+			false,
+		);
+
+	const controlsDisabled = busy || endpoints === null || summary === null;
 
 	return (
-		<View className="gap-2">
+		<View className="gap-2" testID={SURFACE.locationSettings}>
 			<SectionHeader label={t("mobile.places.settings.title")} />
-			<View testID={SURFACE.locationSettings} className="gap-2">
-				{!loaded ? (
-					<Text className="text-body-sm text-ink-muted">
-						{t("mobile.places.settings.loading")}
+			<View className="gap-3">
+				{/* Status + C1 deny/remembered/not-asked + C3/D3 honest failure states. */}
+				<View className="gap-1">
+					{endpoints === null ? (
+						<Text className="text-body-sm text-ink-muted">
+							{t("mobile.places.settings.settings_unavailable")}
+						</Text>
+					) : summary === null && loadFailed ? (
+						<>
+							<Text className="text-body-sm text-danger">
+								{t("mobile.places.settings.load_failed")}
+							</Text>
+							<View className="flex-row">
+								<Button
+									testID={CONTROL.locationSettingsRetry}
+									label={t("mobile.places.retry")}
+									variant="outline"
+									size="sm"
+									onPress={() => void refresh()}
+								/>
+							</View>
+						</>
+					) : summary === null ? (
+						<Text className="text-body-sm text-ink-muted">
+							{t("mobile.places.settings.loading")}
+						</Text>
+					) : view.privacyAccess === "deny" ? (
+						<Text className="text-body-sm text-warning">
+							{t("mobile.places.settings.blocked")}
+						</Text>
+					) : revokedDone ? (
+						<Text className="text-body-sm text-success">
+							{t("mobile.places.settings.revoked_done")}
+						</Text>
+					) : view.rememberedOnThisDevice ? (
+						<Text className="text-body-sm text-ink">
+							{t("mobile.places.settings.remembered")}
+						</Text>
+					) : (
+						<Text className="text-body-sm text-ink-muted">
+							{t("mobile.places.settings.not_remembered")}
+						</Text>
+					)}
+					{revokeFailed ? (
+						<Text className="text-body-sm text-danger">
+							{t("mobile.places.settings.revoke_failed")}
+						</Text>
+					) : null}
+					<Text className="text-meta text-ink-muted">
+						{t("mobile.places.settings.revoke_help")}
 					</Text>
-				) : (
-					<Text className="text-body-sm text-ink-muted">
-						{view.rememberedOnThisDevice
-							? t("mobile.places.settings.remembered")
-							: t("mobile.places.settings.not_remembered")}
-					</Text>
-				)}
-				{revokedNotice ? (
-					<Text className="text-body-sm text-success">
-						{t("mobile.places.settings.revoked_done")}
-					</Text>
-				) : null}
+				</View>
 
-				<Button
-					testID={CONTROL.locationSettingsRevoke}
-					label={t("mobile.places.settings.revoke")}
-					variant="outline"
-					size="md"
-					disabled={busy || endpoints === null}
-					onPress={onRevoke}
-				/>
+				{/* Per-device revoke + hard block/allow (S-2). */}
+				<View className="gap-1.5">
+					<View className="flex-row flex-wrap gap-2">
+						<Button
+							testID={CONTROL.locationSettingsRevoke}
+							label={t("mobile.places.settings.revoke")}
+							variant="outline"
+							size="md"
+							disabled={controlsDisabled}
+							onPress={onRevokeDevice}
+						/>
+						{view.privacyAccess === "deny" ? (
+							<Button
+								testID={CONTROL.locationSettingsAllowRequests}
+								label={t("mobile.places.settings.allow_requests")}
+								variant="primary"
+								size="md"
+								disabled={controlsDisabled}
+								onPress={onAllowRequests}
+							/>
+						) : (
+							<Button
+								testID={CONTROL.locationSettingsBlockRequests}
+								label={t("mobile.places.settings.block_requests")}
+								variant="danger"
+								size="md"
+								disabled={controlsDisabled}
+								onPress={onBlockAll}
+							/>
+						)}
+					</View>
+					{view.privacyAccess === "deny" ? null : (
+						<Text className="text-meta text-ink-muted">
+							{t("mobile.places.settings.block_help")}
+						</Text>
+					)}
+				</View>
 
-				<SwitchRow
-					label={t("mobile.places.settings.network_approx")}
-					hint={t("mobile.places.settings.network_approx_help")}
-					value={view.networkApprox}
-					disabled={busy || endpoints === null}
-					testID={CONTROL.locationSettingsNetworkApprox}
-					onChange={(next) => {
-						setRevokedNotice(false);
-						runMutation(
-							() =>
-								endpoints?.updateLocationConsent(
+				{/* Per-device approximate network switch (C4/C5). */}
+				<View className="gap-1">
+					<SwitchRow
+						testID={CONTROL.locationSettingsNetworkApprox}
+						label={t("mobile.places.settings.network_approx")}
+						hint={t("mobile.places.settings.network_approx_help")}
+						value={summary !== null && view.networkApprox}
+						disabled={controlsDisabled}
+						onChange={(next) =>
+							void runMutation((ep, opts) =>
+								ep.updateLocationConsent(
 									{ action: "set_network_approx", enabled: next },
-									{ headers },
-								) ?? Promise.resolve(),
-						);
-					}}
-				/>
-
-				<Text className="text-body-sm font-semibold text-ink">
-					{t("mobile.places.settings.precision")}
-				</Text>
-				<View className="flex-row flex-wrap gap-2">
-					<Button
-						testID={CONTROL.locationSettingsPrecisionCoarse}
-						label={t("mobile.places.settings.precision_coarse")}
-						variant={view.precision === "coarse" ? "primary" : "outline"}
-						selected={view.precision === "coarse"}
-						size="md"
-						disabled={busy || endpoints === null}
-						onPress={() => onPrecision("coarse")}
-					/>
-					<Button
-						testID={CONTROL.locationSettingsPrecisionBalanced}
-						label={t("mobile.places.settings.precision_balanced")}
-						variant={view.precision === "balanced" ? "primary" : "outline"}
-						selected={view.precision === "balanced"}
-						size="md"
-						disabled={busy || endpoints === null}
-						onPress={() => onPrecision("balanced")}
-					/>
-					<Button
-						testID={CONTROL.locationSettingsPrecisionPrecise}
-						label={t("mobile.places.settings.precision_precise")}
-						variant={view.precision === "precise" ? "primary" : "outline"}
-						selected={view.precision === "precise"}
-						size="md"
-						disabled={busy || endpoints === null}
-						onPress={() => onPrecision("precise")}
+									opts,
+								),
+							)
+						}
 					/>
 				</View>
 
-				<Button
-					testID={CONTROL.locationSettingsOsSettings}
-					label={t("mobile.places.settings.os_settings")}
-					variant="outline"
-					size="md"
-					onPress={() => void Linking.openSettings().catch(() => undefined)}
-				/>
-				<Text className="text-body-sm text-ink-muted">
-					{t("mobile.places.settings.os_settings_help")}
-				</Text>
-				{failed ? (
+				{/* Precision house Segmented radio group (D9) with tight helper binding (N3). */}
+				<View className="gap-1.5">
+					<Text className="text-body-sm text-ink-muted">
+						{t("mobile.places.settings.precision")}
+					</Text>
+					<Segmented<LocationPrecision>
+						label={t("mobile.places.settings.precision")}
+						testID={CONTROL.locationSettingsPrecisionGroup}
+						value={view.precision}
+						disabled={controlsDisabled}
+						options={[
+							{
+								value: "coarse",
+								label: t("mobile.places.settings.precision_coarse"),
+								testID: CONTROL.locationSettingsPrecisionCoarse,
+							},
+							{
+								value: "balanced",
+								label: t("mobile.places.settings.precision_balanced"),
+								testID: CONTROL.locationSettingsPrecisionBalanced,
+							},
+							{
+								value: "precise",
+								label: t("mobile.places.settings.precision_precise"),
+								testID: CONTROL.locationSettingsPrecisionPrecise,
+							},
+						]}
+						onChange={(next) => {
+							if (next === view.precision) return;
+							void runMutation((ep, opts) =>
+								ep.updateLocationConsent(
+									{ action: "set_precision", precision: next },
+									opts,
+								),
+							);
+						}}
+					/>
+					<Text className="text-meta text-ink-muted">
+						{t("mobile.places.settings.precision_help")}
+					</Text>
+				</View>
+
+				{changeFailed ? (
 					<Text className="text-body-sm text-danger">
-						{t("mobile.places.settings.load_failed")}
+						{t("mobile.places.settings.change_failed")}
 					</Text>
 				) : null}
+
+				{/* OS app settings button + helper tightly bound below (N3/C10). */}
+				<View className="mt-1 gap-1">
+					<Button
+						testID={CONTROL.locationSettingsOsSettings}
+						label={t("mobile.places.settings.os_settings")}
+						variant="outline"
+						size="md"
+						onPress={() => {
+							void Linking.openSettings().catch(() => undefined);
+						}}
+					/>
+					<Text className="text-meta text-ink-muted">
+						{t("mobile.places.settings.os_settings_help")}
+					</Text>
+				</View>
 			</View>
 		</View>
 	);

@@ -5,10 +5,21 @@ import type { LocationConsentSummary } from "@/relay";
 import { knownLocalDeviceIds } from "./device-headers";
 import type { LocationPrecision } from "./types";
 
+/** Broker Layer-1 location consent gate name (`local_operator/harness/approval.py`
+ *  `LOCATION_CONSENT_GATE`, sent as `PendingRequest.title` by `ask_approval`). */
+export const LOCATION_CONSENT_GATE = "location data access";
+
+export function isLocationConsentApproval(
+	view: { kind: string; title: string } | null | undefined,
+): boolean {
+	return view?.kind === "approval" && view.title === LOCATION_CONSENT_GATE;
+}
+
 export interface LocationConsentView {
 	thisDeviceId: string | null;
 	/** True when this device's receipt entry exists, is not revoked, and has `device_gps`. */
 	rememberedOnThisDevice: boolean;
+	/** Per-device `network_approx` scope on THIS device's unrevoked receipt (never global OR). */
 	networkApprox: boolean;
 	precision: LocationPrecision;
 	privacyAccess: string;
@@ -22,6 +33,8 @@ export function locationConsentViewFromSummary(
 		operatorDeviceId?: string | null;
 	},
 ): LocationConsentView {
+	// S-4: match receipts ONLY against locally derived device ids (install/push/operator),
+	// never `summary.this_device_id` (which falls back to shared "relay-client").
 	const localIds = knownLocalDeviceIds(localIdentity);
 	const summaryThis =
 		summary &&
@@ -29,10 +42,16 @@ export function locationConsentViewFromSummary(
 		summary.this_device_id.length > 0
 			? summary.this_device_id
 			: null;
-	if (summaryThis !== null) localIds.add(summaryThis);
 
 	let remembered = false;
-	if (summary?.devices !== undefined) {
+	let networkApprox = false;
+	const precision: LocationPrecision =
+		summary?.privacy_location_precision ??
+		summary?.location_precision ??
+		"balanced";
+	const privacyAccess = summary?.privacy_location_access ?? "ask";
+
+	if (summary?.devices !== undefined && localIds.size > 0) {
 		const entries = Array.isArray(summary.devices)
 			? summary.devices.map((d) => [d.device_id ?? "", d] as const)
 			: Object.entries(summary.devices);
@@ -44,54 +63,19 @@ export function locationConsentViewFromSummary(
 			const isRevoked =
 				entry.revoked === true ||
 				(entry.revoked_at !== null && entry.revoked_at !== undefined);
+			if (isRevoked) continue;
 			const scopes = Array.isArray(entry.scopes) ? entry.scopes : [];
-			if (!isRevoked && scopes.includes("device_gps")) remembered = true;
-			if (
-				thisDeviceMatches(summaryThis, candidateIds, localIds) &&
-				!isRevoked
-			) {
-				// This device's receipt also carries explicit network_approx scope.
-				if (scopes.includes("network_approx")) {
-					return {
-						thisDeviceId: summaryThis ?? [...candidateIds][0] ?? null,
-						rememberedOnThisDevice: remembered,
-						networkApprox: true,
-						precision:
-							summary.privacy_location_precision ??
-							summary.location_precision ??
-							"balanced",
-						privacyAccess: summary.privacy_location_access ?? "ask",
-					};
-				}
-			}
+			if (scopes.includes("device_gps")) remembered = true;
+			if (scopes.includes("network_approx")) networkApprox = true;
 		}
 	}
-
-	const precision: LocationPrecision =
-		summary?.privacy_location_precision ??
-		summary?.location_precision ??
-		"balanced";
-	const networkApprox =
-		summary?.network_approx ??
-		summary?.network_approx_enabled ??
-		summary?.privacy_location_ip_fallback ??
-		false;
 
 	return {
 		thisDeviceId: summaryThis,
 		rememberedOnThisDevice: remembered,
+		// C4/S-4: strictly this device's own unrevoked scope; never global any-device OR.
 		networkApprox,
 		precision,
-		privacyAccess: summary?.privacy_location_access ?? "ask",
+		privacyAccess,
 	};
-}
-
-function thisDeviceMatches(
-	summaryThis: string | null,
-	candidateIds: ReadonlySet<string>,
-	localIds: ReadonlySet<string>,
-): boolean {
-	if (summaryThis !== null && candidateIds.has(summaryThis)) return true;
-	for (const id of candidateIds) if (localIds.has(id)) return true;
-	return false;
 }

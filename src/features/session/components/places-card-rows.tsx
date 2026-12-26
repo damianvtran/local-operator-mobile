@@ -1,12 +1,14 @@
 import { Linking, Text, View } from "react-native";
-import { type NoParamKey, t } from "@/i18n";
+import { activeLocale, type NoParamKey, t } from "@/i18n";
 import { CONTROL } from "@/ui/a11y";
-import { Button } from "@/ui/components";
+import { Button } from "@/ui/components/button";
 import {
+	formatDistanceText,
 	isSafeGoogleMapsUrl,
 	type PlaceRowModel,
 	type RouteRowModel,
 	type TravelModeKey,
+	travelModeKey,
 } from "../places-card-model";
 
 /** Composite testID assembled outside JSX so no literal `testID` is typed. */
@@ -25,94 +27,164 @@ export function openGoogleMapsLink(url: string | null): void {
 	if (isSafeGoogleMapsUrl(url)) void Linking.openURL(url);
 }
 
-/** Shared row layout for live results AND locally refreshed stub rows. */
+/** Localized ETA from seconds using mobile.places ICU keys (never English "min"/"h"). */
+export function formatDurationLabel(seconds: number | null): string | null {
+	if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return null;
+	const totalMin = Math.max(1, Math.round(seconds / 60));
+	if (totalMin < 60)
+		return t("mobile.places.duration_min", { count: totalMin });
+	const hours = Math.floor(totalMin / 60);
+	const rem = totalMin % 60;
+	if (rem === 0) {
+		return t("mobile.places.duration_min", { count: hours * 60 });
+	}
+	return t("mobile.places.duration_h_min", {
+		hours: String(hours),
+		minutes: String(rem),
+	});
+}
+
+const priceLabel = (priceLevel: string | null): string | null => {
+	switch (priceLevel) {
+		case "PRICE_LEVEL_FREE":
+			return t("mobile.places.price_free");
+		case "PRICE_LEVEL_INEXPENSIVE":
+			return "$";
+		case "PRICE_LEVEL_MODERATE":
+			return "$$";
+		case "PRICE_LEVEL_EXPENSIVE":
+			return "$$$";
+		case "PRICE_LEVEL_VERY_EXPENSIVE":
+			return "$$$$";
+		default:
+			return priceLevel;
+	}
+};
+
+/** D5 topology: unboxed rows on one continuous surface separated by hairlines. */
 export const PlaceRows = ({
 	places,
+	isNetworkApprox = false,
 }: {
 	places: readonly PlaceRowModel[];
 	entryId?: string;
-}) => (
-	<View className="gap-2">
-		{places.map((place) => {
-			const selectorKey = place.placeId ?? place.id ?? "place";
-			const reactKey = place.mapsUri ?? place.directionsUrl ?? selectorKey;
-			return (
-				<View
-					key={reactKey}
-					className="gap-1.5 rounded-md border border-hairline bg-surface p-2.5"
-				>
-					{place.name !== null ? (
-						<Text className="text-body-sm font-semibold text-ink">
-							{place.name}
-						</Text>
-					) : null}
-					{place.rating !== null ? (
-						<Text className="text-meta text-ink-muted">
-							{place.reviewCount !== null
-								? t("mobile.places.rating_summary", {
-										rating: place.rating.toFixed(1),
-										count: place.reviewCount,
-									})
-								: t("mobile.places.rating_star", {
-										rating: place.rating.toFixed(1),
-									})}
-						</Text>
-					) : null}
-					{place.priceLevel !== null || place.openNow !== null ? (
-						<View className="flex-row flex-wrap items-center gap-2">
-							{place.priceLevel !== null ? (
-								<Text className="text-meta text-ink-muted">
-									{place.priceLevel}
-								</Text>
-							) : null}
-							{place.openNow !== null ? (
-								<View
-									className={
-										place.openNow
-											? "self-start rounded-sm border border-success-border bg-success-wash px-2"
-											: "self-start rounded-sm border border-hairline bg-sunken px-2"
-									}
-								>
-									<Text
-										className={
-											place.openNow
-												? "text-meta text-success"
-												: "text-meta text-ink-muted"
-										}
-									>
-										{place.openNow
-											? t("mobile.places.open_now")
-											: t("mobile.places.closed")}
+	isNetworkApprox?: boolean;
+}) => {
+	const locale = activeLocale();
+	const ratingFmt = new Intl.NumberFormat(locale, {
+		minimumFractionDigits: 1,
+		maximumFractionDigits: 1,
+	});
+	const countFmt = new Intl.NumberFormat(locale);
+	return (
+		<View>
+			{places.map((place, index) => {
+				const selectorKey = place.placeId ?? place.id ?? `row-${index}`;
+				const reactKey = `${selectorKey}-${index}`;
+				const ratingText =
+					place.rating !== null ? ratingFmt.format(place.rating) : null;
+				const reviewsText =
+					place.reviewCount !== null
+						? countFmt.format(place.reviewCount)
+						: null;
+				const ratingA11y =
+					ratingText !== null
+						? reviewsText !== null
+							? t("mobile.places.rating_a11y", {
+									rating: ratingText,
+									count: reviewsText,
+								})
+							: t("mobile.places.rating_a11y_no_count", {
+									rating: ratingText,
+								})
+						: undefined;
+				const priceText = priceLabel(place.priceLevel);
+				const openText =
+					place.openNow === true
+						? t("mobile.places.open_now")
+						: place.openNow === false
+							? t("mobile.places.closed")
+							: null;
+				const metaParts = [
+					ratingText !== null
+						? reviewsText !== null
+							? `★ ${ratingText} (${reviewsText})`
+							: `★ ${ratingText}`
+						: null,
+					priceText,
+				].filter((x): x is string => x !== null);
+				const travelLabel =
+					place.travel !== null
+						? t("mobile.places.mode_duration", {
+								mode: t(MODE_LABEL_KEYS[travelModeKey(place.travel.mode)]),
+								duration:
+									place.travel.durationHuman || t("mobile.places.live_traffic"),
+							})
+						: null;
+				const distanceText =
+					!isNetworkApprox && place.straightLineMeters !== null
+						? t("mobile.places.straight_line_label", {
+								distance: formatDistanceText(place.straightLineMeters, locale),
+							})
+						: null;
+				return (
+					<View
+						key={reactKey}
+						className={
+							index === 0 ? "gap-1 py-3" : "gap-1 border-t border-hairline py-3"
+						}
+					>
+						<View className="flex-row items-start gap-2">
+							<Text className="pt-0.5 text-meta text-ink-muted">
+								{`${index + 1}.`}
+							</Text>
+							<View className="min-w-0 flex-1 gap-1">
+								{place.name !== null ? (
+									<Text className="text-body-sm font-semibold text-ink">
+										{place.name}
 									</Text>
-								</View>
-							) : null}
-						</View>
-					) : null}
-					{place.shortAddress !== null || place.address !== null ? (
-						<Text className="text-body-sm text-ink-muted">
-							{place.shortAddress ?? place.address}
-						</Text>
-					) : null}
-					{place.travel !== null ? (
-						<View className="flex-row flex-wrap items-center gap-2">
-							<View className="self-start rounded-sm bg-sunken px-2 py-0.5">
-								<Text className="text-meta text-ink">
-									{t("mobile.places.mode_duration", {
-										mode: t(
-											MODE_LABEL_KEYS[travelModeKeyOf(place.travel.mode)],
-										),
-										duration: place.travel.durationHuman,
-									})}
-								</Text>
+								) : null}
+								{metaParts.length > 0 || openText !== null ? (
+									<View className="flex-row flex-wrap items-center gap-x-2">
+										{metaParts.length > 0 ? (
+											<Text
+												className="text-meta text-ink-muted"
+												accessibilityLabel={ratingA11y}
+											>
+												{metaParts.join(" · ")}
+											</Text>
+										) : null}
+										{openText !== null ? (
+											<Text
+												className={
+													place.openNow === true
+														? "text-meta text-success"
+														: "text-meta text-ink-muted"
+												}
+											>
+												{openText}
+											</Text>
+										) : null}
+									</View>
+								) : null}
+								{travelLabel !== null ? (
+									<Text className="text-meta text-ink-muted">
+										{travelLabel}
+									</Text>
+								) : null}
+								{distanceText !== null ? (
+									<Text className="text-meta text-ink-muted">
+										{distanceText}
+									</Text>
+								) : null}
+								{place.shortAddress !== null ? (
+									<Text className="text-meta text-ink-muted">
+										{place.shortAddress}
+									</Text>
+								) : null}
 							</View>
 						</View>
-					) : place.straightLineLabel !== null ? (
-						<Text className="text-meta text-ink-muted">
-							{place.straightLineLabel}
-						</Text>
-					) : null}
-					{place.directionsUrl !== null || place.mapsUri !== null ? (
-						<View className="flex-row flex-wrap gap-2 pt-1">
+						<View className="flex-row flex-wrap items-center gap-2">
 							{place.directionsUrl !== null ? (
 								<Button
 									testID={placesControlId(
@@ -121,7 +193,7 @@ export const PlaceRows = ({
 									)}
 									label={t("mobile.places.directions")}
 									variant="outline"
-									size="md"
+									size="sm"
 									onPress={() => openGoogleMapsLink(place.directionsUrl)}
 								/>
 							) : null}
@@ -133,50 +205,45 @@ export const PlaceRows = ({
 									)}
 									label={t("mobile.places.view_on_maps")}
 									variant="quiet"
-									size="md"
+									size="sm"
 									onPress={() => openGoogleMapsLink(place.mapsUri)}
 								/>
 							) : null}
 						</View>
-					) : null}
-				</View>
-			);
-		})}
-	</View>
-);
-
-function travelModeKeyOf(mode: string | null): TravelModeKey {
-	switch (mode) {
-		case "DRIVE":
-			return "drive";
-		case "WALK":
-			return "walk";
-		case "BICYCLE":
-			return "bicycle";
-		case "TRANSIT":
-			return "transit";
-		default:
-			return "other";
-	}
-}
+					</View>
+				);
+			})}
+		</View>
+	);
+};
 
 export const RouteRows = ({ routes }: { routes: readonly RouteRowModel[] }) => (
-	<View className="gap-2">
-		{routes.map((route, index) => (
-			<View
-				key={`${route.mode ?? "mode"}-${route.durationHuman ?? ""}-${route.distanceLabel ?? ""}`}
-				className="gap-1 rounded-md border border-hairline bg-sunken p-2.5"
-			>
-				<View className="flex-row flex-wrap items-center gap-2">
+	<View>
+		{routes.map((route, index) => {
+			const eta = formatDurationLabel(route.durationSeconds);
+			const staticEta = formatDurationLabel(route.staticDurationSeconds);
+			const durationText =
+				eta ?? route.durationHuman ?? t("mobile.places.live_traffic");
+			const modeText = t(MODE_LABEL_KEYS[route.modeKey]);
+			return (
+				<View
+					key={
+						route.directionsUrl ??
+						`${route.mode ?? "route"}-${route.durationSeconds ?? route.durationHuman ?? "row"}`
+					}
+					className={
+						index === 0 ? "gap-1 py-3" : "gap-1 border-t border-hairline py-3"
+					}
+				>
 					<Text className="text-body-sm font-semibold text-ink">
-						{t(MODE_LABEL_KEYS[route.modeKey])}
+						{t("mobile.places.mode_duration", {
+							mode: modeText,
+							duration: durationText,
+						})}
 					</Text>
-					{route.durationHuman !== null ? (
-						<Text className="text-body-sm text-ink">{route.durationHuman}</Text>
-					) : null}
-					{route.liveTraffic ? (
+					{staticEta !== null ? (
 						<Text className="text-meta text-ink-muted">
-							{t("mobile.places.live_traffic")}
+							{t("mobile.places.non_traffic", { duration: staticEta })}
 						</Text>
 					) : null}
 					{route.distanceLabel !== null ? (
@@ -184,29 +251,22 @@ export const RouteRows = ({ routes }: { routes: readonly RouteRowModel[] }) => (
 							{route.distanceLabel}
 						</Text>
 					) : null}
+					{route.directionsUrl !== null ? (
+						<View className="flex-row flex-wrap pt-1">
+							<Button
+								testID={placesControlId(
+									CONTROL.placesDirections,
+									`route-${route.mode ?? "route"}-${index}`,
+								)}
+								label={t("mobile.places.directions")}
+								variant="outline"
+								size="sm"
+								onPress={() => openGoogleMapsLink(route.directionsUrl)}
+							/>
+						</View>
+					) : null}
 				</View>
-				{route.staticDurationHuman !== null ? (
-					<Text className="text-meta text-ink-muted">
-						{t("mobile.places.non_traffic", {
-							duration: route.staticDurationHuman,
-						})}
-					</Text>
-				) : null}
-				{route.directionsUrl !== null ? (
-					<View className="pt-1">
-						<Button
-							testID={placesControlId(
-								CONTROL.placesDirections,
-								`route-${route.mode ?? "route"}-${index}`,
-							)}
-							label={t("mobile.places.directions")}
-							variant="outline"
-							size="md"
-							onPress={() => openGoogleMapsLink(route.directionsUrl)}
-						/>
-					</View>
-				) : null}
-			</View>
-		))}
+			);
+		})}
 	</View>
 );

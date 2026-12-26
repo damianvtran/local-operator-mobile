@@ -4,22 +4,29 @@
  * Invariants (all testable in Node without `react-native` or `expo-location`):
  * - **Dedup by `request_id`** (`location:<request_id>` keys): re-renders, SSE
  *   replays and AppState transitions never start a second capture for one prompt.
- * - **Layer-1 first, OS permission second.** Prompts of `kind: "consent"` show a
- *   waiting banner and never touch OS location APIs. Capture runs ONLY while the
- *   app is foreground-active, on `target_surface` `"mobile"` (or omitted), and
- *   when `target_device_id` is null or one of this phone's own ids.
- * - **Fresh OS permission read per capture; OS prompt at most once per `request_id`.**
- *   Already-granted skips `requestForegroundPermission` entirely. Non-askable
- *   denial (`canAskAgain === false`) NEVER calls the OS request (it cannot show
- *   a dialog on iOS) and sends one `location_cancel` `os_denied`.
+ * - **Fail-closed prompt admission (S-3).** Auto-capture runs ONLY for broker's
+ *   post-consent shape: `kind === "fix"`, `target_surface === "mobile"`, non-null
+ *   `target_device_id` in this phone's locally derived id set, a 64-char lowercase
+ *   hex `nonce` and a non-empty `request_id`. Missing/unknown fields never touch
+ *   OS permission or GPS and never cancel another device's prompt. Layer-1
+ *   approval happens on `PendingCard`, never here.
+ * - **Layer-1 first, OS permission second; foreground only.** Capture runs ONLY
+ *   while `AppState` is active. OS prompt at most once per `request_id` and never
+ *   when `canAskAgain === false`.
+ * - **Broker never hangs (M2).** Non-askable OS denial, sensor/capture failure
+ *   (including stale pre-prompt cached fixes rejected locally) and terminal submit
+ *   failures all send one best-effort `location_cancel` so the broker settles
+ *   immediately instead of waiting `PENDING_TTL_S`. `broker.cancel_request` is
+ *   idempotent and NEVER writes a sticky `deny`.
  * - **Server clear wins over late GPS.** Clearing/changing the prompt marks local
  *   runs cancelled; an in-flight `captureOnce` that resolves afterwards checks
- *   `run.cancelled` and NEVER submits stale coordinates.
- * - **Never from background tasks.** Nothing here runs in notification handlers.
+ *   `run.cancelled` and NEVER submits stale coordinates. Actionable outcome
+ *   banners (`os_denied`, `capture_failed`, `authority_required`) survive that
+ *   server-clear ack until the user acts, a new prompt id arrives or screen exits.
  */
 
 import { isSigningAuthorityRefusal } from "@/features/operator-pairing/approval";
-import { isTargetDeviceMatch } from "./device-headers";
+import { isRelayError } from "@/relay";
 import type { NormalizedLocationPrompt } from "./location-store";
 import type {
 	LocationCancelReason,
@@ -36,6 +43,7 @@ export interface CaptureControllerStatus {
 		| "os_denied"
 		| "authority_required"
 		| "submitting"
+		| "capture_failed"
 		| "error";
 	requestId: string | null;
 }
@@ -55,6 +63,8 @@ export interface CaptureControllerDeps {
 		detail?: string;
 	}) => Promise<unknown>;
 	onStatus: (status: CaptureControllerStatus) => void;
+	/** True while the server-side `location_prompt` is still open for `requestId`. */
+	isPromptLive?: (requestId: string) => boolean;
 	now?: () => number;
 	/** Measured budget (spec §C.3): OS sheet <3 s, cold Wi-Fi fix 3–8 s, 12 s cap. */
 	captureTimeoutMs?: number;
@@ -67,11 +77,27 @@ interface CaptureRun {
 	/** Set synchronously before first `await` so re-entrant triggers never overlap. */
 	started: boolean;
 	askedPermission: boolean;
+	/** Local capture/submit attempt finished (blocks automatic re-capture). */
 	settled: boolean;
+	/** `location_cancel` already dispatched (independent of `settled` — M2). */
+	cancelSent: boolean;
 	cancelled: boolean;
 }
 
 const DEFAULT_CAPTURE_TIMEOUT_MS = 12_000;
+const NONCE_HEX_64_RE = /^[0-9a-f]{64}$/;
+/** Broker freshness floor is `now_ms - 120_000`; keep 5 s skew margin under it. */
+const BROKER_MAX_FIX_AGE_MS = 115_000;
+
+export function isWellFormedLocationPrompt(
+	prompt: NormalizedLocationPrompt,
+): boolean {
+	return (
+		prompt.requestId.length > 0 &&
+		prompt.requestId.length <= 128 &&
+		NONCE_HEX_64_RE.test(prompt.nonce)
+	);
+}
 
 export function createLocationCaptureController(deps: CaptureControllerDeps) {
 	const now = deps.now ?? (() => Date.now());
@@ -95,18 +121,29 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 	const isExpired = (prompt: NormalizedLocationPrompt): boolean =>
 		prompt.expiresAtMs !== null && now() >= prompt.expiresAtMs;
 
-	const isTargetEligible = (prompt: NormalizedLocationPrompt): boolean => {
-		if (prompt.targetSurface !== null && prompt.targetSurface !== "mobile")
-			return false;
-		return isTargetDeviceMatch(prompt.targetDeviceId, deps.getLocalDeviceIds());
+	const isLocalTarget = (prompt: NormalizedLocationPrompt): boolean => {
+		if (prompt.targetSurface !== "mobile") return false;
+		if (prompt.targetDeviceId === null) return false;
+		return deps.getLocalDeviceIds().has(prompt.targetDeviceId);
 	};
+
+	const isTargetEligible = (prompt: NormalizedLocationPrompt): boolean =>
+		prompt.kind === "fix" &&
+		isWellFormedLocationPrompt(prompt) &&
+		isLocalTarget(prompt);
+
+	const minFixTimestamp = (prompt: NormalizedLocationPrompt): number =>
+		Math.max(prompt.createdAtMs ?? 0, now() - BROKER_MAX_FIX_AGE_MS);
 
 	const finishCancel = async (
 		run: CaptureRun,
 		reason: LocationCancelReason,
 		detail?: string,
 	): Promise<void> => {
-		if (run.settled || disposed) return;
+		// `run.settled` only gates capture; a terminal submit failure sets `settled`
+		// before awaiting network, and STILL needs `location_cancel` so broker settles.
+		if (run.cancelSent || disposed) return;
+		run.cancelSent = true;
 		run.settled = true;
 		try {
 			await deps.sendCancel({
@@ -115,7 +152,7 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 				...(detail !== undefined ? { detail } : {}),
 			});
 		} catch {
-			/* Cancel is best-effort cleanup; server TTL still bounds broker state. */
+			/* Cancel is best-effort cleanup; broker expiry still bounds server state. */
 		}
 	};
 
@@ -123,15 +160,21 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 		if (disposed || run.cancelled || run.settled || run.started) return;
 		if (isExpired(run.prompt)) {
 			run.settled = true;
-			emit("idle", null);
+			if (isTargetEligible(run.prompt)) emit("idle", null);
 			return;
 		}
+		if (
+			run.prompt.kind === "consent" &&
+			isWellFormedLocationPrompt(run.prompt) &&
+			isLocalTarget(run.prompt)
+		) {
+			emit("consent_wait", run.requestId);
+			return;
+		}
+		// S-3 fail closed: any non-`fix` kind, non-mobile surface, null/foreign target
+		// device id, or malformed nonce is ignored — no OS read, no GPS, no cancel.
 		if (!isTargetEligible(run.prompt)) {
 			run.settled = true;
-			return;
-		}
-		if (run.prompt.kind === "consent") {
-			emit("consent_wait", run.requestId);
 			return;
 		}
 		if (!deps.isAppActive()) {
@@ -163,8 +206,7 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 		}
 
 		if (perm === null) {
-			// Native module absent (or permission bridge failed): broker resolves fast.
-			emit("idle", null);
+			emit("capture_failed", run.requestId);
 			await finishCancel(run, "unsupported_capability");
 			return;
 		}
@@ -172,15 +214,24 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 		const permReduced = perm.osReducedAccuracy;
 		let fix: LocationFix;
 		try {
-			fix = await deps.sensor.captureOnce(run.prompt.precision, timeoutMs);
+			fix = await deps.sensor.captureOnce(run.prompt.precision, timeoutMs, {
+				minRecordedAtMs: minFixTimestamp(run.prompt),
+			});
 		} catch {
-			if (run.cancelled || run.settled || disposed) return;
-			emit("error", run.requestId);
+			if (run.cancelled || disposed) return;
+			// Sensor timeout / failure: settle broker now, show calm non-retry CTA banner.
+			emit("capture_failed", run.requestId);
 			await finishCancel(run, "fix_failed");
 			return;
 		}
-		// Server may have cleared `location_prompt` while GPS was in flight.
-		if (run.cancelled || run.settled || disposed) return;
+		if (run.cancelled || disposed) return;
+		// Guard against custom/cached sensors returning a pre-prompt fix: submitting it
+		// would guarantee a broker 409 `stale_fix`. Cancel and settle broker instead.
+		if (fix.recordedAtMs < minFixTimestamp(run.prompt)) {
+			emit("capture_failed", run.requestId);
+			await finishCancel(run, "fix_failed", "stale_local_fix");
+			return;
+		}
 
 		fix = {
 			...fix,
@@ -194,7 +245,12 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 				nonce: run.prompt.nonce,
 				fix,
 			});
-			emit("idle", null);
+			if (run.cancelled || disposed) return;
+			// Stay visible (with Cancel) while server `location_prompt` is still open;
+			// updatePrompt(null) on the server clear ack transitions us to `idle`.
+			if (deps.isPromptLive?.(run.requestId) === false) {
+				emit("idle", null);
+			}
 		} catch (failure) {
 			if (run.cancelled || disposed) return;
 			if (
@@ -202,9 +258,18 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 				(failure instanceof Error && failure.name === "AuthorityNotReadyError")
 			) {
 				emit("authority_required", run.requestId);
-			} else {
-				emit("error", run.requestId);
+				await finishCancel(run, "cancelled", "authority_required");
+				return;
 			}
+			if (isRelayError(failure) && failure.status === 409) {
+				// Already consumed/closed server-side: never offer Retry on a dead request.
+				emit("capture_failed", run.requestId);
+				await finishCancel(run, "fix_failed");
+				return;
+			}
+			// Ambiguous network/5xx failure: server prompt may still be open. Offer a
+			// single Retry (guarded by isPromptLive + expiry); broker TTL bounds the rest.
+			emit("error", run.requestId);
 		}
 	};
 
@@ -213,12 +278,11 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 		updatePrompt(prompt: NormalizedLocationPrompt | null): void {
 			if (disposed) return;
 			if (prompt === null) {
-				// Cancel in-flight local work so late GPS is never submitted. Preserve
-				// actionable `os_denied`/`authority_required` banners until next prompt.
 				for (const run of runs.values()) {
 					if (!run.settled) run.cancelled = true;
 				}
 				runs.clear();
+				// Preserve actionable outcome banners across our own cancel's server ack.
 				if (
 					currentStatus.kind === "capturing" ||
 					currentStatus.kind === "backgrounded" ||
@@ -230,34 +294,37 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 				return;
 			}
 
+			// S-3: ignore malformed, foreign-target, or non-broker-kind prompts entirely.
+			// Never cancel local runs or POST cancel with an untrusted/foreign request_id.
+			if (
+				!isWellFormedLocationPrompt(prompt) ||
+				!isLocalTarget(prompt) ||
+				(prompt.kind !== "fix" && prompt.kind !== "consent")
+			) {
+				return;
+			}
+			if (isExpired(prompt)) {
+				emit("idle", null);
+				return;
+			}
+
 			const key = `location:${prompt.requestId}`;
 			const existing = runs.get(key);
 			if (existing !== undefined) {
 				existing.prompt = prompt;
-				// Deferred (`consent_wait` / `backgrounded`) runs may now be runnable.
 				if (!existing.started && !existing.settled && !existing.cancelled) {
 					void tryStart(existing);
 				}
 				return;
 			}
 
-			// Another prompt superseded a previous one: cancel old local runs first.
+			// Another eligible prompt superseded a previous one: cancel old local runs first.
 			for (const run of runs.values()) {
 				if (!run.settled && run.requestId !== prompt.requestId)
 					run.cancelled = true;
 			}
-			// Drop settled history for superseded prompts; keep only current key.
 			for (const k of [...runs.keys()]) {
 				if (k !== key) runs.delete(k);
-			}
-
-			if (!isTargetEligible(prompt) || isExpired(prompt)) {
-				for (const r of runs.values()) {
-					if (!r.settled) r.cancelled = true;
-				}
-				runs.clear();
-				emit("idle", null);
-				return;
 			}
 
 			const run: CaptureRun = {
@@ -267,6 +334,7 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 				started: false,
 				askedPermission: false,
 				settled: false,
+				cancelSent: false,
 				cancelled: false,
 			};
 			runs.set(key, run);
@@ -274,46 +342,62 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 		},
 
 		setAppActive(active: boolean): void {
-			if (disposed) return;
-			if (!active) return; // In-flight foreground OS prompt may finish; no new starts.
+			if (disposed || !active) return;
 			for (const run of runs.values()) {
 				if (!run.started && !run.settled && !run.cancelled) {
 					void tryStart(run);
 				}
 			}
-			// Prompts still in `backgrounded` status: refresh banner if still backgrounded.
-			if (currentStatus.kind === "backgrounded" && deps.isAppActive()) {
-				// tryStart above already emitted `capturing` when runnable.
+			// Settings-return re-check: if the user enabled OS location permission in
+			// system Settings, clear the `os_denied` banner (request already cancelled).
+			if (currentStatus.kind === "os_denied") {
+				void deps.sensor
+					.checkForegroundPermission()
+					.then((perm) => {
+						if (
+							!disposed &&
+							currentStatus.kind === "os_denied" &&
+							perm?.granted
+						) {
+							emit("idle", null);
+						}
+					})
+					.catch(() => undefined);
 			}
 		},
 
-		/** User tapped the backgrounded banner to resume, or Retry after failure. */
+		/** Retry after an ambiguous `error` — ONLY while the server prompt is still open
+		 *  and unexpired (never replays a consumed/cancelled `request_id`, D2). */
 		resumeOrRetry(): void {
-			if (disposed) return;
+			if (disposed || currentStatus.kind !== "error") return;
 			for (const [key, run] of [...runs.entries()]) {
+				if (run.requestId !== currentStatus.requestId) continue;
 				if (
-					run.settled &&
-					(currentStatus.kind === "error" || currentStatus.kind === "os_denied")
+					isExpired(run.prompt) ||
+					(deps.isPromptLive !== undefined && !deps.isPromptLive(run.requestId))
 				) {
 					runs.delete(key);
-					const fresh: CaptureRun = {
-						...run,
-						started: false,
-						askedPermission: false,
-						settled: false,
-						cancelled: false,
-					};
-					runs.set(fresh.key, fresh);
-					void tryStart(fresh);
+					emit("idle", null);
 					return;
 				}
+				runs.delete(key);
+				const fresh: CaptureRun = {
+					...run,
+					started: false,
+					askedPermission: true,
+					settled: false,
+					cancelSent: false,
+					cancelled: false,
+				};
+				runs.set(fresh.key, fresh);
+				void tryStart(fresh);
+				return;
 			}
-			for (const run of runs.values()) {
-				if (!run.started && !run.settled) void tryStart(run);
-			}
+			// No tracked live run for this request: dismiss rather than guess a nonce.
+			emit("idle", null);
 		},
 
-		/** User tapped Cancel on banner: local cancel + ordinary `location_cancel`. */
+		/** User tapped Cancel/Dismiss on banner: local cancel + ordinary `location_cancel`. */
 		async cancelByUser(): Promise<void> {
 			const activeId =
 				currentStatus.requestId ??
@@ -335,6 +419,15 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 					/* best-effort */
 				}
 			}
+		},
+
+		/** Local-only dismissal for already-cancelled `capture_failed` outcomes. */
+		dismissStatus(): void {
+			if (disposed) return;
+			for (const [key, run] of [...runs.entries()]) {
+				if (run.requestId === currentStatus.requestId) runs.delete(key);
+			}
+			emit("idle", null);
 		},
 
 		status(): CaptureControllerStatus {

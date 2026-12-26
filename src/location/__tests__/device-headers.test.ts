@@ -77,3 +77,27 @@ describe("device capability headers and target matching", () => {
 		expect(fresh.precision).toBe("balanced");
 	});
 });
+
+describe("X-Lop-Device-Key custody header (LOP #5964 pairing)", () => {
+	it("includes X-Lop-Device-Key alongside X-Lop-Device and never puts key in localIds or error strings", () => {
+		const facts = {
+			installId: "install-abc",
+			deviceKey: "secret-device-key-xyz",
+		};
+		const headers = buildLocationDeviceHeaders(facts, true);
+		expect(headers["X-Lop-Device"]).toBe("install-abc");
+		expect(headers["X-Lop-Device-Key"]).toBe("secret-device-key-xyz");
+		expect(headers["X-Lop-App-Capabilities"]).toBe("location_sensor_v1");
+		expect(knownLocalDeviceIds(facts).has("secret-device-key-xyz")).toBe(false);
+		expect(knownLocalDeviceIds(facts).has("install-abc")).toBe(true);
+		expect(
+			JSON.stringify(Array.from(knownLocalDeviceIds(facts))),
+		).not.toContain("secret-device-key-xyz");
+
+		const noKey = buildLocationDeviceHeaders(
+			{ installId: "install-abc" },
+			false,
+		);
+		expect("X-Lop-Device-Key" in noKey).toBe(false);
+	});
+});

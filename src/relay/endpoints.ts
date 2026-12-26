@@ -46,7 +46,10 @@ import {
 	parsePayload,
 	safeParseJsonPayload,
 } from "../contracts";
-import { locationCapabilityHeadersSnapshot } from "../location/device-headers";
+import {
+	ensureLocationCapabilityHeaders,
+	locationCapabilityHeadersSnapshot,
+} from "../location/device-headers";
 import {
 	isRelayError,
 	malformedFrameError,
@@ -722,6 +725,10 @@ export class RelayEndpoints {
 		this.http = http;
 		this.standby = standby;
 		this.digestPhoto = digestPhoto;
+		// Warm `X-Lop-Device` + `location_sensor_v1` headers as soon as a relay client
+		// exists so cold-start session SSE connects already advertise this phone's
+		// sensor capability to the daemon/broker before the first `places` call (M1).
+		void ensureLocationCapabilityHeaders();
 	}
 
 	/** The selected computer's canonical non-security setting projection.
@@ -2451,8 +2458,8 @@ export class RelayEndpoints {
 					precision: "coarse" | "balanced" | "precise";
 			  },
 		options: { headers?: Record<string, string> } = {},
-	): Promise<void> {
-		await this.http.raw({
+	): Promise<LocationConsentSummary> {
+		const result = await this.http.raw({
 			method: "POST",
 			path: "/api/location-consent",
 			body,
@@ -2461,22 +2468,94 @@ export class RelayEndpoints {
 				...(options.headers ?? {}),
 			},
 		});
+		return parseRouteJson(
+			locationConsentSummarySchema,
+			result.text,
+			"POST /api/location-consent",
+			result.status,
+			result.headers.headerNames,
+		);
 	}
 
 	/** Revokes ONLY this device's remembered consent (`block_all: false`), leaving
 	 *  `privacy.location_access` non-deny so the next ask can prompt again cleanly. */
 	async revokeLocationConsent(
-		options: { headers?: Record<string, string> } = {},
-	): Promise<void> {
-		await this.http.raw({
+		options: {
+			headers?: Record<string, string>;
+			allDevices?: boolean;
+			blockAll?: boolean;
+		} = {},
+	): Promise<LocationConsentSummary> {
+		const result = await this.http.raw({
 			method: "POST",
 			path: "/api/location-consent/revoke",
-			body: { all_devices: false, block_all: false },
+			body: {
+				all_devices: options.allDevices ?? false,
+				block_all: options.blockAll ?? false,
+			},
 			headers: {
 				...locationCapabilityHeadersSnapshot(),
 				...(options.headers ?? {}),
 			},
 		});
+		return parseRouteJson(
+			locationConsentSummarySchema,
+			result.text,
+			"POST /api/location-consent/revoke",
+			result.status,
+			result.headers.headerNames,
+		);
+	}
+
+	/** Hard privacy kill switch (`S-2`): `{all_devices: true, block_all: true}` runs
+	 *  Phase A `revoke_all(block_all=True)` — revokes every device's receipts, sets
+	 *  `privacy.location_access = "deny"` and cancels all in-flight requests. */
+	async blockLocationRequests(
+		options: { headers?: Record<string, string> } = {},
+	): Promise<LocationConsentSummary> {
+		const result = await this.http.raw({
+			method: "POST",
+			path: "/api/location-consent/revoke",
+			body: { all_devices: true, block_all: true },
+			headers: {
+				...locationCapabilityHeadersSnapshot(),
+				...(options.headers ?? {}),
+			},
+		});
+		return parseRouteJson(
+			locationConsentSummarySchema,
+			result.text,
+			"POST /api/location-consent/revoke (block_all)",
+			result.status,
+			result.headers.headerNames,
+		);
+	}
+
+	/** Reversible counterpart to `blockLocationRequests` (`S-2` un-block path):
+	 *  Phase A `daemon_post_consent` has no `set_location_access` action and per-device
+	 *  `revoke_device` deliberately preserves `deny`, so `{all_devices: true,
+	 *  block_all: false}` → `revoke_all(block_all=False)` is the daemon route that
+	 *  resets `privacy.location_access` back to `"ask"` (verified `consent.py:527`),
+	 *  clearing remembered receipts so each device asks fresh again. */
+	async allowLocationRequests(
+		options: { headers?: Record<string, string> } = {},
+	): Promise<LocationConsentSummary> {
+		const result = await this.http.raw({
+			method: "POST",
+			path: "/api/location-consent/revoke",
+			body: { all_devices: true, block_all: false },
+			headers: {
+				...locationCapabilityHeadersSnapshot(),
+				...(options.headers ?? {}),
+			},
+		});
+		return parseRouteJson(
+			locationConsentSummarySchema,
+			result.text,
+			"POST /api/location-consent/revoke (unblock)",
+			result.status,
+			result.headers.headerNames,
+		);
 	}
 
 	/** Cookie-authenticated daemon fallback fix route (`POST /api/location-provide`)
@@ -2506,12 +2585,13 @@ export class RelayEndpoints {
 		});
 	}
 
-	/** Idempotent daemon cancellation (`POST /api/location-cancel`). */
+	/** Idempotent daemon cancellation (`POST /api/location-cancel`). Returns the
+	 *  parsed `{ok, status}` so callers can distinguish `cancelled` from `ignored`. */
 	async locationCancelHttp(
-		body: { session_id: string; request_id: string },
+		body: { session_id: string; request_id: string; reason?: string },
 		options: { headers?: Record<string, string> } = {},
-	): Promise<void> {
-		await this.http.raw({
+	): Promise<{ ok: boolean; status: string }> {
+		const result = await this.http.raw({
 			method: "POST",
 			path: "/api/location-cancel",
 			body,
@@ -2520,6 +2600,11 @@ export class RelayEndpoints {
 				...(options.headers ?? {}),
 			},
 		});
+		const obj = looseJsonObject(result.text);
+		return {
+			ok: obj?.ok !== false,
+			status: typeof obj?.status === "string" ? obj.status : "cancelled",
+		};
 	}
 
 	/** Server-side Radient proxy for stub-card refresh (`POST /api/maps/details`).
@@ -2861,6 +2946,10 @@ export class RelayEndpoints {
 			 * outright: a connector that never answers at all has to fail rather than leave
 			 * the connect phase pending for ever, and the watchdog cannot see that phase. */
 			open: async (abortSignal) => {
+				// Ensure sensor capability headers are resolved (bounded 1.2 s, cached
+				// after first resolve) before opening session SSE so daemon
+				// `api_session_events` records `location_sensor_v1` on this connect (M1).
+				await ensureLocationCapabilityHeaders();
 				const mergedHeaders = {
 					...locationCapabilityHeadersSnapshot(),
 					...(headers ?? {}),

@@ -166,6 +166,18 @@ export function locationRequestFromResponse(
 	return locationRequestFromData(dataFromResponse(response));
 }
 
+/** Foreground received-listener projection for `warmSync`: a `location_request`
+ *  alert is NEVER a generic completion push (it has no `askId` and may omit
+ *  `conversation`). While foregrounded, live session SSE/projection already
+ *  delivers the prompt, so the received listener neither navigates nor warms a
+ *  misclassified conversation handle and never triggers capture. */
+export function foregroundConversationPushFromResponse(
+	response: unknown,
+): ConversationPush | null {
+	if (locationRequestFromResponse(response) !== null) return null;
+	return conversationPushFromResponse(response);
+}
+
 /** The hub sends no counts or targets: this can only invalidate our own read. */
 export function isBridgeReadWake(data: unknown): boolean {
 	const record = pushDataObject(data);

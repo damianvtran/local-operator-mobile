@@ -86,6 +86,10 @@ export type TranscriptImageProps = {
 	alt?: string;
 	/** Host-specific honest failure copy; defaults to the shared unavailable sentence. */
 	missingText?: string;
+	/** Optional full-column-width aspect box (width: 100%, aspectRatio: value) for
+	 *  map frames: reserves exact aspect before bytes decode with zero frame jump
+	 *  and ignores `imageFrameSize`'s fixed 160pt height (D5). */
+	fullWidthAspect?: number;
 };
 
 /** The frame's edge class for where it sits (see `onBubble`). Exported so a
@@ -110,6 +114,7 @@ export const TranscriptImage = ({
 	compact = false,
 	alt,
 	missingText,
+	fullWidthAspect,
 }: TranscriptImageProps) => {
 	const missingIconColor = useTokenColor("ink-dim");
 	const unavailable = missingText ?? t("mobile.session.image_gallery.missing");
@@ -169,12 +174,21 @@ export const TranscriptImage = ({
 			}
 		: fullFrame;
 
+	const fullWidth = fullWidthAspect !== undefined && fullWidthAspect > 0;
 	return (
 		<View
-			className={`overflow-hidden rounded-sm border ${imageFrameBorderClass(onBubble)}`}
+			className={
+				fullWidth
+					? "w-full overflow-hidden bg-sunken"
+					: `overflow-hidden rounded-sm border ${imageFrameBorderClass(onBubble)}`
+			}
 			/* `maxWidth` is the column's cap: a wide image is letterboxed inside
 			 * the frame (`contain`) instead of pushing the bubble past the edge. */
-			style={{ width: frame.width, height: frame.height, maxWidth: "100%" }}
+			style={
+				fullWidth
+					? { width: "100%", aspectRatio: fullWidthAspect }
+					: { width: frame.width, height: frame.height, maxWidth: "100%" }
+			}
 			testID={testID}
 		>
 			{uri !== null ? (

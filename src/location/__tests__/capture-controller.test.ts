@@ -35,7 +35,8 @@ function prompt(overrides: Record<string, unknown> = {}) {
 		request_id: "req-1",
 		nonce: "a1".repeat(32),
 		session_id: "sess-1",
-		target_device_id: null,
+		kind: "fix",
+		target_device_id: "install-phone-1",
 		target_surface: "mobile",
 		precision: "balanced",
 		max_age_s: 45,
@@ -134,7 +135,7 @@ describe("capture-controller permission & dedup invariants", () => {
 		const controller = createLocationCaptureController({
 			sensor,
 			isAppActive: () => true,
-			getLocalDeviceIds: () => new Set(["dev1"]),
+			getLocalDeviceIds: () => new Set(["install-phone-1"]),
 			submitProvide,
 			sendCancel: vi.fn(),
 			onStatus: () => {},
@@ -287,7 +288,7 @@ describe("capture-controller target, AppState and reconciliation", () => {
 		const c = createLocationCaptureController({
 			sensor,
 			isAppActive: () => true,
-			getLocalDeviceIds: () => new Set(["d"]),
+			getLocalDeviceIds: () => new Set(["install-phone-1"]),
 			submitProvide,
 			sendCancel: vi.fn(),
 			onStatus: (s) => statuses.push(s.kind),
@@ -296,5 +297,174 @@ describe("capture-controller target, AppState and reconciliation", () => {
 		c.updatePrompt(prompt());
 		await flush();
 		expect(statuses.at(-1)).toBe("authority_required");
+	});
+});
+
+describe("capture-controller fail-closed S-3, M2 broker settle and D2 outcomes", () => {
+	it("S-3: fails closed on null/unknown kind, null target_surface, null target_device_id or bad nonce", async () => {
+		for (const bad of [
+			{ kind: null },
+			{ kind: "unknown" },
+			{ kind: "consent_required" },
+			{ target_surface: null },
+			{ target_device_id: null },
+			{ nonce: "" },
+			{ nonce: "xyz" },
+			{ nonce: "A1".repeat(32) },
+			{ nonce: "ab".repeat(32).slice(0, 62) },
+		]) {
+			const h = harness();
+			h.controller.updatePrompt(prompt(bad));
+			await flush();
+			expect(
+				h.sensor.checkForegroundPermission,
+				JSON.stringify(bad),
+			).not.toHaveBeenCalled();
+			expect(h.sensor.requestForegroundPermission).not.toHaveBeenCalled();
+			expect(h.sensor.captureOnce).not.toHaveBeenCalled();
+			expect(h.submitProvide).not.toHaveBeenCalled();
+			expect(h.sendCancel).not.toHaveBeenCalled();
+		}
+	});
+
+	it("S-3: malformed prompt never cancels an existing in-flight capture for another request", async () => {
+		let releaseGps: ((fix: LocationFix) => void) | null = null;
+		const h = harness({
+			captureImpl: () =>
+				new Promise<LocationFix>((r) => {
+					releaseGps = r;
+				}),
+		});
+		h.controller.updatePrompt(prompt());
+		await flush();
+		h.controller.updatePrompt(
+			prompt({ request_id: "req-foreign", target_device_id: "other-phone" }),
+		);
+		(releaseGps as unknown as (fix: LocationFix) => void)(FIX);
+		await flush();
+		expect(h.submitProvide).toHaveBeenCalledTimes(1);
+		expect(h.sendCancel).not.toHaveBeenCalled();
+	});
+
+	it("M2: pre-prompt stale local fix is dropped and cancelled (never POSTed to broker)", async () => {
+		const h = harness({
+			captureImpl: async () => ({
+				...FIX,
+				recordedAtMs: 1798000000_000 - 5_000,
+			}),
+		});
+		h.controller.updatePrompt(prompt());
+		await flush();
+		expect(h.submitProvide).not.toHaveBeenCalled();
+		expect(h.sendCancel).toHaveBeenCalledTimes(1);
+		expect(h.sendCancel.mock.calls[0]?.[0]).toMatchObject({
+			requestId: "req-1",
+			reason: "fix_failed",
+		});
+		expect(h.statuses.at(-1)).toBe("capture_failed");
+	});
+
+	it("M2: sensor capture timeout/failure cancels broker promptly and shows capture_failed without Retry", async () => {
+		const h = harness({
+			captureImpl: async () => {
+				throw new Error("timeout");
+			},
+		});
+		h.controller.updatePrompt(prompt());
+		await flush();
+		expect(h.submitProvide).not.toHaveBeenCalled();
+		expect(h.sendCancel).toHaveBeenCalledTimes(1);
+		expect(h.sendCancel.mock.calls[0]?.[0]).toMatchObject({
+			reason: "fix_failed",
+		});
+		expect(h.controller.status().kind).toBe("capture_failed");
+	});
+
+	it("M2: terminal HTTP 409 submit failure cancels broker and never emits retryable error", async () => {
+		const submitProvide = vi.fn(async () => {
+			throw new RelayError("rejected", "stale_fix", {
+				status: 409,
+				code: "stale_fix",
+			});
+		});
+		const sendCancel = vi.fn(async () => ({}));
+		const h = harness();
+		const controller = createLocationCaptureController({
+			sensor: h.sensor,
+			isAppActive: () => true,
+			getLocalDeviceIds: () => new Set(["install-phone-1"]),
+			submitProvide,
+			sendCancel,
+			onStatus: (s) => {
+				h.statuses.push(s.kind);
+			},
+			now: () => 1798000000_000,
+		});
+		controller.updatePrompt(prompt());
+		await flush();
+		expect(submitProvide).toHaveBeenCalledTimes(1);
+		expect(sendCancel).toHaveBeenCalledTimes(1);
+		expect(
+			(sendCancel.mock.calls as unknown as Array<[unknown]>)[0]?.[0],
+		).toMatchObject({ reason: "fix_failed" });
+		expect(controller.status().kind).toBe("capture_failed");
+	});
+
+	it("D2: network submit error offers retry only while prompt is still live and unexpired", async () => {
+		let live = true;
+		let fail = true;
+		const submitProvide = vi.fn(async () => {
+			if (fail) throw new Error("network timeout");
+			return { ok: true };
+		});
+		const sendCancel = vi.fn(async () => ({}));
+		const h = harness();
+		const controller = createLocationCaptureController({
+			sensor: h.sensor,
+			isAppActive: () => true,
+			getLocalDeviceIds: () => new Set(["install-phone-1"]),
+			submitProvide,
+			sendCancel,
+			isPromptLive: () => live,
+			onStatus: (s) => {
+				h.statuses.push(s.kind);
+			},
+			now: () => 1798000000_000,
+		});
+		controller.updatePrompt(prompt());
+		await flush();
+		expect(controller.status().kind).toBe("error");
+		expect(sendCancel).not.toHaveBeenCalled();
+		fail = false;
+		controller.resumeOrRetry();
+		await flush();
+		expect(submitProvide).toHaveBeenCalledTimes(2);
+		live = false;
+		controller.updatePrompt(null);
+		expect(controller.status().kind).toBe("idle");
+	});
+
+	it("D2: resumeOrRetry on error clears status instead of re-posting when prompt already cleared", async () => {
+		const submitProvide = vi.fn(async () => {
+			throw new Error("network timeout");
+		});
+		const h = harness();
+		const controller = createLocationCaptureController({
+			sensor: h.sensor,
+			isAppActive: () => true,
+			getLocalDeviceIds: () => new Set(["install-phone-1"]),
+			submitProvide,
+			sendCancel: vi.fn(async () => ({})),
+			isPromptLive: () => false,
+			onStatus: () => {},
+			now: () => 1798000000_000,
+		});
+		controller.updatePrompt(prompt());
+		await flush();
+		expect(controller.status().kind).toBe("error");
+		controller.resumeOrRetry();
+		await flush();
+		expect(submitProvide).toHaveBeenCalledTimes(1);
+		expect(controller.status().kind).toBe("idle");
 	});
 });

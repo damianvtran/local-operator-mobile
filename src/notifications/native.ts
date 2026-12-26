@@ -32,6 +32,7 @@ import type { ConversationPush } from "@/features/deep-links/pending";
 import { type NoParamKey, t } from "@/i18n";
 import {
 	conversationPushFromResponse,
+	foregroundConversationPushFromResponse,
 	type LocationRequestNotification,
 	locationRequestFromResponse,
 } from "@/notifications/payload";
@@ -234,7 +235,7 @@ export async function subscribeConversationPushesReceived(
 	try {
 		const subscription = module.addNotificationReceivedListener(
 			(notification) => {
-				const push = conversationPushFromResponse({ notification });
+				const push = foregroundConversationPushFromResponse({ notification });
 				if (push) onPush(push);
 			},
 		);

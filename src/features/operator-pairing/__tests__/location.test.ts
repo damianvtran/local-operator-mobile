@@ -1,6 +1,7 @@
 import { describe, expect, it, type Mock, vi } from "vitest";
 import { parsePayload } from "@/contracts";
 import { RelayError } from "@/relay/errors";
+import { locationDigestHex } from "../crypto";
 import {
 	locationDedupKey,
 	sendLocationCancel,
@@ -58,7 +59,7 @@ const deviceHeaders = {
 };
 
 describe("submitLocationProvide P6 transport discipline", () => {
-	it("plain location_provide on ready pairing sends top-level fields with no proof on happy path", async () => {
+	it("M3: ready pairing goes straight to challenge -> sign -> ONE signed /command (no plain POST)", async () => {
 		const e = eps();
 		const res = await submitLocationProvide({
 			endpoints: e,
@@ -72,6 +73,28 @@ describe("submitLocationProvide P6 transport discipline", () => {
 		});
 		expect(res).toEqual({ ok: true, detail: "accepted" });
 		expect(e.command).toHaveBeenCalledTimes(1);
+		expect(e.operatorChallenge).toHaveBeenCalledTimes(1);
+		expect(e.operatorChallenge).toHaveBeenCalledWith("sess-1", {
+			action: "location",
+			request_id: "req-1",
+		});
+		expect(signProof).toHaveBeenCalledTimes(1);
+		const signArgs = (
+			signProof.mock.calls as unknown as Array<
+				[{ challenge: string; locationDigest: string }]
+			>
+		)[0]?.[0];
+		if (!signArgs) throw new Error("signProof was not called");
+		expect(signArgs.challenge).toBe("f".repeat(64));
+		expect(signArgs.locationDigest).toBe(
+			locationDigestHex({
+				lat: FIX.lat,
+				lng: FIX.lng,
+				accuracyM: FIX.accuracyM,
+				recordedAtMs: FIX.recordedAtMs,
+				nonce: NONCE,
+			}),
+		);
 		const [sid, body, opts] = e.command.mock.calls[0] as [
 			string,
 			Record<string, unknown>,
@@ -86,58 +109,93 @@ describe("submitLocationProvide P6 transport discipline", () => {
 			lng: FIX.lng,
 			accuracy_m: FIX.accuracyM,
 			recorded_at_ms: FIX.recordedAtMs,
-			source: "ios_corelocation",
+			source: FIX.source,
 			os_reduced_accuracy: true,
+			operator_sig: PROOF_FIELDS.operator_sig,
+			operator_key_id: PROOF_FIELDS.operator_key_id,
+			operator_cert: PROOF_FIELDS.operator_cert,
 		});
-		expect("operator_sig" in body).toBe(false);
 		expect("proof" in body).toBe(false);
-		// Never a chat message: no prompt text or command_id, never prompt/steer op.
-		expect(body.op).not.toBe("prompt");
-		expect(body.op).not.toBe("steer");
+		expect("challenge" in body).toBe(false);
+		expect("location_digest" in body).toBe(false);
 		expect("text" in body).toBe(false);
 		expect("command_id" in body).toBe(false);
 		expect(opts.headers).toEqual(deviceHeaders);
-		expect(e.operatorChallenge).not.toHaveBeenCalled();
-		expect(signProof).not.toHaveBeenCalled();
+		expect(e.locationProvideHttp).not.toHaveBeenCalled();
 	});
 
-	it("on operator_authority_required fetches challenge once, signs once, retries ONCE with top-level proof", async () => {
-		let calls = 0;
+	it("refuses mismatched challenge binding before signing (never signs wrong session/request)", async () => {
+		const e = eps({
+			operatorChallenge: vi.fn(async () => ({
+				challenge: "f".repeat(64),
+				expires_s: 120,
+				session_id: "sess-OTHER",
+				action: "location",
+				request_id: "req-1",
+			})),
+		});
+		await expect(
+			submitLocationProvide({
+				endpoints: e,
+				sessionId: "sess-1",
+				requestId: "req-1",
+				nonce: NONCE,
+				fix: FIX,
+				readAuthority: authReady,
+				signProof,
+			}),
+		).rejects.toThrow();
+		expect(signProof).not.toHaveBeenCalled();
+		expect(e.command).not.toHaveBeenCalled();
+	});
+
+	it("M2: on 409 stale_fix over /command recaptures fresh fix with NEW challenge and NEW digest once", async () => {
+		const freshFix = {
+			...FIX,
+			recordedAtMs: FIX.recordedAtMs + 30_000,
+			lat: FIX.lat + 0.001,
+		};
 		const command = vi.fn(
 			async (_sid: string, body: Record<string, unknown>) => {
-				calls += 1;
-				if (calls === 1) {
-					throw new RelayError("rejected", "only the operator can", {
-						status: 422,
-						code: "operator_authority_required",
+				if (command.mock.calls.length === 1) {
+					expect(body.recorded_at_ms).toBe(FIX.recordedAtMs);
+					throw new RelayError("rejected", "stale_fix", {
+						status: 409,
+						code: "stale_fix",
+						serverError: "stale_fix",
 					});
 				}
-				expect(body.operator_sig).toBe(PROOF_FIELDS.operator_sig);
-				expect(body.operator_key_id).toBe(PROOF_FIELDS.operator_key_id);
-				expect(body.operator_cert).toBe(PROOF_FIELDS.operator_cert);
-				expect("proof" in body).toBe(false);
-				expect("challenge" in body).toBe(false);
-				// Exact P6 §15.2 + top-level proof wire keys — no location_digest on wire.
-				expect(Object.keys(body).sort()).toEqual(
-					[
-						"accuracy_m",
-						"lat",
-						"lng",
-						"nonce",
-						"operator_cert",
-						"operator_key_id",
-						"operator_sig",
-						"os_reduced_accuracy",
-						"recorded_at_ms",
-						"request_id",
-						"source",
-						"op",
-					].sort(),
+				expect(body.recorded_at_ms).toBe(freshFix.recordedAtMs);
+				expect(body.lat).toBe(freshFix.lat);
+				expect(body.operator_sig).toBe(
+					locationDigestHex({
+						lat: freshFix.lat,
+						lng: freshFix.lng,
+						accuracyM: freshFix.accuracyM,
+						recordedAtMs: freshFix.recordedAtMs,
+						nonce: NONCE,
+					}).slice(0, 12),
 				);
-				return { ok: true, detail: "accepted" };
+				return { ok: true, status: "accepted" };
 			},
 		);
-		const e = eps({ command });
+		const challenges = ["f".repeat(64), "e".repeat(64)];
+		let chIdx = 0;
+		const operatorChallenge = vi.fn(async () => ({
+			challenge: challenges[chIdx++] as string,
+			expires_s: 120,
+			session_id: "sess-1",
+			action: "location",
+			request_id: "req-1",
+		}));
+		const localSign = vi.fn(
+			async (args: { challenge: string; locationDigest: string }) => ({
+				...PROOF_FIELDS,
+				operator_sig: args.locationDigest.slice(0, 12),
+			}),
+		);
+		const e = eps({ command, operatorChallenge });
+		const recaptureFix = vi.fn(async () => freshFix);
 		await submitLocationProvide({
 			endpoints: e,
 			sessionId: "sess-1",
@@ -145,15 +203,16 @@ describe("submitLocationProvide P6 transport discipline", () => {
 			nonce: NONCE,
 			fix: FIX,
 			readAuthority: authReady,
-			signProof,
+			signProof: localSign,
+			recaptureFix,
 		});
+		expect(recaptureFix).toHaveBeenCalledTimes(1);
+		expect(operatorChallenge).toHaveBeenCalledTimes(2);
+		expect(localSign).toHaveBeenCalledTimes(2);
 		expect(command).toHaveBeenCalledTimes(2);
-		expect(e.operatorChallenge).toHaveBeenCalledTimes(1);
-		expect(e.operatorChallenge).toHaveBeenCalledWith("sess-1", {
-			action: "location",
-			request_id: "req-1",
-		});
-		expect(signProof).toHaveBeenCalledTimes(1);
+		const firstBody = command.mock.calls[0]?.[1] as Record<string, unknown>;
+		const secondBody = command.mock.calls[1]?.[1] as Record<string, unknown>;
+		expect(secondBody.operator_sig).not.toBe(firstBody.operator_sig);
 		expect(e.locationProvideHttp).not.toHaveBeenCalled();
 	});
 
@@ -176,8 +235,10 @@ describe("submitLocationProvide P6 transport discipline", () => {
 				signProof,
 			}),
 		).rejects.toBeInstanceOf(RelayError);
-		expect(command).toHaveBeenCalledTimes(2);
+		expect(command).toHaveBeenCalledTimes(1);
 		expect(e.operatorChallenge).toHaveBeenCalledTimes(1);
+		expect(signProof).toHaveBeenCalledTimes(1);
+		expect(e.locationProvideHttp).not.toHaveBeenCalled();
 	});
 
 	it("zero auto-retry on ambiguous network failure", async () => {
@@ -197,7 +258,7 @@ describe("submitLocationProvide P6 transport discipline", () => {
 			}),
 		).rejects.toThrow();
 		expect(command).toHaveBeenCalledTimes(1);
-		expect(e.operatorChallenge).not.toHaveBeenCalled();
+		expect(e.operatorChallenge).toHaveBeenCalledTimes(1);
 		expect(e.locationProvideHttp).not.toHaveBeenCalled();
 	});
 
@@ -281,17 +342,36 @@ describe("submitLocationProvide P6 transport discipline", () => {
 		});
 	});
 
-	it("sendLocationCancel posts to /api/location-cancel without coords or op and tolerates closed", async () => {
-		const locationCancelHttp: Mock = vi.fn(async () => undefined);
-		await sendLocationCancel({
-			endpoints: { locationCancelHttp } as never,
-			sessionId: "sess-1",
-			requestId: "req-1",
-		});
+	it("S-5/M2: sendLocationCancel posts explicit headers + reason, parses ignored vs cancelled and tolerates closed", async () => {
+		const locationCancelHttp: Mock = vi.fn(async () => ({
+			ok: true,
+			status: "cancelled",
+		}));
+		await expect(
+			sendLocationCancel({
+				endpoints: { locationCancelHttp } as never,
+				sessionId: "sess-1",
+				requestId: "req-1",
+				reason: "fix_failed",
+				deviceHeaders,
+			}),
+		).resolves.toEqual({ settled: true, status: "cancelled" });
 		expect(locationCancelHttp).toHaveBeenCalledWith(
-			{ session_id: "sess-1", request_id: "req-1" },
-			{},
+			{ session_id: "sess-1", request_id: "req-1", reason: "fix_failed" },
+			{ headers: deviceHeaders },
 		);
+
+		const ignoredHttp: Mock = vi.fn(async () => ({
+			ok: true,
+			status: "ignored",
+		}));
+		await expect(
+			sendLocationCancel({
+				endpoints: { locationCancelHttp: ignoredHttp } as never,
+				sessionId: "sess-1",
+				requestId: "req-1",
+			}),
+		).resolves.toEqual({ settled: false, status: "ignored" });
 
 		const closedHttp: Mock = vi.fn(async () => {
 			throw new RelayError("rejected", "unknown_or_closed_request", {
@@ -305,7 +385,7 @@ describe("submitLocationProvide P6 transport discipline", () => {
 				sessionId: "sess-1",
 				requestId: "req-1",
 			}),
-		).resolves.toBeUndefined();
+		).resolves.toEqual({ settled: true, status: "already_closed" });
 	});
 
 	it("uses location:<request_id> dedup keys", () => {

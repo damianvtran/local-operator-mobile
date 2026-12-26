@@ -50,6 +50,23 @@ vi.mock("@/ui/components/button", () => ({
 		return null;
 	},
 }));
+vi.mock("@/ui/components/segmented", () => ({
+	Segmented: (props: {
+		value: string;
+		onChange: (next: string) => void;
+		options: Array<{ value: string; label: string; testID: string }>;
+	}) => {
+		for (const opt of props.options) {
+			host.buttons.push({
+				testID: opt.testID,
+				label: opt.label,
+				disabled: false,
+				onPress: () => props.onChange(opt.value),
+			});
+		}
+		return null;
+	},
+}));
 vi.mock("@/ui/components/section-header", () => ({
 	SectionHeader: ({ label }: { label: string }) => {
 		host.texts.push(label);
@@ -78,6 +95,7 @@ vi.mock("@/location/local-identity", () => ({
 		},
 		deviceHeaders: {
 			"X-Lop-Device": "install-this",
+			"X-Lop-Device-Key": "device-key-test-value",
 			"X-Lop-App-Capabilities": "location_sensor_v1",
 		},
 		sensorAvailable: true,
@@ -133,9 +151,15 @@ function summary(
 
 describe("LocationSettingsSection controls", () => {
 	it("shows remembered status from GET /api/location-consent and revokes ONLY this device", async () => {
-		const locationConsent = vi.fn(async () => summary());
-		const revokeLocationConsent = vi.fn(async () => {});
-		const updateLocationConsent = vi.fn(async () => {});
+		let revoked = false;
+		const locationConsent = vi.fn(async () =>
+			revoked ? summary({ devices: [] }) : summary(),
+		);
+		const revokeLocationConsent = vi.fn(async () => {
+			revoked = true;
+			return summary({ devices: [] });
+		});
+		const updateLocationConsent = vi.fn(async () => summary());
 		await act(async () =>
 			root.render(
 				<LocationSettingsSection
@@ -158,10 +182,23 @@ describe("LocationSettingsSection controls", () => {
 
 		const revoke = latestBtn(CONTROL.locationSettingsRevoke);
 		expect(revoke).toBeDefined();
+		const mark = host.texts.length;
 		await act(async () => revoke?.onPress?.());
 		await flush();
+		const after = host.texts.slice(mark);
 		expect(revokeLocationConsent).toHaveBeenCalledTimes(1);
-		expect(host.texts).toContain(t("mobile.places.settings.revoked_done"));
+		expect(revokeLocationConsent).toHaveBeenCalledWith(
+			expect.objectContaining({
+				allDevices: false,
+				blockAll: false,
+				headers: expect.objectContaining({
+					"X-Lop-Device": "install-this",
+					"X-Lop-Device-Key": "device-key-test-value",
+				}),
+			}),
+		);
+		expect(after).toContain(t("mobile.places.settings.revoked_done"));
+		expect(after).not.toContain(t("mobile.places.settings.not_remembered"));
 	});
 
 	it("foreign device receipt is never shown as remembered on this device", async () => {
@@ -181,8 +218,8 @@ describe("LocationSettingsSection controls", () => {
 				<LocationSettingsSection
 					endpoints={{
 						locationConsent,
-						revokeLocationConsent: vi.fn(async () => {}),
-						updateLocationConsent: vi.fn(async () => {}),
+						revokeLocationConsent: vi.fn(async () => summary()),
+						updateLocationConsent: vi.fn(async () => summary()),
 					}}
 				/>,
 			),
@@ -193,13 +230,13 @@ describe("LocationSettingsSection controls", () => {
 
 	it("network_approx switch and precision buttons call POST /api/location-consent; OS settings link opens", async () => {
 		const locationConsent = vi.fn(async () => summary());
-		const updateLocationConsent = vi.fn(async () => {});
+		const updateLocationConsent = vi.fn(async () => summary());
 		await act(async () =>
 			root.render(
 				<LocationSettingsSection
 					endpoints={{
 						locationConsent,
-						revokeLocationConsent: vi.fn(async () => {}),
+						revokeLocationConsent: vi.fn(async () => summary()),
 						updateLocationConsent,
 					}}
 				/>,
@@ -227,14 +264,160 @@ describe("LocationSettingsSection controls", () => {
 				headers: expect.objectContaining({ "X-Lop-Device": "install-this" }),
 			}),
 		);
+		await act(async () =>
+			latestBtn(CONTROL.locationSettingsOsSettings)?.onPress?.(),
+		);
+		expect(host.openSettings).toHaveBeenCalled();
+	});
+});
 
-		const osBtn = latestBtn(CONTROL.locationSettingsOsSettings);
-		await act(async () => osBtn?.onPress?.());
-		expect(host.openSettings).toHaveBeenCalledTimes(1);
+describe("Settings C1/S-2/C3/D3 honest state & error handling", () => {
+	const deniedSummary = () =>
+		summary({
+			privacy_location_access: "deny",
+			location_access_setting: "deny",
+			devices: [{ device_id: "install-this", scopes: [], revoked_at: 12345 }],
+		} as Partial<LocationConsentSummary>);
 
-		// Selected precision chip reflects summary's `location_precision` ("coarse").
-		const coarse = latestBtn(CONTROL.locationSettingsPrecisionCoarse);
-		expect(coarse?.disabled).toBe(false);
-		expect(SURFACE.locationSettings).toBeTruthy();
+	it("C1: privacy.location_access='deny' renders blocked copy, never not_remembered/remembered", async () => {
+		const locationConsent = vi.fn(async () => deniedSummary());
+		await act(async () =>
+			root.render(
+				<LocationSettingsSection
+					endpoints={{
+						locationConsent,
+						revokeLocationConsent: vi.fn(async () => deniedSummary()),
+						updateLocationConsent: vi.fn(async () => deniedSummary()),
+					}}
+				/>,
+			),
+		);
+		await flush();
+		expect(host.texts).toContain(t("mobile.places.settings.blocked"));
+		expect(host.texts).not.toContain(
+			t("mobile.places.settings.not_remembered"),
+		);
+		expect(host.texts).not.toContain(t("mobile.places.settings.remembered"));
+	});
+
+	it("S-2: Block location requests sends block_all:true and Allow requests lifts deny via all_devices:true, block_all:false", async () => {
+		let current: LocationConsentSummary = summary();
+		const locationConsent = vi.fn(async () => current);
+		const revokeLocationConsent = vi.fn(
+			async (opts?: { blockAll?: boolean; allDevices?: boolean }) => {
+				if (opts?.blockAll === true) current = deniedSummary();
+				else if (opts?.allDevices === true && opts?.blockAll === false)
+					current = summary({ devices: [] });
+				return current;
+			},
+		);
+		const updateLocationConsent = vi.fn(async () => current);
+		await act(async () =>
+			root.render(
+				<LocationSettingsSection
+					endpoints={{
+						locationConsent,
+						revokeLocationConsent,
+						updateLocationConsent,
+					}}
+				/>,
+			),
+		);
+		await flush();
+		const blockBtn = latestBtn(CONTROL.locationSettingsBlockRequests);
+		expect(blockBtn).toBeDefined();
+		await act(async () => blockBtn?.onPress?.());
+		await flush();
+		expect(revokeLocationConsent).toHaveBeenLastCalledWith(
+			expect.objectContaining({ allDevices: true, blockAll: true }),
+		);
+
+		const allowBtn = latestBtn(CONTROL.locationSettingsAllowRequests);
+		expect(allowBtn).toBeDefined();
+		await act(async () => allowBtn?.onPress?.());
+		await flush();
+		expect(revokeLocationConsent).toHaveBeenLastCalledWith(
+			expect.objectContaining({ allDevices: true, blockAll: false }),
+		);
+	});
+
+	it("D3/C3: failed GET never claims not_remembered and offers Retry; failed mutation shows change_failed not load_failed", async () => {
+		let shouldFailGet = true;
+		const locationConsent = vi.fn(async () => {
+			if (shouldFailGet) throw new Error("network down");
+			return summary({ devices: [] });
+		});
+		const updateLocationConsent = vi.fn(async () => {
+			throw new Error("write failed");
+		});
+		const revokeLocationConsent = vi.fn(async () => summary());
+		await act(async () =>
+			root.render(
+				<LocationSettingsSection
+					endpoints={{
+						locationConsent,
+						revokeLocationConsent,
+						updateLocationConsent,
+					}}
+				/>,
+			),
+		);
+		await flush();
+		expect(host.texts).toContain(t("mobile.places.settings.load_failed"));
+		expect(host.texts).not.toContain(
+			t("mobile.places.settings.not_remembered"),
+		);
+		expect(latestBtn(CONTROL.locationSettingsRevoke)?.disabled).toBe(true);
+
+		shouldFailGet = false;
+		const mark1 = host.texts.length;
+		await act(async () =>
+			latestBtn(CONTROL.locationSettingsRetry)?.onPress?.(),
+		);
+		await flush();
+		expect(host.texts.slice(mark1)).not.toContain(
+			t("mobile.places.settings.load_failed"),
+		);
+		expect(host.texts.slice(mark1)).toContain(
+			t("mobile.places.settings.not_remembered"),
+		);
+
+		const mark2 = host.texts.length;
+		await act(async () =>
+			latestBtn(CONTROL.locationSettingsPrecisionPrecise)?.onPress?.(),
+		);
+		await flush();
+		expect(host.texts.slice(mark2)).toContain(
+			t("mobile.places.settings.change_failed"),
+		);
+		expect(host.texts.slice(mark2)).not.toContain(
+			t("mobile.places.settings.load_failed"),
+		);
+	});
+
+	it("C3: failed Revoke shows revoke_failed and never revoked_done", async () => {
+		const locationConsent = vi.fn(async () => summary());
+		const revokeLocationConsent = vi.fn(async () => {
+			throw new Error("revoke failed");
+		});
+		const updateLocationConsent = vi.fn(async () => summary());
+		await act(async () =>
+			root.render(
+				<LocationSettingsSection
+					endpoints={{
+						locationConsent,
+						revokeLocationConsent,
+						updateLocationConsent,
+					}}
+				/>,
+			),
+		);
+		await flush();
+		await act(async () =>
+			latestBtn(CONTROL.locationSettingsRevoke)?.onPress?.(),
+		);
+		await flush();
+		expect(host.texts).toContain(t("mobile.places.settings.revoke_failed"));
+		expect(host.texts).not.toContain(t("mobile.places.settings.revoked_done"));
 	});
 });

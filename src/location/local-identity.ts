@@ -8,13 +8,14 @@
  *   `X-Lop-App-Capabilities` ONLY when the native module actually loads.
  */
 
-import { defaultPairingStorage } from "@/features/operator-pairing/storage";
-import { readInstallRecord } from "@/notifications/install-id";
+import { defaultPairingStorage } from "../features/operator-pairing/storage";
+import { readInstallRecord } from "../notifications/install-id";
 import { defaultLocationSensorAdapter } from "./client";
 import {
 	buildLocationDeviceHeaders,
 	type DeviceIdentityFacts,
 	publishLocationCapabilityHeaders,
+	registerDefaultLocationHeaderLoader,
 } from "./device-headers";
 
 export interface LocalIdentityBundle {
@@ -23,16 +24,31 @@ export interface LocalIdentityBundle {
 	sensorAvailable: boolean;
 }
 
-export async function loadLocalIdentityFacts(): Promise<LocalIdentityBundle> {
+let inFlightIdentity: Promise<LocalIdentityBundle> | null = null;
+
+export function loadLocalIdentityFacts(): Promise<LocalIdentityBundle> {
+	// Coalesce concurrent mount-time callers (SSE bootstrap + banner) into one
+	// keystore/module read, then clear so post-pairing reads see fresh facts.
+	if (inFlightIdentity === null) {
+		inFlightIdentity = readLocalIdentityFacts().finally(() => {
+			inFlightIdentity = null;
+		});
+	}
+	return inFlightIdentity;
+}
+
+async function readLocalIdentityFacts(): Promise<LocalIdentityBundle> {
 	let installId: string | null = null;
 	let pushDeviceId: string | null = null;
 	let operatorDeviceId: string | null = null;
+	let deviceKey: string | null = null;
 
 	try {
 		const install = await readInstallRecord();
 		if (install !== null) {
 			installId = install.install_id || null;
 			pushDeviceId = install.device_id ?? null;
+			deviceKey = install.device_key ?? null;
 		}
 	} catch {
 		/* keystore unavailable (web fallback / locked): proceed without install id */
@@ -54,8 +70,19 @@ export async function loadLocalIdentityFacts(): Promise<LocalIdentityBundle> {
 		pushDeviceId,
 		operatorDeviceId,
 	};
-	const deviceHeaders = buildLocationDeviceHeaders(identity, sensorAvailable);
+	// Pair X-Lop-Device with X-Lop-Device-Key so daemon's verified device-key
+	// check (LOP #5964) proves custody of install_id on location HTTP routes.
+	const deviceHeaders = buildLocationDeviceHeaders(
+		{ ...identity, deviceKey },
+		sensorAvailable,
+	);
 	publishLocationCapabilityHeaders(deviceHeaders);
 
 	return { identity, deviceHeaders, sensorAvailable };
 }
+
+// Register once on module evaluation so `ensureLocationCapabilityHeaders()` from
+// `RelayEndpoints` (SSE open / command) resolves identity + device key before SSE.
+registerDefaultLocationHeaderLoader(
+	async () => (await loadLocalIdentityFacts()).deviceHeaders,
+);

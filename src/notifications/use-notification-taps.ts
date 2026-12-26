@@ -9,12 +9,11 @@
  * push lands, the tap already has a route. Renders nothing.
  */
 
-import { useEffect, useRef } from "react";
-import { noteConversationPush } from "@/features/deep-links/pending";
+import { useEffect } from "react";
 import {
-	sessionTarget,
-	useOpenTopLevel,
-} from "@/features/sessions/top-level-navigation";
+	noteConversationPush,
+	noteLocationPush,
+} from "@/features/deep-links/pending";
 import {
 	ensureAndroidSoundChannels,
 	subscribeConversationPushesReceived,
@@ -27,9 +26,6 @@ import { useSessionNotificationSync } from "./use-session-notification-sync";
 import { useSessionPushRegistration } from "./use-session-push-registration";
 
 export const useNotificationTapRouting = (): void => {
-	const openTopLevel = useOpenTopLevel();
-	const openTopLevelRef = useRef(openTopLevel);
-	openTopLevelRef.current = openTopLevel;
 	// Registration first: the prefetch needs the device key a registration
 	// mints, and re-runs on `onPushRegistration` once it lands.
 	useSessionPushRegistration();
@@ -58,10 +54,12 @@ export const useNotificationTapRouting = (): void => {
 				noteConversationPush,
 				(request) => {
 					if (cancelled) return;
-					// Foreground tap on `location_request`: open the session screen through
-					// the app's one top-level navigation helper (which re-pulls fresh
-					// FrontendSessionState on seed). NEVER run GPS from a push handler.
-					openTopLevelRef.current(sessionTarget(request.sessionId));
+					// `location_request` tap holds a session destination (push rank) for
+					// the deep-link resolver, which opens it once a live route exists
+					// via `openTopLevel(sessionTarget(...))`. No static `expo-router`
+					// import here (keeps tap wiring pure for Node), and NEVER runs GPS
+					// from a push handler.
+					noteLocationPush(request.sessionId);
 				},
 			);
 			if (cancelled) {

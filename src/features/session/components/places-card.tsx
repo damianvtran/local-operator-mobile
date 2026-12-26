@@ -1,13 +1,19 @@
 import { useState } from "react";
-import { Linking, Text, View } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
 import type { TranscriptEntry, TranscriptEntryDetails } from "@/contracts";
 import { useConnection } from "@/features/auth/connection-provider";
 import { sendLocationCancel } from "@/features/operator-pairing/location";
 import { t } from "@/i18n";
+import { locationCapabilityHeadersSnapshot } from "@/location/device-headers";
+import {
+	clearSessionLocationPrompt,
+	setSessionLocationStatus,
+} from "@/location/location-store";
 import type { RelayEndpoints } from "@/relay";
 import { CONTROL, SURFACE } from "@/ui/a11y";
 import { useTheme } from "@/ui/appearance";
-import { Button } from "@/ui/components";
+import { Button } from "@/ui/components/button";
+import { TOUCH_FLOOR } from "@/ui/layout";
 import {
 	GOOGLE_MAPS_BRAND,
 	isSafeProviderUri,
@@ -16,7 +22,6 @@ import {
 	placesCardModel,
 	placesFromDetailsResponse,
 	stubRefreshPlan,
-	travelModeKey,
 } from "../places-card-model";
 import { PlaceRows, placesControlId, RouteRows } from "./places-card-rows";
 import type { EntryDetailsLoader } from "./tool-row";
@@ -35,28 +40,15 @@ export type PlacesCardProps = {
 		| null;
 };
 
-const MODE_KEYS = {
-	drive: "mobile.places.mode.drive",
-	walk: "mobile.places.mode.walk",
-	bicycle: "mobile.places.mode.bicycle",
-	transit: "mobile.places.mode.transit",
-	other: "mobile.places.mode.other",
-} as const;
+const NOOP_IMAGE_LOADER = async (
+	_entryId: string,
+	_index: number,
+): Promise<string | null> => null;
 
 /**
- * Google Maps places card (`ToolResult.details.kind === "places_card"`).
- *
- * Brand & attribution invariants (P3 / Google Maps terms):
- * - `Google Maps` literal is a hardcoded constant, NEVER passed to `t()`,
- *   `numberOfLines={1}`, 14sp, `#5E5E5E` on light side / `#FFFFFF` on dark side.
- * - Map image renders UNCROPPED through `TranscriptImage` (`expo-image` `contain`
- *   + existing authenticated `loadAttachments` loader) — never `cover`.
- * - Cost and `accuracy_note` (IP network estimate) sit OUTSIDE the Google
- *   attribution container in the app's own metadata footer.
- * - Warnings (`WALK` beta warning verbatim) render unconditionally — never
- *   hidden behind a disclosure.
- * - Stub Refresh updates LOCAL component state only via `POST /api/maps/details`.
- * - Never wired to TTS (`tts_safe` is always false in Phase 1).
+ * Google Maps places card (D5 topology matching reference mockups 05 & 07):
+ * map on top inside ONE outer container with Google attribution directly beneath,
+ * cost & accuracy note outside below, verbatim warnings, then unboxed hairline rows.
  */
 export const PlacesCard = ({
 	entry,
@@ -106,21 +98,19 @@ export const PlacesCard = ({
 	);
 	const awaitingLazy = entry.details_lazy === true && lazyDetails === null;
 
-	// Stub refresh state is strictly local to this card instance.
+	// Stub refresh state is strictly local to this card instance (P3 / N2).
 	const [refreshed, setRefreshed] = useState<PlaceRowModel[] | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
 	const [refreshFailed, setRefreshFailed] = useState(false);
 
 	const onRefreshStub = () => {
-		if (refreshing || endpoints === null) return;
+		if (refreshing || endpoints === null || refreshed !== null) return;
 		const plan = stubRefreshPlan(model.placeIds);
 		if (plan.ids.length === 0) return;
 		setRefreshing(true);
 		setRefreshFailed(false);
 		void (async () => {
 			try {
-				// Sequential bounded fetch of ≤3 place_ids keeps concurrency <= 1 (< 3)
-				// and avoids burst spend on an old historical card.
 				const collected: PlaceRowModel[] = [];
 				for (const placeId of plan.ids) {
 					const json = await endpoints.mapsPlaceDetails({
@@ -132,7 +122,6 @@ export const PlacesCard = ({
 				if (collected.length > 0) setRefreshed(collected);
 				else setRefreshFailed(true);
 			} catch {
-				// Non-destructive inline card-local failure: historical stub stays intact.
 				setRefreshFailed(true);
 			} finally {
 				setRefreshing(false);
@@ -140,30 +129,45 @@ export const PlacesCard = ({
 		})();
 	};
 
+	// D10: transcript Cancel clears local store status/prompt immediately so the
+	// composer banner and controller settle in lockstep instead of lingering.
 	const onCancelPending = () => {
-		if (model.requestId === null) return;
-		if (endpoints !== null) {
-			void sendLocationCancel({
-				endpoints,
-				sessionId,
-				requestId: model.requestId,
-			}).catch(() => undefined);
+		const rid = model.requestId;
+		if (rid === null) return;
+		if (sessionId !== "") {
+			clearSessionLocationPrompt(sessionId);
+			setSessionLocationStatus(sessionId, "idle", null);
 		}
+		if (endpoints === null) return;
+		void sendLocationCancel({
+			endpoints,
+			sessionId,
+			requestId: rid,
+			deviceHeaders: locationCapabilityHeadersSnapshot(),
+		}).catch(() => undefined);
 	};
 
 	const brandColor = isDark ? "#FFFFFF" : "#5E5E5E";
 	const stubPlan = stubRefreshPlan(model.placeIds);
 	const isError = model.state === "error";
-
+	const retryAllowed =
+		model.retryable !== false &&
+		model.status !== "location_declined" &&
+		model.status !== "location_cancelled" &&
+		model.status !== "network_area_unavailable";
 	return (
-		<View className="w-full gap-2 py-2" testID={testID}>
-			{entry.details_lazy === true && lazyDetails === null ? (
-				<View className="gap-1">
+		<View className="gap-2" testID={SURFACE.placesCard}>
+			{awaitingLazy ? (
+				<View className="gap-2">
 					<Button
 						testID={CONTROL.placesLazyExpand}
-						label={t("mobile.places.show_card")}
+						label={
+							lazyStatus === "error"
+								? t("mobile.places.retry")
+								: t("mobile.places.show_card")
+						}
 						variant="outline"
-						size="md"
+						size="sm"
 						loading={lazyStatus === "loading"}
 						disabled={lazyStatus === "loading"}
 						onPress={onLoadLazyDetails}
@@ -176,56 +180,70 @@ export const PlacesCard = ({
 				</View>
 			) : null}
 
-			{/* Live pending progress — no coordinates, no cost. */}
 			{!awaitingLazy && model.state === "pending" ? (
-				<View className="flex-row flex-wrap items-center justify-between gap-2 rounded-md border border-accent-border bg-accent-wash px-3 py-2">
-					<Text className="min-w-0 flex-1 text-body-sm text-ink">
-						{model.phase !== null
-							? phaseLabel(model.phase)
-							: model.targetLabel !== null
-								? t("mobile.places.pending_for", {
-										target: model.targetLabel,
-									})
-								: t("mobile.places.banner_capturing")}
+				<View className="gap-2 rounded-md border border-hairline bg-surface p-2.5">
+					<Text className="text-body-sm text-ink">
+						{phaseLabel(model.phase)}
 					</Text>
-					{model.requestId !== null && endpoints !== null ? (
-						<Button
-							testID={CONTROL.placesCancelPending}
-							label={t("mobile.places.cancel")}
-							variant="quiet"
-							size="md"
-							onPress={onCancelPending}
-						/>
+					{model.targetLabel !== null ? (
+						<Text className="text-meta text-ink-muted">
+							{t("mobile.places.pending_for", { target: model.targetLabel })}
+						</Text>
+					) : null}
+					{model.requestId !== null ? (
+						<View className="flex-row">
+							<Button
+								testID={CONTROL.placesCancelPending}
+								label={t("mobile.places.cancel")}
+								variant="quiet"
+								size="sm"
+								onPress={onCancelPending}
+							/>
+						</View>
 					) : null}
 				</View>
 			) : null}
 
-			{/* Error / non-card summary: verbatim `message` + retry hint, NEVER cost. */}
 			{!awaitingLazy && isError ? (
 				<View className="gap-1 rounded-md border border-hairline bg-sunken px-3 py-2">
 					{model.message !== null ? (
 						<Text className="text-body-sm text-ink">{model.message}</Text>
 					) : null}
-					<Text className="text-meta text-ink-muted">
-						{t("mobile.places.retry_hint")}
-					</Text>
+					{retryAllowed ? (
+						<Text className="text-meta text-ink-muted">
+							{t("mobile.places.retry_hint")}
+						</Text>
+					) : model.status === "location_declined" ? (
+						<Text className="text-meta text-ink-muted">
+							{t("mobile.places.declined_hint")}
+						</Text>
+					) : null}
 				</View>
 			) : null}
 
-			{/* Stub card: honest historical state — no names, addresses or prices invented. */}
 			{!awaitingLazy && model.cardStub ? (
 				<View className="gap-2 rounded-md border border-hairline bg-surface p-2.5">
 					<Text
 						testID={SURFACE.placesStubNotice}
 						className="text-body-sm text-ink-muted"
 					>
-						{t("mobile.places.stub_notice")}
+						{refreshed !== null
+							? t("mobile.places.refreshed_count_note", {
+									shown: refreshed.length,
+									count: model.placeCount,
+								})
+							: t("mobile.places.stub_notice")}
 					</Text>
-					<Text className="text-meta text-ink-muted">
-						{t("mobile.places.place_count", { count: model.placeCount })}
-					</Text>
+					{refreshed === null ? (
+						<Text className="text-meta text-ink-muted">
+							{t("mobile.places.place_count", { count: model.placeCount })}
+						</Text>
+					) : null}
 					{refreshed !== null ? (
-						<PlaceRows places={refreshed} entryId={entry.id} />
+						<PlaceRows
+							places={refreshed}
+							isNetworkApprox={model.isNetworkApprox}
+						/>
 					) : null}
 					{refreshFailed ? (
 						<Text className="text-meta text-danger">
@@ -243,162 +261,187 @@ export const PlacesCard = ({
 										})
 							}
 							variant="outline"
-							size="md"
+							size="sm"
 							loading={refreshing}
-							disabled={refreshing || endpoints === null}
+							disabled={refreshing || refreshed !== null || endpoints === null}
 							onPress={onRefreshStub}
 						/>
 					) : null}
 				</View>
 			) : null}
 
-			{/* Live results & routes. */}
-			{!awaitingLazy &&
-			!model.cardStub &&
-			!isError &&
-			model.state !== "pending" ? (
-				<View className="gap-2">
-					{model.state === "empty" ||
-					(model.results.length === 0 &&
-						model.routes.length === 0 &&
-						model.state === "ready") ? (
-						<Text className="text-body-sm text-ink-muted">
-							{t("mobile.places.empty")}
-						</Text>
-					) : null}
-					{model.results.length > 0 ? (
-						<PlaceRows places={model.results} entryId={entry.id} />
-					) : null}
-					{model.routes.length > 0 ? <RouteRows routes={model.routes} /> : null}
-					{model.modesFailed.length > 0 ? (
-						<View className="gap-0.5">
-							{model.modesFailed.map((m) => (
+			{!awaitingLazy && model.state === "ready" ? (
+				<>
+					{/* ONE Google visual container: map on top + Google attribution
+					    directly attached beneath it inside the same border (D5). */}
+					<View
+						className="overflow-hidden rounded-md border border-hairline bg-surface"
+						testID={SURFACE.placesAttribution}
+					>
+						{model.firstImageIndex !== null ? (
+							<TranscriptImage
+								entryId={entry.id}
+								index={model.firstImageIndex}
+								mimeType="image/png"
+								load={loadImage ?? NOOP_IMAGE_LOADER}
+								fullWidthAspect={
+									model.mapImageAspect.w / model.mapImageAspect.h
+								}
+								testID={placesControlId(SURFACE.placesCard, `map-${entry.id}`)}
+							/>
+						) : null}
+						<View className="gap-1 border-t border-hairline px-2.5 py-1">
+							<View className="flex-row flex-wrap items-center gap-x-3">
 								<Text
-									key={`${m.modeKey}-${m.mode ?? ""}`}
-									className="text-meta text-ink-muted"
+									numberOfLines={1}
+									accessibilityLabel={GOOGLE_MAPS_BRAND}
+									style={{
+										fontSize: 14,
+										lineHeight: 18,
+										color: brandColor,
+									}}
 								>
-									{t("mobile.places.mode_unavailable", {
-										mode: t(MODE_KEYS[travelModeKey(m.mode)]),
-									})}
+									{GOOGLE_MAPS_BRAND}
+								</Text>
+								<Pressable
+									testID={CONTROL.placesTerms}
+									accessibilityRole="link"
+									accessibilityLabel={t("mobile.places.terms")}
+									style={{ minHeight: TOUCH_FLOOR, justifyContent: "center" }}
+									onPress={() => openExternalTerms()}
+								>
+									<Text className="text-meta text-accent">
+										{t("mobile.places.terms")}
+									</Text>
+								</Pressable>
+							</View>
+							{model.dataProviders.length > 0 ? (
+								<View className="flex-row flex-wrap gap-x-3">
+									{model.dataProviders.map((provider, idx) =>
+										provider.uri !== null && isSafeProviderUri(provider.uri) ? (
+											<Pressable
+												key={provider.uri ?? provider.name}
+												testID={placesControlId(
+													CONTROL.placesProviderLink,
+													String(idx),
+												)}
+												accessibilityRole="link"
+												accessibilityLabel={provider.name}
+												style={{
+													minHeight: TOUCH_FLOOR,
+													justifyContent: "center",
+												}}
+												onPress={() => {
+													if (isSafeProviderUri(provider.uri)) {
+														void Linking.openURL(provider.uri as string);
+													}
+												}}
+											>
+												<Text className="text-meta text-accent">
+													{provider.name}
+												</Text>
+											</Pressable>
+										) : (
+											<Text
+												key={provider.uri ?? provider.name}
+												className="self-center py-2 text-meta text-ink-muted"
+											>
+												{provider.name}
+											</Text>
+										),
+									)}
+								</View>
+							) : null}
+						</View>
+					</View>
+
+					{/* Cost & accuracy note stay plain and OUTSIDE the Google container. */}
+					{model.costText !== null ||
+					model.isNetworkApprox ||
+					model.accuracyNote !== null ? (
+						<View className="gap-0.5">
+							{model.costText !== null ? (
+								<Text className="text-meta text-ink-muted">
+									{t("mobile.places.cost", { cost: model.costText })}
+								</Text>
+							) : null}
+							{model.isNetworkApprox ? (
+								<Text className="text-meta text-ink-muted">
+									{t("mobile.places.accuracy_network_approx")}
+								</Text>
+							) : model.accuracyNote !== null ? (
+								<Text className="text-meta text-ink-muted">
+									{model.accuracyNote}
+								</Text>
+							) : null}
+						</View>
+					) : null}
+
+					{model.warnings.length > 0 ? (
+						<View
+							testID={SURFACE.placesWarning}
+							className="gap-1 rounded-sm bg-sunken px-2 py-1.5"
+						>
+							{model.warnings.map((w) => (
+								<Text key={w} className="text-meta text-warning">
+									{w}
 								</Text>
 							))}
 						</View>
 					) : null}
-				</View>
-			) : null}
 
-			{/* Verbatim warnings — always visible, never collapsed. */}
-			{!awaitingLazy && model.warnings.length > 0 ? (
-				<View
-					testID={SURFACE.placesWarning}
-					className="gap-1 rounded-md border border-warning-border bg-warning-wash px-3 py-2"
-				>
-					{model.warnings.map((warning) => (
-						<Text key={warning} className="text-body-sm text-warning">
-							{warning}
+					<PlaceRows
+						places={model.results}
+						isNetworkApprox={model.isNetworkApprox}
+					/>
+					{model.routes.length > 0 ? <RouteRows routes={model.routes} /> : null}
+					{model.modesFailed.map((m, idx) => (
+						<Text
+							key={m.mode ?? m.modeKey}
+							className="text-meta text-ink-muted"
+						>
+							{t("mobile.places.mode_unavailable", {
+								mode:
+									m.modeKey === "other" && m.mode !== null
+										? m.mode
+										: t(modeKeyLabel(m.modeKey)),
+							})}
 						</Text>
 					))}
-				</View>
+				</>
 			) : null}
-
-			{/* Uncropped map image via existing authenticated attachment loader. */}
-			{!awaitingLazy &&
-			!model.cardStub &&
-			!isError &&
-			model.firstImageIndex !== null &&
-			loadImage !== undefined ? (
-				<TranscriptImage
-					entryId={entry.id}
-					index={model.firstImageIndex}
-					mimeType="image/png"
-					load={loadImage}
-					testID={placesControlId(SURFACE.placesCard, `map-${entry.id}`)}
-				/>
-			) : null}
-
-			{/* Google attribution container: ONLY Google brand & third-party provider
-			    attributions belong inside. */}
-			{!awaitingLazy && !isError ? (
-				<View
-					testID={SURFACE.placesCard}
-					className="gap-1.5 rounded-md border border-hairline bg-surface px-3 py-2"
-				>
-					<View className="flex-row flex-wrap items-center justify-between gap-2">
-						<Text
-							numberOfLines={1}
-							accessibilityLabel={GOOGLE_MAPS_BRAND}
-							style={{ fontSize: 14, color: brandColor }}
-						>
-							{GOOGLE_MAPS_BRAND}
-						</Text>
-						<Button
-							testID={CONTROL.placesTerms}
-							label={t("mobile.places.terms")}
-							variant="quiet"
-							size="md"
-							onPress={() => {
-								if (isSafeProviderUri(MAPS_TERMS_URL))
-									void Linking.openURL(MAPS_TERMS_URL);
-							}}
-						/>
-					</View>
-					{model.dataProviders.length > 0 ? (
-						<View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
-							{model.dataProviders.map((provider, idx) =>
-								provider.uri !== null ? (
-									<Text
-										key={`${provider.name}-${provider.uri ?? "unlinked"}`}
-										className="text-meta text-accent"
-										onPress={() => {
-											if (isSafeProviderUri(provider.uri))
-												void Linking.openURL(provider.uri);
-										}}
-										accessibilityRole="link"
-										testID={placesControlId(
-											CONTROL.placesProviderLink,
-											String(idx),
-										)}
-									>
-										{provider.name}
-									</Text>
-								) : (
-									<Text
-										key={`${provider.name}-${provider.uri ?? "unlinked"}`}
-										className="text-meta text-ink-muted"
-									>
-										{provider.name}
-									</Text>
-								),
-							)}
-						</View>
-					) : null}
-				</View>
-			) : null}
-
-			{/* App metadata footer OUTSIDE Google container: billed cost + IP accuracy note. */}
-			{!awaitingLazy &&
-			(model.costText !== null || model.accuracyNote !== null) ? (
-				<View className="gap-0.5 px-1">
-					{model.costText !== null ? (
-						<Text className="text-meta text-ink-muted">
-							{t("mobile.places.cost", { cost: model.costText })}
-						</Text>
-					) : null}
-					{model.accuracyNote !== null ? (
-						<Text className="text-meta text-ink-muted">
-							{model.accuracyNote}
-						</Text>
-					) : null}
-				</View>
-			) : null}
+			{testID ? <View testID={testID} /> : null}
 		</View>
 	);
 };
 
-function phaseLabel(phase: string): string {
+function openExternalTerms(): void {
+	void Linking.openURL(MAPS_TERMS_URL);
+}
+
+const modeKeyLabel = (
+	key: "drive" | "walk" | "bicycle" | "transit" | "other",
+) => {
+	switch (key) {
+		case "drive":
+			return "mobile.places.mode.drive" as const;
+		case "walk":
+			return "mobile.places.mode.walk" as const;
+		case "bicycle":
+			return "mobile.places.mode.bicycle" as const;
+		case "transit":
+			return "mobile.places.mode.transit" as const;
+		default:
+			return "mobile.places.mode.other" as const;
+	}
+};
+
+function phaseLabel(phase: string | null): string {
 	switch (phase) {
 		case "waiting_consent":
 			return t("mobile.places.banner_consent");
+		case "awaiting_os_permission":
+			return t("mobile.places.phase_awaiting_permission");
 		case "querying_places":
 			return t("mobile.places.phase_querying");
 		default:

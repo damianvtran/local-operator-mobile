@@ -9,7 +9,7 @@ export const GOOGLE_MAPS_BRAND = "Google Maps";
 /** Canonical WALK beta sentence (reference/test constant — NEVER synthesised on
  *  cards; only strings present in `details.warnings` are rendered). */
 export const WALK_BETA_WARNING =
-	"Walking routes are in beta and might sometimes be missing clear sidewalks or pedestrian paths.";
+	"Walking routes are in beta and may miss clear sidewalks or pedestrian paths.";
 
 export const MAPS_TERMS_URL = "https://maps.google.com/help/terms_maps/";
 
@@ -85,39 +85,103 @@ export function formatCostUsd(amount: number): string {
 	return `$${trimmed.length > 0 ? trimmed : "0"}`;
 }
 
-/** Clean `"7 min"` / `"1 h 5 min"` label from seconds for static ETAs. */
-export function formatDurationSeconds(seconds: number): string | null {
-	if (!Number.isFinite(seconds) || seconds < 0) return null;
-	const mins = Math.round(seconds / 60);
-	if (mins < 1) return "1 min";
-	if (mins < 60) return `${mins} min`;
-	const hours = Math.floor(mins / 60);
-	const rem = mins % 60;
-	return rem === 0 ? `${hours} h` : `${hours} h ${rem} min`;
+/** Map Google `PRICE_LEVEL_*` enums (or pass `$` glyphs) to locale-safe tokens:
+ *  `"FREE"` is localized by `PlaceRows` via `mobile.places.price_free`; `$` glyphs are
+ *  locale-invariant symbols. Unknown/UNSPECIFIED enums NEVER render raw (m2). */
+export function normalizePriceLevel(value: unknown): string | null {
+	const raw = nonEmptyString(value);
+	if (raw === null) return null;
+	switch (raw) {
+		case "PRICE_LEVEL_FREE":
+			return "FREE";
+		case "PRICE_LEVEL_INEXPENSIVE":
+			return "$";
+		case "PRICE_LEVEL_MODERATE":
+			return "$$";
+		case "PRICE_LEVEL_EXPENSIVE":
+			return "$$$";
+		case "PRICE_LEVEL_VERY_EXPENSIVE":
+			return "$$$$";
+		default:
+			return /^\${1,4}$/.test(raw) || raw === "FREE" ? raw : null;
+	}
 }
 
-export function formatStraightLineLabel(
+/** Locale-aware numeric distance with NBSP before unit (`0,65\u00a0km` in fr). */
+export function formatDistanceText(meters: number, locale: string): string {
+	if (!Number.isFinite(meters) || meters < 0) return "";
+	if (meters < 1000) {
+		return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(meters))}\u00a0m`;
+	}
+	const km = Number((meters / 1000).toFixed(2));
+	return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(km)}\u00a0km`;
+}
+
+function parseDistanceMeters(
 	distanceLabel: string | null,
 	distanceMeters: number | null,
-): string | null {
-	const raw =
-		distanceLabel ??
-		(distanceMeters !== null &&
+): number | null {
+	if (
+		distanceMeters !== null &&
 		Number.isFinite(distanceMeters) &&
 		distanceMeters >= 0
-			? distanceMeters < 1000
-				? `${Math.round(distanceMeters)} m`
-				: `${(distanceMeters / 1000).toFixed(2)} km`
-			: null);
-	if (raw === null) return null;
-	// Keep LOP's formatted distance + unit, drop any existing suffix, and state
-	// explicitly `straight-line` so a distance is never read as an ETA.
-	const cleaned = raw
-		.replace(/\s*\(?straight[- ]line\)?/gi, "")
-		.replace(/\s+/g, " ")
-		.trim();
-	if (cleaned.length === 0) return null;
-	return `${cleaned} straight-line`;
+	) {
+		return distanceMeters;
+	}
+	if (distanceLabel !== null) {
+		const m = /^\s*(\d+(?:\.\d+)?)\s*(km|m)\b/i.exec(distanceLabel);
+		if (m !== null && m[1] !== undefined) {
+			const n = Number(m[1]);
+			if (Number.isFinite(n) && n >= 0)
+				return m[2]?.toLowerCase() === "km" ? n * 1000 : n;
+		}
+	}
+	return null;
+}
+
+function localizedTextField(value: unknown): string | null {
+	if (typeof value === "string") return nonEmptyString(value);
+	const obj = asRecord(value);
+	return obj ? nonEmptyString(obj.text) : null;
+}
+
+function shortAddressFrom(
+	address: string | null,
+	explicitShort: unknown,
+	shortFormatted: unknown,
+): string | null {
+	const explicit =
+		nonEmptyString(explicitShort) ?? nonEmptyString(shortFormatted);
+	if (explicit !== null) return explicit;
+	if (address === null) return null;
+	const parts = address
+		.split(",")
+		.map((p) => p.trim())
+		.filter(Boolean);
+	if (parts.length >= 2) return `${parts[0]}, ${parts[1]}`;
+	return address.slice(0, 100);
+}
+
+/** Keyless canonical URLs from `place_id` (mirrors `present.py` `clean_maps_url` /
+ *  `directions_url_for_place` safe char allowlist, max 128 chars). */
+function safePlaceIdChars(placeId: string): string {
+	return placeId.replace(/[^A-Za-z0-9_:-]/g, "").slice(0, 128);
+}
+
+function keylessMapsUrl(placeId: string | null): string | null {
+	if (placeId === null) return null;
+	const safeId = safePlaceIdChars(placeId);
+	return safeId.length > 0
+		? `https://www.google.com/maps/search/?api=1&query_place_id=${safeId}`
+		: null;
+}
+
+function keylessDirectionsUrl(placeId: string | null): string | null {
+	if (placeId === null) return null;
+	const safeId = safePlaceIdChars(placeId);
+	return safeId.length > 0
+		? `https://www.google.com/maps/dir/?api=1&destination_place_id=${safeId}&dir_action=navigate`
+		: null;
 }
 
 export interface PlaceRowModel {
@@ -135,7 +199,9 @@ export interface PlaceRowModel {
 		durationHuman: string;
 		traffic: boolean;
 	} | null;
-	straightLineLabel: string | null;
+	/** Numeric straight-line meters (null when hidden for IP-centroid origin or
+	 *  travel row); localized label is built with `t()` in `PlaceRows` (C6/D8). */
+	straightLineMeters: number | null;
 	directionsUrl: string | null;
 	mapsUri: string | null;
 }
@@ -143,21 +209,29 @@ export interface PlaceRowModel {
 function parsePlaceRow(
 	raw: unknown,
 	isNetworkApprox: boolean,
+	options?: { keylessFallback?: boolean },
 ): PlaceRowModel | null {
 	const r = asRecord(raw);
 	if (r === null) return null;
+	const placeId = nonEmptyString(r.place_id) ?? nonEmptyString(r.id);
 	const rating =
 		typeof r.rating === "number" && Number.isFinite(r.rating) ? r.rating : null;
 	const reviewCount =
 		typeof r.review_count === "number" && Number.isFinite(r.review_count)
 			? r.review_count
-			: null;
-	const rawPrice = nonEmptyString(r.price_level);
-	const priceLevel =
-		rawPrice !== null && rawPrice !== "PRICE_LEVEL_UNSPECIFIED"
-			? rawPrice
-			: null;
-	const openNow = typeof r.open_now === "boolean" ? r.open_now : null;
+			: typeof r.userRatingCount === "number" &&
+					Number.isFinite(r.userRatingCount)
+				? r.userRatingCount
+				: null;
+	const priceLevel = normalizePriceLevel(r.price_level);
+	const opening =
+		asRecord(r.currentOpeningHours) ?? asRecord(r.regularOpeningHours);
+	const openNow =
+		typeof r.open_now === "boolean"
+			? r.open_now
+			: opening !== null && typeof opening.openNow === "boolean"
+				? opening.openNow
+				: null;
 	const travelObj = asRecord(r.travel);
 	const travelDuration =
 		travelObj !== null ? nonEmptyString(travelObj.duration_human) : null;
@@ -169,31 +243,48 @@ function parsePlaceRow(
 					traffic: travelObj.traffic === true,
 				}
 			: null;
+	const rawDist = r.straight_line_distance_meters ?? r.distance_meters;
 	const distanceMeters =
-		typeof r.distance_meters === "number" ? r.distance_meters : null;
+		typeof rawDist === "number" && Number.isFinite(rawDist) ? rawDist : null;
+	const address =
+		nonEmptyString(r.address) ??
+		nonEmptyString(r.formatted_address) ??
+		nonEmptyString(r.formattedAddress);
+	const directMaps = isSafeGoogleMapsUrl(r.maps_uri)
+		? r.maps_uri
+		: isSafeGoogleMapsUrl(r.googleMapsUri)
+			? r.googleMapsUri
+			: null;
+	const directDirections = isSafeGoogleMapsUrl(r.maps_directions_url)
+		? r.maps_directions_url
+		: null;
 	return {
-		id: nonEmptyString(r.id),
-		placeId: nonEmptyString(r.place_id) ?? nonEmptyString(r.id),
-		name: nonEmptyString(r.name),
+		id: nonEmptyString(r.id) ?? placeId,
+		placeId,
+		name: localizedTextField(r.name) ?? localizedTextField(r.displayName),
 		rating,
 		reviewCount,
 		priceLevel,
 		openNow,
-		shortAddress: nonEmptyString(r.short_address),
-		address: nonEmptyString(r.address),
+		shortAddress: shortAddressFrom(
+			address,
+			r.short_address,
+			r.shortFormattedAddress,
+		),
+		address,
 		travel,
 		// IP-centroid origins NEVER show a personal "distance from you".
-		straightLineLabel:
+		straightLineMeters:
 			isNetworkApprox || travel !== null
 				? null
-				: formatStraightLineLabel(
-						nonEmptyString(r.distance_label),
-						distanceMeters,
-					),
-		directionsUrl: isSafeGoogleMapsUrl(r.maps_directions_url)
-			? r.maps_directions_url
-			: null,
-		mapsUri: isSafeGoogleMapsUrl(r.maps_uri) ? r.maps_uri : null,
+				: parseDistanceMeters(nonEmptyString(r.distance_label), distanceMeters),
+		// Only synthesize keyless URLs on stub-refresh details (M4); card rows keep
+		// strict allowlist semantics so explicit unsafe URLs never become links.
+		directionsUrl:
+			directDirections ??
+			(options?.keylessFallback ? keylessDirectionsUrl(placeId) : null),
+		mapsUri:
+			directMaps ?? (options?.keylessFallback ? keylessMapsUrl(placeId) : null),
 	};
 }
 
@@ -201,9 +292,11 @@ export interface RouteRowModel {
 	mode: string | null;
 	modeKey: TravelModeKey;
 	durationHuman: string | null;
+	durationSeconds: number | null;
 	liveTraffic: boolean;
-	/** Present only when static duration exists and differs from traffic ETA. */
-	staticDurationHuman: string | null;
+	/** Static seconds when present and different from traffic ETA; formatted via
+	 *  ICU plural catalogue keys in `RouteRows` (C6/D8), never hardcoded `min`/`h`. */
+	staticDurationSeconds: number | null;
 	distanceLabel: string | null;
 	directionsUrl: string | null;
 }
@@ -223,16 +316,17 @@ function parseRouteRow(raw: unknown): RouteRowModel | null {
 	const mi = typeof r.distance_mi === "number" ? r.distance_mi : null;
 	const distanceLabel =
 		km !== null
-			? `${Number(km.toFixed(2))} km`
+			? `${Number(km.toFixed(2))}\u00a0km`
 			: mi !== null
-				? `${Number(mi.toFixed(2))} mi`
+				? `${Number(mi.toFixed(2))}\u00a0mi`
 				: null;
 	return {
 		mode,
 		modeKey: travelModeKey(mode),
 		durationHuman: nonEmptyString(r.duration_human),
+		durationSeconds: durSec !== null && Number.isFinite(durSec) ? durSec : null,
 		liveTraffic: r.traffic === true && mode === "DRIVE",
-		staticDurationHuman: showStatic ? formatDurationSeconds(staticSec) : null,
+		staticDurationSeconds: showStatic && staticSec !== null ? staticSec : null,
 		distanceLabel,
 		directionsUrl: isSafeGoogleMapsUrl(r.maps_directions_url)
 			? r.maps_directions_url
@@ -262,7 +356,9 @@ export interface PlacesCardModel {
 	requestId: string | null;
 	phase: string | null;
 	message: string | null;
-	mapImageAspect: { w: number; h: number } | null;
+	status: string | null;
+	retryable: boolean | null;
+	mapImageAspect: { w: number; h: number };
 	firstImageIndex: number | null;
 	cardStub: boolean;
 	placeIds: string[];
@@ -333,8 +429,11 @@ export function placesCardModel(entry: PlacesCardEntryLike): PlacesCardModel {
 		.filter((r): r is RouteRowModel => r !== null);
 	const modesFailed = (Array.isArray(d.modes_failed) ? d.modes_failed : [])
 		.map((m) => {
-			const obj = asRecord(m);
-			const mode = obj ? nonEmptyString(obj.mode) : null;
+			// present.py:361 allows `modes_failed` items that are `str` or `dict` (m5).
+			const mode =
+				typeof m === "string"
+					? nonEmptyString(m)
+					: nonEmptyString(asRecord(m)?.mode);
 			return { mode, modeKey: travelModeKey(mode) };
 		})
 		.filter((m) => m.mode !== null || m.modeKey !== "other");
@@ -409,12 +508,22 @@ export function placesCardModel(entry: PlacesCardEntryLike): PlacesCardModel {
 		message:
 			nonEmptyString(d.message) ??
 			(state === "error" ? nonEmptyString(entry.error ?? null) : null),
-		mapImageAspect: mapImage
-			? {
-					w: typeof mapImage.aspect_w === "number" ? mapImage.aspect_w : 960,
-					h: typeof mapImage.aspect_h === "number" ? mapImage.aspect_h : 520,
-				}
-			: null,
+		status: nonEmptyString(d.status),
+		retryable: typeof d.retryable === "boolean" ? d.retryable : null,
+		mapImageAspect: {
+			w:
+				mapImage !== null &&
+				typeof mapImage.aspect_w === "number" &&
+				mapImage.aspect_w > 0
+					? mapImage.aspect_w
+					: 960,
+			h:
+				mapImage !== null &&
+				typeof mapImage.aspect_h === "number" &&
+				mapImage.aspect_h > 0
+					? mapImage.aspect_h
+					: 520,
+		},
 		firstImageIndex,
 		cardStub,
 		placeIds,
@@ -441,17 +550,25 @@ export function stubRefreshPlan(placeIds: readonly string[]): {
 	};
 }
 
-/** Parses upstream `/v1/maps/places/details` JSON from daemon `/api/maps/details`. */
+/** Parses upstream `/v1/maps/places/details` JSON from daemon `/api/maps/details`.
+ *  `http_api.py:proxy_maps_details` returns the RAW upstream dict verbatim (no
+ *  `present.py` normalization), so we normalize both `present.py` snake_case and
+ *  raw Google/upstream shapes (`place_id`/`id`, `name`/`name.text`/`displayName.text`,
+ *  `formatted_address`/`formattedAddress`, `maps_uri`/`googleMapsUri`,
+ *  `review_count`/`userRatingCount`, `open_now`/`currentOpeningHours.openNow`) and
+ *  derive keyless Maps/directions fallbacks from `place_id` (M4). Stub refresh is a
+ *  user-triggered detail view, so `isNetworkApprox=false` applies (distances are
+ *  only shown if upstream supplies them, never synthesized here). */
 export function placesFromDetailsResponse(
 	json: Record<string, unknown>,
 ): PlaceRowModel[] {
 	if (Array.isArray(json.results)) {
 		return json.results
-			.map((r) => parsePlaceRow(r, true))
+			.map((r) => parsePlaceRow(r, false, { keylessFallback: true }))
 			.filter((r): r is PlaceRowModel => r !== null);
 	}
 	const place = asRecord(json.place) ?? asRecord(json.result) ?? json;
-	const row = parsePlaceRow(place, true);
+	const row = parsePlaceRow(place, false, { keylessFallback: true });
 	return row !== null && (row.name !== null || row.placeId !== null)
 		? [row]
 		: [];

@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef } from "react";
-import { AppState, Pressable, Text, View } from "react-native";
+import { AppState, Text, View } from "react-native";
 import { useStore } from "zustand";
 import { useConnection } from "@/features/auth/connection-provider";
 import {
@@ -10,12 +10,13 @@ import {
 import { t } from "@/i18n";
 import {
 	createLocationCaptureController,
-	type LocationCaptureController,
+	isWellFormedLocationPrompt,
 } from "@/location/capture-controller";
 import { defaultLocationSensorAdapter } from "@/location/client";
 import { knownLocalDeviceIds } from "@/location/device-headers";
 import { loadLocalIdentityFacts } from "@/location/local-identity";
 import {
+	clearSessionLocationPrompt,
 	type LocationUiStatusKind,
 	locationStore,
 	setLocationDeviceIdentity,
@@ -25,18 +26,23 @@ import {
 import type { LocationSensorAdapter } from "@/location/types";
 import type { RelayEndpoints } from "@/relay";
 import { CONTROL, LIVE_REGION, SURFACE } from "@/ui/a11y";
-import { Button } from "@/ui/components";
+import { Button } from "@/ui/components/button";
+
+const BROKER_MAX_FIX_AGE_MS = 115_000;
 
 /**
- * Compact live location status above the composer (beside `PendingCard`).
+ * Compact live location status mounted inside the session's measured `after`
+ * band (above `DrawerSwipeClaim`/`Composer`).
  *
- * Renders `null` (zero layout change on ordinary sessions) unless there is an
- * active `location_prompt` for this phone OR an actionable location state
- * (`os_denied` / `authority_required`) from the capture controller.
- * Tapping the backgrounded banner resumes capture on foreground; `Cancel` sends
- * `location_cancel` via the daemon's idempotent endpoint. Never runs location
+ * Renders `null` unless there is an active `location_prompt` for this phone OR
+ * an un-dismissed local outcome (`os_denied`, `authority_required`,
+ * `capture_failed`, `error`). While an eligible prompt is still open locally,
+ * status + `Cancel` stay visible even during `submitting` (S-3), so a warm GPS
+ * fix never vanishes before the user can read or cancel it. Never runs location
  * APIs from notification background handlers.
  */
+const IDLE_LOCATION_STATUS = { kind: "idle", requestId: null } as const;
+
 export const LocationStatusBanner = ({
 	sessionId,
 	projectionPrompt,
@@ -52,7 +58,6 @@ export const LocationStatusBanner = ({
 		| "operatorChallenge"
 		| "locationProvideHttp"
 		| "locationCancelHttp"
-		| "locationConsent"
 	> | null;
 	sensor?: LocationSensorAdapter;
 }) => {
@@ -62,10 +67,12 @@ export const LocationStatusBanner = ({
 		injectedEndpoints !== undefined ? injectedEndpoints : connection.relay();
 	const endpointsRef = useRef(endpoints);
 	endpointsRef.current = endpoints;
+	const headersRef = useRef<Record<string, string>>({});
+	const sensorRef = useRef(sensor);
+	sensorRef.current = sensor;
 
 	// Reconcile snapshot/delta prompts into the shared location store in arrival
-	// order. Live SSE `location_prompt` events write to the same store. On first
-	// mount a null projection never clobbers a live SSE prompt already received.
+	// order. On first mount a null projection never clobbers a live SSE prompt.
 	const prevProjectionRef = useRef<unknown>(undefined);
 	const mountedSyncRef = useRef(false);
 	useEffect(() => {
@@ -78,72 +85,90 @@ export const LocationStatusBanner = ({
 		syncProjectionLocationPrompt(sessionId, projectionPrompt ?? null);
 	}, [sessionId, projectionPrompt]);
 
+	// Leaving the session screen resets local outcome banners for that session (D2).
+	useEffect(
+		() => () => {
+			clearSessionLocationPrompt(sessionId);
+		},
+		[sessionId],
+	);
+
 	const livePrompt = useStore(
 		locationStore,
 		(state) => state.prompts[sessionId] ?? null,
 	);
 	const uiStatus = useStore(
 		locationStore,
-		(state) =>
-			state.status[sessionId] ?? ({ kind: "idle", requestId: null } as const),
+		// Stable module-level fallback reference: a fresh object literal here would
+		// make useSyncExternalStore's getSnapshot change identity on every store
+		// read and loop forceStoreRerender once idle status is cleared (D10).
+		(state) => state.status[sessionId] ?? IDLE_LOCATION_STATUS,
 	);
+	const livePromptRef = useRef(livePrompt);
+	livePromptRef.current = livePrompt;
 
-	const controllerRef = useRef<LocationCaptureController | null>(null);
 	const controller = useMemo(() => {
-		const ctrl = createLocationCaptureController({
+		return createLocationCaptureController({
 			sensor,
 			isAppActive: () => AppState.currentState === "active",
 			getLocalDeviceIds: () => new Set(locationStore.getState().localIds),
+			isPromptLive: (requestId) => {
+				const p = locationStore.getState().prompts[sessionId];
+				return p != null && p.requestId === requestId;
+			},
 			submitProvide: async ({ requestId, nonce, fix }) => {
 				const eps = endpointsRef.current;
 				if (eps === null) throw new Error("relay not connected");
 				const facts = await loadLocalIdentityFacts();
-				const headers = facts.deviceHeaders;
+				headersRef.current = facts.deviceHeaders;
 				await submitLocationProvide({
 					endpoints: eps,
 					sessionId,
 					requestId,
 					nonce,
 					fix,
-					deviceHeaders: headers,
-					recaptureFix: () =>
-						sensor.captureOnce(
-							livePromptRef.current?.precision ?? "balanced",
-							12_000,
-						),
+					deviceHeaders: facts.deviceHeaders,
+					recaptureFix: () => {
+						const p = livePromptRef.current;
+						const minRecordedAtMs = Math.max(
+							p?.createdAtMs ?? 0,
+							Date.now() - BROKER_MAX_FIX_AGE_MS,
+						);
+						return sensor.captureOnce(p?.precision ?? "balanced", 12_000, {
+							minRecordedAtMs,
+						});
+					},
 				});
 			},
-			sendCancel: async ({ requestId }) => {
+			sendCancel: async ({ requestId, reason }) => {
 				const eps = endpointsRef.current;
 				if (eps === null) return;
+				if (Object.keys(headersRef.current).length === 0) {
+					headersRef.current = (await loadLocalIdentityFacts()).deviceHeaders;
+				}
 				await sendLocationCancel({
 					endpoints: eps,
 					sessionId,
 					requestId,
+					reason,
+					deviceHeaders: headersRef.current,
 				});
 			},
 			onStatus: (status) => {
 				setSessionLocationStatus(sessionId, status.kind, status.requestId);
 			},
 		});
-		controllerRef.current = ctrl;
-		return ctrl;
 	}, [sensor, sessionId]);
-	const livePromptRef = useRef(livePrompt);
-	livePromptRef.current = livePrompt;
 
 	useEffect(() => {
 		void loadLocalIdentityFacts().then((facts) => {
+			headersRef.current = facts.deviceHeaders;
+			// S-4: ONLY locally derived ids enter `localIds` (never summary.this_device_id).
 			setLocationDeviceIdentity(null, knownLocalDeviceIds(facts.identity));
 			controller.setAppActive(AppState.currentState === "active");
-			void endpointsRef.current
-				?.locationConsent()
-				.then((summary) => {
-					const tid = summary.this_device_id ?? null;
-					if (tid)
-						setLocationDeviceIdentity(tid, locationStore.getState().localIds);
-				})
-				.catch(() => undefined);
+			// Re-feed any prompt that arrived before localIds were populated.
+			const current = locationStore.getState().prompts[sessionId] ?? null;
+			if (current !== null) controller.updatePrompt(current);
 		});
 		const sub = AppState.addEventListener("change", (next) => {
 			controller.setAppActive(next === "active");
@@ -152,13 +177,27 @@ export const LocationStatusBanner = ({
 			sub.remove();
 			controller.dispose();
 		};
-	}, [controller]);
+	}, [controller, sessionId]);
 
-	// Drive controller from the reconciled store prompt (`livePrompt` updates on
-	// both SSE `location_prompt` frames and projection snapshot/delta syncs).
+	// Drive controller from reconciled store prompt (SSE or projection).
 	useEffect(() => {
 		controller.updatePrompt(livePrompt);
 	}, [controller, livePrompt]);
+
+	// Expiry timer (D10): clear stale local prompt + banner at `expires_at_ms` so a
+	// deferred/error prompt never stays live-looking after broker expiry.
+	useEffect(() => {
+		if (livePrompt === null || livePrompt.expiresAtMs === null) return;
+		const expiresAtMs = livePrompt.expiresAtMs;
+		const requestId = livePrompt.requestId;
+		const due = Math.max(0, expiresAtMs - Date.now());
+		const timer = setTimeout(() => {
+			if (livePromptRef.current?.requestId !== requestId) return;
+			controller.updatePrompt(null);
+			clearSessionLocationPrompt(sessionId);
+		}, due);
+		return () => clearTimeout(timer);
+	}, [livePrompt, sessionId, controller]);
 
 	const onOpenSettings = () => {
 		void sensor.openSystemSettings().catch(() => undefined);
@@ -167,16 +206,41 @@ export const LocationStatusBanner = ({
 		router.push({ pathname: "/pair", params: { origin: "approval" } });
 	};
 	const onCancel = () => {
+		// Immediate local dismissal via shared store (PlacesCard Cancel uses the same
+		// store clear, D10), then idempotent server cancel settles broker.
+		clearSessionLocationPrompt(sessionId);
 		void controller.cancelByUser();
 	};
+	const onDismiss = () => {
+		controller.dismissStatus();
+		setSessionLocationStatus(sessionId, "idle", null);
+	};
+
+	// Keep banner mounted while an open eligible prompt exists (S-3), OR while an
+	// actionable local outcome is still un-dismissed (D2).
+	const localIds = useStore(locationStore, (state) => state.localIds);
+	const openForThisDevice =
+		livePrompt !== null &&
+		isWellFormedLocationPrompt(livePrompt) &&
+		(livePrompt.kind === "fix" || livePrompt.kind === "consent") &&
+		livePrompt.targetSurface === "mobile" &&
+		livePrompt.targetDeviceId !== null &&
+		localIds.includes(livePrompt.targetDeviceId) &&
+		(livePrompt.expiresAtMs === null || Date.now() < livePrompt.expiresAtMs);
 
 	return (
 		<LocationStatusBannerView
-			kind={uiStatus.kind}
+			kind={
+				uiStatus.kind === "idle" && openForThisDevice
+					? "submitting"
+					: uiStatus.kind
+			}
+			promptOpen={openForThisDevice}
 			onOpenSettings={onOpenSettings}
 			onPair={onPair}
 			onCancel={onCancel}
 			onResume={() => controller.resumeOrRetry()}
+			onDismiss={onDismiss}
 		/>
 	);
 };
@@ -185,18 +249,25 @@ export const LocationStatusBanner = ({
  *  directly and press every control). */
 export const LocationStatusBannerView = ({
 	kind,
+	promptOpen = false,
 	onOpenSettings,
 	onPair,
 	onCancel,
 	onResume,
+	onDismiss,
 }: {
 	kind: LocationUiStatusKind;
+	/** True while the server `location_prompt` is still open for this phone (S-3). */
+	promptOpen?: boolean;
 	onOpenSettings: () => void;
 	onPair: () => void;
 	onCancel: () => void;
 	onResume: () => void;
+	onDismiss?: () => void;
 }) => {
-	if (kind === "idle" || kind === "submitting") return null;
+	// `idle` renders only when a prompt is open for this device; `submitting` stays
+	// visible with Cancel while prompt is open (or until server clear ack).
+	if (kind === "idle" && !promptOpen) return null;
 
 	let body: string;
 	switch (kind) {
@@ -212,33 +283,33 @@ export const LocationStatusBannerView = ({
 		case "authority_required":
 			body = t("mobile.places.banner_pair");
 			break;
+		case "capture_failed":
+			body = t("mobile.places.banner_capture_failed");
+			break;
 		case "error":
 			body = t("mobile.places.banner_error");
+			break;
+		case "submitting":
+			body = t("mobile.places.banner_submitting");
 			break;
 		default:
 			body = t("mobile.places.banner_capturing");
 			break;
 	}
 
+	const isDecision = kind === "os_denied" || kind === "authority_required";
+
 	return (
 		<View
 			testID={SURFACE.locationBanner}
 			accessibilityLiveRegion={LIVE_REGION.polite}
-			className="mx-4 mb-1 rounded-md border border-accent-border bg-accent-wash px-3 py-2"
+			className={
+				isDecision
+					? "mx-0 rounded-md border border-accent-border bg-accent-wash px-3 py-2"
+					: "mx-0 rounded-md border border-hairline bg-surface px-3 py-2"
+			}
 		>
-			{kind === "backgrounded" ? (
-				<Pressable
-					testID={CONTROL.locationBannerResume}
-					accessibilityRole="button"
-					onPress={onResume}
-					className="min-h-11 justify-center"
-					style={{ minHeight: 44 }}
-				>
-					<Text className="text-body-sm text-ink">{body}</Text>
-				</Pressable>
-			) : (
-				<Text className="text-body-sm text-ink">{body}</Text>
-			)}
+			<Text className="text-body-sm text-ink">{body}</Text>
 			<View className="mt-1 flex-row flex-wrap gap-2">
 				{kind === "os_denied" ? (
 					<Button
@@ -259,15 +330,30 @@ export const LocationStatusBannerView = ({
 					/>
 				) : null}
 				{kind === "error" ? (
+					// Exactly one action on `error`: Retry is guarded by prompt liveness
+					// in the container's `resumeOrRetry` (D2 / house Banner rule).
 					<Button
 						testID={CONTROL.locationBannerRetry}
 						label={t("mobile.places.retry")}
-						variant="outline"
+						variant="primary"
 						size="md"
 						onPress={onResume}
 					/>
 				) : null}
-				{kind !== "os_denied" && kind !== "authority_required" ? (
+				{kind === "capture_failed" ? (
+					// Already cancelled server-side: never offer Retry on a dead request (D2).
+					<Button
+						testID={CONTROL.locationBannerCancel}
+						label={t("mobile.asks.dismiss")}
+						variant="quiet"
+						size="md"
+						onPress={onDismiss ?? onCancel}
+					/>
+				) : null}
+				{kind !== "os_denied" &&
+				kind !== "authority_required" &&
+				kind !== "capture_failed" &&
+				kind !== "error" ? (
 					<Button
 						testID={CONTROL.locationBannerCancel}
 						label={t("mobile.places.cancel")}

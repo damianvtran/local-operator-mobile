@@ -4,15 +4,19 @@ void __DEV_HOIST__;
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	clearPendingDestination,
+	peekPendingDestination,
+	takePendingDestination,
+} from "@/features/deep-links/pending";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 import {
+	foregroundConversationPushFromResponse,
 	locationRequestFromData,
 	locationRequestFromResponse,
 } from "./payload";
 
 const host = vi.hoisted(() => ({
-	openTopLevel: vi.fn(),
-	noteConversationPush: vi.fn(),
 	tapCallbacks: null as null | {
 		onPush: (push: unknown) => void;
 		onLocationRequest?: (req: {
@@ -20,18 +24,6 @@ const host = vi.hoisted(() => ({
 			requestId: string | null;
 		}) => void;
 	},
-}));
-
-vi.mock("@/features/deep-links/pending", () => ({
-	noteConversationPush: (...args: unknown[]) =>
-		host.noteConversationPush(...args),
-}));
-vi.mock("@/features/sessions/top-level-navigation", () => ({
-	sessionTarget: (sessionId: string) => ({
-		name: "session/[id]",
-		params: { id: sessionId },
-	}),
-	useOpenTopLevel: () => host.openTopLevel,
 }));
 vi.mock("@/notifications/native", () => ({
 	ensureAndroidSoundChannels: async () => {},
@@ -114,17 +106,17 @@ describe("useNotificationTapRouting location_request deep link", () => {
 	beforeEach(() => {
 		dom = installDomShim();
 		root = createRoot(dom.container as unknown as HTMLElement);
-		host.openTopLevel.mockClear();
-		host.noteConversationPush.mockClear();
+		clearPendingDestination();
 		host.tapCallbacks = null;
 	});
 
 	afterEach(async () => {
 		await act(async () => root.unmount());
 		dom.dispose();
+		clearPendingDestination();
 	});
 
-	it("opens session screen on location_request tap and never enqueues a chat push or runs GPS", async () => {
+	it("records a push-rank session destination on location_request tap, never a chat push or GPS", async () => {
 		const Probe = () => {
 			useNotificationTapRouting();
 			return null;
@@ -141,18 +133,57 @@ describe("useNotificationTapRouting location_request deep link", () => {
 				requestId: "req-1",
 			});
 		});
-		expect(host.openTopLevel).toHaveBeenCalledTimes(1);
-		expect(host.openTopLevel).toHaveBeenCalledWith({
-			name: "session/[id]",
-			params: { id: "sess-location-9" },
+		const held = peekPendingDestination();
+		expect(held).toMatchObject({
+			kind: "session",
+			sessionId: "sess-location-9",
+			rank: 2,
 		});
-		// Never routed as a prompt/conversation push.
-		expect(host.noteConversationPush).not.toHaveBeenCalled();
+		expect(held).not.toHaveProperty("handle");
+		// Consumed exactly once by the deep-link resolver (openTopLevel(sessionTarget)).
+		expect(takePendingDestination()?.id).toBe(held?.id);
+		expect(takePendingDestination()).toBeNull();
 
 		// Ordinary push still routes through noteConversationPush.
 		act(() => {
-			host.tapCallbacks?.onPush({ sessionId: "other" });
+			host.tapCallbacks?.onPush({
+				conversation: "conv-handle-1",
+				computer: null,
+				askId: null,
+			});
 		});
-		expect(host.noteConversationPush).toHaveBeenCalledTimes(1);
+		expect(peekPendingDestination()).toMatchObject({
+			kind: "conversation",
+			handle: "conv-handle-1",
+		});
+	});
+
+	it("foreground location_request receipts are not misclassified as completion pushes", () => {
+		const locPush = {
+			request: {
+				content: {
+					data: {
+						kind: "location_request",
+						session_id: "sess-location-9",
+						request_id: "req-1",
+						conversation: "conv-handle-1",
+					},
+				},
+			},
+		};
+		expect(
+			foregroundConversationPushFromResponse({ notification: locPush }),
+		).toBeNull();
+		expect(
+			foregroundConversationPushFromResponse({
+				notification: {
+					request: {
+						content: {
+							data: { kind: "completion", conversation: "conv-handle-1" },
+						},
+					},
+				},
+			})?.conversation,
+		).toBe("conv-handle-1");
 	});
 });

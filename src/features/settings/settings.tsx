@@ -641,7 +641,12 @@ export default function Settings() {
 				 *  its own divider so a section that has nothing to say (a non-Team
 				 *  member) leaves no empty band behind. */}
 				<GuardSection />
+
+				<Divider />
+
 				<LocationSettingsSection />
+
+				<Divider />
 
 				{/* -------------------------------------------------------- diagnostics */}
 				<View className="gap-2" testID={REGION.settingsDiagnostics}>

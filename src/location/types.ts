@@ -30,10 +30,13 @@ export interface LocationSensorAdapter {
 	checkForegroundPermission(): Promise<ForegroundPermissionSnapshot | null>;
 	/** Shows the OS prompt at most once per caller-gated decision. */
 	requestForegroundPermission(): Promise<ForegroundPermissionSnapshot | null>;
-	/** Fresh one-shot fix with a bounded deadline. Throws on timeout/failure. */
+	/** Fresh one-shot fix with a bounded deadline. Throws on timeout/failure.
+	 *  `minRecordedAtMs` rejects cached fixes older than broker's prompt created_at_ms
+	 *  so a pre-prompt last-known position is never submitted into a guaranteed 409. */
 	captureOnce(
 		precision: LocationPrecision,
 		timeoutMs: number,
+		options?: { minRecordedAtMs?: number },
 	): Promise<LocationFix>;
 	openSystemSettings(): Promise<void>;
 }

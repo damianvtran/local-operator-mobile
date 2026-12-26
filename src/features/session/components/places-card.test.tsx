@@ -200,7 +200,10 @@ describe("PlacesCard mounted invariants", () => {
 		);
 		const brand = host.texts.find((x) => x.text === "Google Maps");
 		expect(brand).toBeDefined();
-		expect(brand?.scope).toContain(SURFACE.placesCard);
+		// D5: root card surface carries SURFACE.placesCard; brand also sits inside
+		// the nested Google attribution container SURFACE.placesAttribution.
+		expect(brand?.scope.split(">").includes(SURFACE.placesCard)).toBe(true);
+		expect(brand?.scope).toContain(SURFACE.placesAttribution);
 		expect(brand?.numberOfLines).toBe(1);
 		expect(brand?.accessibilityLabel).toBe(GOOGLE_MAPS_BRAND);
 		expect(brand?.style?.fontSize).toBe(14);
@@ -213,11 +216,15 @@ describe("PlacesCard mounted invariants", () => {
 			(x) => x.text === t("mobile.places.cost", { cost: "$0.037" }),
 		);
 		expect(cost).toBeDefined();
-		expect(cost?.scope.includes(SURFACE.placesCard)).toBe(false);
+		expect(cost?.scope.includes(SURFACE.placesAttribution)).toBe(false);
+		expect(cost?.scope.split(">").includes(SURFACE.placesCard)).toBe(true);
 		const accNote = host.texts.find(
-			(x) => x.text === "Network-based approximate location",
+			(x) =>
+				x.text === "Network-based approximate location" ||
+				x.text === t("mobile.places.accuracy_network_approx"),
 		);
-		expect(accNote?.scope.includes(SURFACE.placesCard)).toBe(false);
+		expect(accNote?.scope.includes(SURFACE.placesAttribution)).toBe(false);
+		expect(accNote?.scope.split(">").includes(SURFACE.placesCard)).toBe(true);
 
 		// WALK warning verbatim, always visible in its warning row without pressing anything.
 		const walk = host.texts.find((x) => x.text === WALK_BETA_WARNING);

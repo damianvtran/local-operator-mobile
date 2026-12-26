@@ -80,6 +80,7 @@ export type LocationUiStatusKind =
 	| "os_denied"
 	| "authority_required"
 	| "submitting"
+	| "capture_failed"
 	| "error";
 
 export interface LocationSessionStatus {
@@ -92,8 +93,8 @@ export interface LocationStoreState {
 	status: Record<string, LocationSessionStatus>;
 	/** Canonical `this_device_id` from `GET /api/location-consent` when known. */
 	thisDeviceId: string | null;
-	/** All local ids this phone legitimately answers to (`install_id`, push
-	 *  `device_id`, paired operator `deviceId`, `this_device_id`). */
+	/** Locally derived device ids only (install/push/operator); server `this_device_id`
+	 *  is held separately and NEVER added to `localIds` (S-4). */
 	localIds: string[];
 }
 
@@ -111,22 +112,48 @@ export type LocationStoreApi = ReturnType<typeof createLocationStore>;
 
 export const locationStore = createLocationStore();
 
+/** Local outcome states that must survive a server `location_prompt: null` clear:
+ *  our own `location_cancel` is what produced that clear, so resetting them to `idle`
+ *  on the ack would self-destruct the Settings/authority CTA before the user can tap. */
+const PRESERVED_ON_SERVER_CLEAR: ReadonlySet<LocationUiStatusKind> = new Set([
+	"os_denied",
+	"authority_required",
+	"capture_failed",
+	"error",
+]);
+
 /** Live SSE `location_prompt` frame arrived (payload already parsed or null). */
 export function publishSseLocationPrompt(
 	sessionId: string,
 	rawPrompt: unknown,
 ): void {
 	const normalized = normalizeLocationPrompt(rawPrompt);
-	locationStore.setState((state) => ({
-		prompts: { ...state.prompts, [sessionId]: normalized },
-		status:
-			normalized === null
-				? {
-						...state.status,
-						[sessionId]: { kind: "idle", requestId: null },
-					}
-				: state.status,
-	}));
+	locationStore.setState((state) => {
+		const prevStatus = state.status[sessionId];
+		let nextStatus: LocationSessionStatus | undefined;
+		if (normalized === null) {
+			nextStatus =
+				prevStatus !== undefined &&
+				PRESERVED_ON_SERVER_CLEAR.has(prevStatus.kind)
+					? prevStatus
+					: { kind: "idle", requestId: null };
+		} else if (
+			prevStatus !== undefined &&
+			PRESERVED_ON_SERVER_CLEAR.has(prevStatus.kind) &&
+			prevStatus.requestId === normalized.requestId
+		) {
+			// Same still-open request: don't wipe an outcome banner on a replayed frame.
+			nextStatus = prevStatus;
+		} else {
+			// Explicit new prompt id (or in-flight status): clear stale outcome banners.
+			nextStatus = { kind: "idle", requestId: normalized.requestId };
+		}
+		return {
+			...state,
+			prompts: { ...state.prompts, [sessionId]: normalized },
+			status: { ...state.status, [sessionId]: nextStatus },
+		};
+	});
 }
 
 /** Reconciles from session snapshot / projection delta (`undefined` treated as
@@ -163,14 +190,22 @@ export function setLocationDeviceIdentity(
 	thisDeviceId: string | null,
 	extraLocalIds: Iterable<string>,
 ): void {
-	const ids = new Set<string>(extraLocalIds);
-	if (thisDeviceId !== null && thisDeviceId.length > 0) ids.add(thisDeviceId);
-	locationStore.setState((state) => ({
-		...state,
-		thisDeviceId:
-			thisDeviceId !== null && thisDeviceId.length > 0 ? thisDeviceId : null,
-		localIds: [...ids],
-	}));
+	locationStore.setState((state) => {
+		// Union local ids (never clobber pushDeviceId/operatorDeviceId added by another
+		// surface, and never fold server-supplied `thisDeviceId` into capture matching).
+		const ids = new Set<string>(state.localIds);
+		for (const id of extraLocalIds) {
+			if (typeof id === "string" && id.length > 0) ids.add(id);
+		}
+		return {
+			...state,
+			thisDeviceId:
+				thisDeviceId !== null && thisDeviceId.length > 0
+					? thisDeviceId
+					: state.thisDeviceId,
+			localIds: [...ids],
+		};
+	});
 }
 
 export function readLocalDeviceIdSet(): ReadonlySet<string> {

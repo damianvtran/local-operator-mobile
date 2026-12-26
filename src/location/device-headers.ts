@@ -18,6 +18,10 @@ export interface DeviceIdentityFacts {
 	installId?: string | null;
 	pushDeviceId?: string | null;
 	operatorDeviceId?: string | null;
+	/** Push `device_key` secret paired with `install_id` (`X-Lop-Device-Key`).
+	 *  Used ONLY in HTTP headers to prove custody of `X-Lop-Device` — NEVER added
+	 *  to `knownLocalDeviceIds`, logged, or placed in URLs/errors/state. */
+	deviceKey?: string | null;
 }
 
 /** Candidate ids this phone legitimately answers to when matching a prompt's
@@ -52,6 +56,9 @@ export function buildLocationDeviceHeaders(
 	if (typeof facts.installId === "string" && facts.installId.length > 0) {
 		headers["X-Lop-Device"] = facts.installId;
 	}
+	if (typeof facts.deviceKey === "string" && facts.deviceKey.length > 0) {
+		headers["X-Lop-Device-Key"] = facts.deviceKey;
+	}
 	if (
 		typeof facts.operatorDeviceId === "string" &&
 		facts.operatorDeviceId.length > 0
@@ -82,6 +89,8 @@ export function cachedSensorAvailability(
 export function resetSensorAvailabilityForTests(): void {
 	cachedSensorAvailable = null;
 	headerSnapshot = {};
+	bootstrapPromise = null;
+	bootstrapLoader = null;
 }
 
 /** Synchronous header snapshot read by `src/relay/endpoints.ts` on SSE stream
@@ -98,4 +107,71 @@ export function publishLocationCapabilityHeaders(
 
 export function locationCapabilityHeadersSnapshot(): Record<string, string> {
 	return { ...headerSnapshot };
+}
+
+type HeaderBootstrapLoader = () => Promise<Record<string, string>>;
+let bootstrapLoader: HeaderBootstrapLoader | null = null;
+let defaultLoader: HeaderBootstrapLoader | null = null;
+let bootstrapPromise: Promise<Record<string, string>> | null = null;
+
+/** Module-level default loader registered by `local-identity.ts` (keeps this
+ *  file free of `local-identity` imports so pure Node/tools graphs stay clean). */
+export function registerDefaultLocationHeaderLoader(
+	loader: HeaderBootstrapLoader,
+): void {
+	defaultLoader = loader;
+}
+
+/** Test seam (and explicit bootstrap override) for the identity/sensor header loader. */
+export function registerLocationHeaderBootstrap(
+	loader: HeaderBootstrapLoader | null,
+): void {
+	bootstrapLoader = loader;
+	bootstrapPromise = null;
+}
+
+/**
+ * Resolves `X-Lop-Device` + `X-Lop-App-Capabilities` ONCE before a session SSE
+ * opens (or returns early if a previous bootstrap already ran), bounded by
+ * `timeoutMs` so a slow keystore can never hang a stream. Populating `headerSnapshot`
+ * here is what lets daemon `api_session_events` record this phone's
+ * `location_sensor_v1` capability on cold start before the first `places` call.
+ */
+export function ensureLocationCapabilityHeaders(
+	timeoutMs = 1_200,
+): Promise<Record<string, string>> {
+	if (bootstrapPromise === null) {
+		const load = bootstrapLoader ?? defaultLoader;
+		if (load === null) {
+			return Promise.resolve(locationCapabilityHeadersSnapshot());
+		}
+		bootstrapPromise = load()
+			.then((headers) => {
+				if (
+					headers !== null &&
+					typeof headers === "object" &&
+					Object.keys(headers).length > 0
+				) {
+					// Prefer a snapshot already refreshed by a direct caller if present.
+					if (Object.keys(headerSnapshot).length === 0) {
+						headerSnapshot = { ...headers };
+					}
+				}
+				return locationCapabilityHeadersSnapshot();
+			})
+			.catch(() => locationCapabilityHeadersSnapshot());
+	}
+	const pending = bootstrapPromise;
+	return new Promise<Record<string, string>>((resolve) => {
+		const timer = setTimeout(
+			() => {
+				resolve(locationCapabilityHeadersSnapshot());
+			},
+			Math.max(0, timeoutMs),
+		);
+		void pending.then((snapshot) => {
+			clearTimeout(timer);
+			resolve(snapshot);
+		});
+	});
 }

@@ -195,6 +195,7 @@ import {
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import { useWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context";
 import { t } from "@/i18n";
+import { LOCATION_CONSENT_GATE } from "@/location/consent-model";
 import { CONTROL, EMPTY, ROLE, SCREEN, STATE_MARKER, SURFACE } from "@/ui/a11y";
 import {
 	Chip,
@@ -2059,8 +2060,20 @@ function Session() {
 							);
 						}}
 					>
+						{pendingViewProps.title === LOCATION_CONSENT_GATE ? (
+							<Text
+								className="mb-2 rounded-sm bg-surface px-2.5 py-2 text-body-sm text-ink"
+								testID={SURFACE.locationConsentSummary}
+							>
+								{t("mobile.places.consent_mobile_summary")}
+							</Text>
+						) : null}
 						<PendingCard
 							view={pendingViewProps}
+							/* D4: broker ignores `remember` and remembers Allow on this
+							 *  phone until revoked — never show a checkbox implying a
+							 *  one-time choice. Full verbatim server notice stays in card body. */
+							allowRemember={pendingViewProps.title !== LOCATION_CONSENT_GATE}
 							maxHeight={
 								pendingRecovery
 									? recoveryAllocation.card
@@ -2178,16 +2191,16 @@ function Session() {
 					{!find.barVisible || reply ? (
 						<InlineReplyBar replies={replies} busy={replyBusy} />
 					) : null}
-				</View>
-
-				<DrawerSwipeClaim>
-					{/* Inside the composer's swipe-claim wrapper so sessionColumn's
-					    pinned sibling slots (Composer = 8, AskBar = 7, etc.) never shift.
-					    Renders null when idle — zero layout change on ordinary turns. */}
+					{/* Live location status rides the measured `after` band: charged to
+					    recoveryBudget, outside DrawerSwipeClaim's horizontal-pan claim,
+					    and adds zero sessionColumn siblings (Composer stays slot 8). */}
 					<LocationStatusBanner
 						sessionId={sessionId}
 						projectionPrompt={projection?.location_prompt ?? null}
 					/>
+				</View>
+
+				<DrawerSwipeClaim>
 					<Composer
 						compaction={composerCompaction}
 						glass={chromeGlass}

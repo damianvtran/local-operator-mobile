@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	formatCostUsd,
+	formatDistanceText,
 	GOOGLE_MAPS_BRAND,
 	isSafeGoogleMapsUrl,
 	placesCardModel,
@@ -81,9 +82,6 @@ const richDetails = () => ({
 	card_stub: false,
 });
 
-const NO_ETA_WORD_RE = /walk|drive/i;
-const NO_DURATION_WORD_RE = /\bmin\b|\bhour\b/;
-
 describe("places-card-model rendering & omission rules", () => {
 	it("parses a rich nearby card with Google attribution and cost outside container", () => {
 		const m = placesCardModel({ tool_name: "places", details: richDetails() });
@@ -96,8 +94,7 @@ describe("places-card-model rendering & omission rules", () => {
 		expect(first?.priceLevel).toBe("$$");
 		expect(first?.openNow).toBe(true);
 		expect(first?.travel).toBeNull();
-		expect(first?.straightLineLabel).toBe("0.65 km straight-line");
-		expect(first?.straightLineLabel).not.toMatch(NO_ETA_WORD_RE);
+		expect(first?.straightLineMeters).toBe(650);
 		expect(first?.directionsUrl).toContain("https://www.google.com/maps/dir/");
 		expect(m.costText).toBe("$0.037");
 		expect(m.attribution).toBe(GOOGLE_MAPS_BRAND);
@@ -116,7 +113,7 @@ describe("places-card-model rendering & omission rules", () => {
 		expect(second?.travel?.durationHuman).toBe("10 min");
 		expect(second?.travel?.mode).toBe("WALK");
 		// travel chip present → no straight-line label competing
-		expect(second?.straightLineLabel).toBeNull();
+		expect(second?.straightLineMeters).toBeNull();
 		// evilgoogle.com rejected even in details
 		expect(second?.directionsUrl).toBeNull();
 
@@ -140,12 +137,7 @@ describe("places-card-model rendering & omission rules", () => {
 				],
 			},
 		});
-		for (const row of m.results) {
-			expect(row.straightLineLabel).toContain("straight-line");
-			expect(row.straightLineLabel?.toLowerCase()).not.toContain("walk");
-			expect(row.straightLineLabel?.toLowerCase()).not.toContain("drive");
-			expect(row.straightLineLabel).not.toMatch(NO_DURATION_WORD_RE);
-		}
+		expect(m.results.map((r) => r.straightLineMeters)).toEqual([1200, 800]);
 	});
 
 	it("origin_kind network_approx omits personal distance and keeps accuracy_note outside brand block", () => {
@@ -163,7 +155,7 @@ describe("places-card-model rendering & omission rules", () => {
 			},
 		});
 		expect(m.isNetworkApprox).toBe(true);
-		expect(m.results[0]?.straightLineLabel).toBeNull();
+		expect(m.results[0]?.straightLineMeters).toBeNull();
 		expect(m.accuracyNote).toContain("network location");
 	});
 
@@ -173,7 +165,7 @@ describe("places-card-model rendering & omission rules", () => {
 			details: { ...richDetails(), warnings: [WALK_BETA_WARNING] },
 		});
 		expect(withWalk.warnings).toContain(
-			"Walking routes are in beta and might sometimes be missing clear sidewalks or pedestrian paths.",
+			"Walking routes are in beta and may miss clear sidewalks or pedestrian paths.",
 		);
 		const withoutWalk = placesCardModel({
 			tool_name: "places",
@@ -205,8 +197,8 @@ describe("places-card-model rendering & omission rules", () => {
 		expect(r?.modeKey).toBe("drive");
 		expect(r?.durationHuman).toBe("7 min");
 		expect(r?.liveTraffic).toBe(true);
-		expect(r?.staticDurationHuman).toBe("8 min"); // 473s ≈ 8 min
-		expect(r?.distanceLabel).toBe("1.5 km");
+		expect(r?.staticDurationSeconds).toBe(473);
+		expect(r?.distanceLabel).toBe("1.5\u00a0km");
 		expect(m.modesFailed[0]?.modeKey).toBe("transit");
 	});
 
@@ -235,18 +227,18 @@ describe("places-card-model rendering & omission rules", () => {
 				kind: "places_card",
 				state: "pending",
 				request_id: "req-9",
-				target_label: "Damian's iPhone",
+				target_label: "Test phone",
 				partial: JSON.stringify({
 					location_progress: {
 						phase: "capturing_gps",
-						target_label: "Damian's iPhone",
+						target_label: "Test phone",
 					},
 				}),
 			},
 		});
 		expect(pending.state).toBe("pending");
 		expect(pending.phase).toBe("capturing_gps");
-		expect(pending.targetLabel).toBe("Damian's iPhone");
+		expect(pending.targetLabel).toBe("Test phone");
 		expect(pending.requestId).toBe("req-9");
 	});
 
@@ -292,5 +284,102 @@ describe("places-card-model rendering & omission rules", () => {
 		expect(
 			shouldRenderPlacesCard({ tool_name: "bash", details: richDetails() }),
 		).toBe(false);
+	});
+});
+
+describe("M4 stub refresh normalization, m2 price enums, m5 modes_failed and C6 labels", () => {
+	it("M4: normalizes raw Google-shaped /api/maps/details payload with keyless URL fallbacks", () => {
+		const rows = placesFromDetailsResponse({
+			place: {
+				id: "ChIJRaw123",
+				displayName: { text: "Raw Google Cafe" },
+				formattedAddress: "99 Queen St W, Toronto, ON",
+				googleMapsUri: "https://maps.google.com/?cid=999",
+				userRatingCount: 4210,
+				rating: 4.4,
+				currentOpeningHours: { openNow: true },
+				price_level: "PRICE_LEVEL_MODERATE",
+			},
+		});
+		expect(rows).toHaveLength(1);
+		const row = rows[0];
+		expect(row?.placeId).toBe("ChIJRaw123");
+		expect(row?.name).toBe("Raw Google Cafe");
+		expect(row?.address).toBe("99 Queen St W, Toronto, ON");
+		expect(row?.shortAddress).toBe("99 Queen St W, Toronto");
+		expect(row?.mapsUri).toBe("https://maps.google.com/?cid=999");
+		expect(row?.reviewCount).toBe(4210);
+		expect(row?.openNow).toBe(true);
+		expect(row?.priceLevel).toBe("$$");
+		expect(row?.directionsUrl).toContain("destination_place_id=ChIJRaw123");
+
+		// `place_id` + name.text only (upstream variant with no maps URLs) still gets keyless links.
+		const minimal = placesFromDetailsResponse({
+			results: [{ place_id: "ABC:-_9", name: { text: "Nested Name" } }],
+		});
+		expect(minimal[0]?.name).toBe("Nested Name");
+		expect(minimal[0]?.mapsUri).toContain("query_place_id=ABC:-_9");
+		expect(minimal[0]?.directionsUrl).toContain("destination_place_id=ABC:-_9");
+		expect(isSafeGoogleMapsUrl(minimal[0]?.mapsUri)).toBe(true);
+	});
+
+	it("m2: normalizes PRICE_LEVEL_* enums and drops unknown enum identifiers", () => {
+		const m = placesCardModel({
+			tool_name: "places",
+			details: {
+				kind: "places_card",
+				state: "ready",
+				results: [
+					{ place_id: "1", price_level: "PRICE_LEVEL_FREE" },
+					{ place_id: "2", price_level: "PRICE_LEVEL_VERY_EXPENSIVE" },
+					{ place_id: "3", price_level: "PRICE_LEVEL_SOMETHING_NEW" },
+					{ place_id: "4", price_level: "PRICE_LEVEL_UNSPECIFIED" },
+					{ place_id: "5", price_level: "$$$" },
+				],
+			},
+		});
+		expect(m.results.map((r) => r.priceLevel)).toEqual([
+			"FREE",
+			"$$$$",
+			null,
+			null,
+			"$$$",
+		]);
+	});
+
+	it("m5: keeps string entries in modes_failed", () => {
+		const m = placesCardModel({
+			tool_name: "places",
+			details: {
+				kind: "places_card",
+				state: "ready",
+				modes_failed: ["WALK", { mode: "TRANSIT" }],
+			},
+		});
+		expect(m.modesFailed.map((x) => x.mode)).toEqual(["WALK", "TRANSIT"]);
+		expect(m.modesFailed.map((x) => x.modeKey)).toEqual(["walk", "transit"]);
+	});
+
+	it("C6: formatDistanceText localizes decimal separator with NBSP and no English words", () => {
+		expect(formatDistanceText(650, "en")).toBe("650\u00a0m");
+		expect(formatDistanceText(6500, "fr")).toBe("6,5\u00a0km");
+		expect(formatDistanceText(1200, "en")).toBe("1.2\u00a0km");
+		expect(formatDistanceText(800, "en")).toBe("800\u00a0m");
+		expect(formatDistanceText(650, "fr")).not.toMatch(/straight-line|min|hour/);
+	});
+
+	it("D7/C9: parses status and retryable from details for honest retry hints", () => {
+		const m = placesCardModel({
+			tool_name: "places",
+			details: {
+				kind: "places_card",
+				state: "error",
+				status: "network_area_unavailable",
+				retryable: false,
+				message: "Network area unavailable.",
+			},
+		});
+		expect(m.status).toBe("network_area_unavailable");
+		expect(m.retryable).toBe(false);
 	});
 });
