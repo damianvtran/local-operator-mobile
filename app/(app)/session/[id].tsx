@@ -164,6 +164,10 @@ import { useAsksSheet } from "@/features/session/use-asks-sheet";
 import { useCheckpoints } from "@/features/session/use-checkpoints";
 import { useCompletionAck } from "@/features/session/use-completion-ack";
 import { useComposer } from "@/features/session/use-composer";
+import {
+	coldComposer,
+	useComposerPrewarm,
+} from "@/features/session/use-composer-prewarm";
 import { useFind } from "@/features/session/use-find";
 import { useInterruptedRetry } from "@/features/session/use-interrupted-retry";
 import { useSessionRuntime } from "@/features/session/use-session";
@@ -349,6 +353,9 @@ function Session() {
 	/* The relay's capability block, off the same list frame the screen already reads
 	 * below. Declared before the composer because the composer's mic gate needs it. */
 	const relayCapabilities = useListState((state) => state.capabilities);
+	const liveList = useListState(
+		(state) => !state.stale && state.liveFrameAt !== null,
+	);
 	/* The live row wins over the route's `remote=1` once it exists, so a
 	 *  conversation recalled to this computer while open stops being treated as
 	 *  remote without a re-navigation (review round 1, R1-6). */
@@ -999,6 +1006,32 @@ function Session() {
 	 *  dot, no announcement (review M3, UX U4/U5). */
 	const health = headerHealth(projection, runtime.link);
 	const ended = health === "ended";
+	// An idle but live process needs no standby. Only a local waking prompt
+	// can claim one; the same visit fence as Send excludes cache-only frames.
+	useComposerPrewarm({
+		client: runtime.source.endpoints,
+		capabilities,
+		eligible:
+			liveList &&
+			coldComposer(ended, listRow) &&
+			focused &&
+			!drawer.visible &&
+			!remoteConversation &&
+			!reply &&
+			!runtime.streaming &&
+			!composer.sending &&
+			runtime.canActOnVisit("ended-prompt"),
+		editor: composer.draftReady
+			? (provisional.coordinator ?? runSettingsToken)
+			: null,
+		// The private editor becomes ready with its restored baseline. A shared
+		// coordinator can still receive optional recovery after that point.
+		draftEdited:
+			provisional.coordinator?.hasDraftEdits() ?? composer.draftReady,
+		draft: composer.draft,
+		imageCount: composer.images.length,
+		voicePhase: composer.voice.phase,
+	});
 	const resume = useResume(sessionId, ended, storedModel.resume);
 	/* Resume is a connected-computer route with no remote form in v1; offered only
 	 *  when the relay advertises it for this conversation (always, for local). */

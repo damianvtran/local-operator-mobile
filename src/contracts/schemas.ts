@@ -1443,14 +1443,13 @@ export const sttSessionsCapabilitySchema = z.looseObject({
 	chunk_rotation_s: z.number().positive().optional(),
 });
 
-/** Every field optional: the app reads `effort` alone today, and a relay that
- *  publishes the object without one of the receipt fields must not fail the
- *  whole session list frame. */
+/** A relay that omits any optional start feature must still load the list. */
 export const sessionStartCapabilitySchema = z.looseObject({
 	version: z.number().int().optional(),
 	durable_idempotency: z.boolean().optional(),
 	accept_starting: z.boolean().optional(),
 	receipt_capacity: z.number().int().optional(),
+	prewarm: z.boolean().optional(),
 	effort: z.boolean().optional(),
 	/** `agent`/`team` (local-operator #4367): each licenses BOTH that optional
 	 *  start field AND `GET /api/start-targets`. Never defaulted to `true`: an

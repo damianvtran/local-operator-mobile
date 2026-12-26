@@ -28,7 +28,7 @@
 import {
 	isRelayError,
 	RelayEndpoints,
-	type RelayError,
+	RelayError,
 	type RelayFetch,
 	RelayHttpClient,
 	type RelayResponseFactsWithHeaders,
@@ -41,7 +41,12 @@ import {
 	requestAuthFor,
 	routeBaseUrl,
 } from "./profile";
-import type { TunnelSession } from "./tunnel-session";
+import {
+	grantNeedsRefresh,
+	handleExpired,
+	needsRemint,
+	type TunnelSession,
+} from "./tunnel-session";
 
 /** The credentials a route's requests are built from, resolved per request so a
  *  grant refreshed a moment ago is the one that is used. */
@@ -63,6 +68,8 @@ export interface CreateRelayClientOptions extends RouteCredentials {
 	/** Only the edge's explicit pre-forward401 permits ONE replay, never an
 	 * ambiguous transport failure or an arbitrary relay401 after a write. */
 	refreshTunnelSession?: (signal?: AbortSignal) => Promise<void>;
+	/** A synchronous read only; speculation must never start or join renewal. */
+	currentTunnelSession?: () => TunnelSession | null;
 	assertCurrent?: () => void;
 }
 
@@ -121,14 +128,42 @@ export function createRelayClient(
 		 * the platform jar keeps `lop_mobile` and the app never reads it. */
 		onResponse,
 	});
-	return new RelayEndpoints(http, async (bytes) => {
-		// Hermes lacks WebCrypto on some devices. Keep platform modules out
-		// of the protocol layer and hash the decoded bytes, never base64 text.
-		if (globalThis.crypto?.subtle)
-			return globalThis.crypto.subtle.digest("SHA-256", bytes);
-		const native = await import("expo-crypto");
-		return native.digest(native.CryptoDigestAlgorithm.SHA256, bytes);
+	// Same origin, headers, jar and platform transport. A speculative refusal
+	// never retries, joins a grant flight, or invalidates the interactive route.
+	const standby = new RelayHttpClient({
+		baseUrl: routeBaseUrl(route),
+		auth: () => {
+			options.assertCurrent?.();
+			if (route.mode === "custom") return requestAuthFor(route);
+			const session = options.currentTunnelSession?.();
+			if (
+				!session?.grant.trim() ||
+				session.hostname !== route.hostname ||
+				session.tunnelId !== route.tunnelId ||
+				handleExpired(session) ||
+				needsRemint(session) ||
+				grantNeedsRefresh(session)
+			)
+				throw new RelayError("rejected", "No ready tunnel grant");
+			return requestAuthFor(route, { grant: session.grant });
+		},
+		fetchImpl: (input, { beforeDispatch: _guard, ...init }) => {
+			options.assertCurrent?.();
+			return baseFetch(input, init);
+		},
 	});
+	return new RelayEndpoints(
+		http,
+		async (bytes) => {
+			// Hermes lacks WebCrypto on some devices. Keep platform modules out
+			// of the protocol layer and hash the decoded bytes, never base64 text.
+			if (globalThis.crypto?.subtle)
+				return globalThis.crypto.subtle.digest("SHA-256", bytes);
+			const native = await import("expo-crypto");
+			return native.digest(native.CryptoDigestAlgorithm.SHA256, bytes);
+		},
+		standby,
+	);
 }
 
 export interface CustomRouteSignIn {
