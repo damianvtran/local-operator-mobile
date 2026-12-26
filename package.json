@@ -54,6 +54,8 @@
 	},
 	"dependencies": {
 		"@expo/metro-runtime": "~57.0.16",
+		"@noble/curves": "2.5.0",
+		"@noble/hashes": "2.5.0",
 		"eventsource-parser": "4.1.1",
 		"expo": "57.0.26",
 		"expo-audio": "~57.0.5",
@@ -64,6 +66,7 @@
 		"expo-font": "~57.0.4",
 		"expo-glass-effect": "~57.0.4",
 		"expo-haptics": "~57.0.3",
+		"expo-hardware-key": "0.1.0",
 		"expo-image": "~57.0.5",
 		"expo-image-manipulator": "~57.0.21",
 		"expo-image-picker": "57.0.20",

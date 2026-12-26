@@ -1,0 +1,956 @@
+{
+  "schema": 1,
+  "record_kind": "i18n-audit",
+  "audit_id": "operator-pairing-r3-6036d175cca8",
+  "audit_date": "2026-12-26",
+  "round": 1,
+  "translator_round": 3,
+  "project": "local-operator-mobile",
+  "pull_request": "https://github.com/damianvtran/local-operator-mobile/pull/561",
+  "pull_request_number": 561,
+  "branch": "feat/native-operator-pairing",
+  "base_commit": "4db301a0b5800dbf5d06cbc0ebe2b043fb0b0f6a",
+  "audited_head_commit": "8460f8ed51abfa6de832eaa906379740de787bdb",
+  "remote_head_at_audit_start": "8460f8ed51abfa6de832eaa906379740de787bdb",
+  "locale": "ar",
+  "namespace": "mobile.operator_pairing",
+  "source_path": "src/i18n/catalogues/en/mobile.operator_pairing.json",
+  "context_path": "src/i18n/catalogues/en/mobile.operator_pairing.context.json",
+  "target_path": "src/i18n/catalogues/ar/mobile.operator_pairing.json",
+  "source_sha256": "c780c1aae3ebcf78eded1cad199ffe388e29045dd329227702020ce25581b5e1",
+  "context_sha256": "3631444bea1a29ca8072179deb0dbec81b10a2d39a8c2493a9f5c50e7e150df8",
+  "target_sha256": "d8604fc581c523c96c48108cfad82982edf60721d16b8f8ffd7662187349874c",
+  "target_sha256_before_auditor_fixes": "d8c7ee9ed6612a09a7cfb4ec05234072874700f2d957fde63183abec577aa8b1",
+  "key_count": 69,
+  "keys_audited": [
+    "mobile.operator_pairing.title",
+    "mobile.operator_pairing.settings_action",
+    "mobile.operator_pairing.pair_action",
+    "mobile.operator_pairing.intro",
+    "mobile.operator_pairing.default_name",
+    "mobile.operator_pairing.pair_phone",
+    "mobile.operator_pairing.checking",
+    "mobile.operator_pairing.unavailable_body",
+    "mobile.operator_pairing.computer_unsupported",
+    "mobile.operator_pairing.retry",
+    "mobile.operator_pairing.filing",
+    "mobile.operator_pairing.hydrating",
+    "mobile.operator_pairing.unpaired_status",
+    "mobile.operator_pairing.unsupported_status",
+    "mobile.operator_pairing.unsupported",
+    "mobile.operator_pairing.waiting_title",
+    "mobile.operator_pairing.sas_aria",
+    "mobile.operator_pairing.waiting_confirm_body",
+    "mobile.operator_pairing.waiting_code_body",
+    "mobile.operator_pairing.waiting_password",
+    "mobile.operator_pairing.waiting_expires",
+    "mobile.operator_pairing.waiting_not_seen",
+    "mobile.operator_pairing.signing",
+    "mobile.operator_pairing.failed_retryable",
+    "mobile.operator_pairing.cancel",
+    "mobile.operator_pairing.withdraw_in_progress",
+    "mobile.operator_pairing.withdraw_failed",
+    "mobile.operator_pairing.denied",
+    "mobile.operator_pairing.expired",
+    "mobile.operator_pairing.strikes_exhausted",
+    "mobile.operator_pairing.withdrawn",
+    "mobile.operator_pairing.busy_same",
+    "mobile.operator_pairing.busy_resume",
+    "mobile.operator_pairing.busy_cancel_earlier",
+    "mobile.operator_pairing.busy_other",
+    "mobile.operator_pairing.rate_limited",
+    "mobile.operator_pairing.rate_limited_later",
+    "mobile.operator_pairing.rate_limited_over",
+    "mobile.operator_pairing.revoked",
+    "mobile.operator_pairing.pair_again",
+    "mobile.operator_pairing.error_refused",
+    "mobile.operator_pairing.error_code",
+    "mobile.operator_pairing.network_error",
+    "mobile.operator_pairing.ready_status",
+    "mobile.operator_pairing.ready_detail",
+    "mobile.operator_pairing.authority_not_ready_status",
+    "mobile.operator_pairing.authority_detail",
+    "mobile.operator_pairing.check_status",
+    "mobile.operator_pairing.pending_pair_hint",
+    "mobile.operator_pairing.status_error",
+    "mobile.operator_pairing.key_error",
+    "mobile.operator_pairing.no_relay_error",
+    "mobile.operator_pairing.approval_not_ready",
+    "mobile.operator_pairing.approval_refused_signature",
+    "mobile.operator_pairing.device_unconfirmed",
+    "mobile.operator_pairing.ready_title",
+    "mobile.operator_pairing.ready_next_step",
+    "mobile.operator_pairing.back_to_request",
+    "mobile.operator_pairing.done",
+    "mobile.operator_pairing.authority_expired_detail",
+    "mobile.operator_pairing.authority_scope_detail",
+    "mobile.operator_pairing.authority_clock_detail",
+    "mobile.operator_pairing.approval_expired",
+    "mobile.operator_pairing.approval_scope",
+    "mobile.operator_pairing.approval_key_unavailable",
+    "mobile.operator_pairing.approval_authority_off",
+    "mobile.operator_pairing.approval_not_yet_valid",
+    "mobile.operator_pairing.approval_pending",
+    "mobile.operator_pairing.unavailable_waiting"
+  ],
+  "per_key_verdicts": {
+    "mobile.operator_pairing.title": {
+      "role": "heading",
+      "english": "Pair this phone",
+      "audited_value": "اقتران هذا الهاتف",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "اقتران هذا الهاتف"
+    },
+    "mobile.operator_pairing.settings_action": {
+      "role": "button",
+      "english": "Pair this phone",
+      "audited_value": "اقتران هذا الهاتف",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "اقتران هذا الهاتف"
+    },
+    "mobile.operator_pairing.pair_action": {
+      "role": "button",
+      "english": "Pair",
+      "audited_value": "اقتران",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "اقتران"
+    },
+    "mobile.operator_pairing.intro": {
+      "role": "help",
+      "english": "Once paired, this phone can approve actions on your computer. You’ll confirm it on your computer, which asks for its own password once. Computers that join this one later will trust it too.",
+      "audited_value": "بعد الاقتران، يمكن لهذا الهاتف الموافقة على الإجراءات على الكمبيوتر لديك. تأكيدك مطلوب على الكمبيوتر، الذي يطلب كلمة مروره الخاصة مرة واحدة. وستثق بهذا الهاتف أيضًا أجهزة الكمبيوتر التي تنضم لاحقًا إلى شبكة هذا الكمبيوتر.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "بعد الاقتران، يمكن لهذا الهاتف الموافقة على الإجراءات على الكمبيوتر لديك. تأكيدك مطلوب على الكمبيوتر، الذي يطلب كلمة مروره الخاصة مرة واحدة. وستثق بهذا الهاتف أيضًا أجهزة الكمبيوتر التي تنضم لاحقًا إلى شبكة هذا الكمبيوتر."
+    },
+    "mobile.operator_pairing.default_name": {
+      "role": "meta",
+      "english": "This phone",
+      "audited_value": "هذا الهاتف",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "هذا الهاتف"
+    },
+    "mobile.operator_pairing.pair_phone": {
+      "role": "button",
+      "english": "Pair this phone",
+      "audited_value": "اقتران هذا الهاتف",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "اقتران هذا الهاتف"
+    },
+    "mobile.operator_pairing.checking": {
+      "role": "status",
+      "english": "Checking your computer…",
+      "audited_value": "جارٍ فحص الكمبيوتر…",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "جارٍ فحص الكمبيوتر…"
+    },
+    "mobile.operator_pairing.unavailable_body": {
+      "role": "help",
+      "english": "Phone approvals aren’t turned on for your computer yet. On your computer, open Local Operator → Settings → Phone access and turn on phone approvals.",
+      "audited_value": "موافقات الهاتف غير مفعّلة على الكمبيوتر لديك بعد. على الكمبيوتر، افتح Local Operator ← الإعدادات ← الوصول عبر الهاتف وفعّل موافقات الهاتف.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": true,
+      "result": "passed",
+      "value_before_auditor": "موافقات الهاتف غير مفعّلة على الكمبيوتر لديك بعد. على الكمبيوتر، افتح Local Operator → الإعدادات → الوصول عبر الهاتف وفعّل موافقات الهاتف."
+    },
+    "mobile.operator_pairing.computer_unsupported": {
+      "role": "help",
+      "english": "Local Operator on your computer is too old to pair phones from here. Update it on your computer, then try again.",
+      "audited_value": "إصدار Local Operator على الكمبيوتر لديك قديم جدًا ولا يتيح اقتران الهواتف من هنا. حدّثه على الكمبيوتر ثم أعد المحاولة.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "إصدار Local Operator على الكمبيوتر لديك قديم جدًا ولا يتيح اقتران الهواتف من هنا. حدّثه على الكمبيوتر ثم أعد المحاولة."
+    },
+    "mobile.operator_pairing.retry": {
+      "role": "button",
+      "english": "Try again",
+      "audited_value": "إعادة المحاولة",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "إعادة المحاولة"
+    },
+    "mobile.operator_pairing.filing": {
+      "role": "status",
+      "english": "Sending the request to your computer…",
+      "audited_value": "جارٍ إرسال الطلب إلى الكمبيوتر…",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "جارٍ إرسال الطلب إلى الكمبيوتر…"
+    },
+    "mobile.operator_pairing.hydrating": {
+      "role": "status",
+      "english": "Checking this phone’s pairing…",
+      "audited_value": "جارٍ فحص اقتران هذا الهاتف…",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "جارٍ فحص اقتران هذا الهاتف…"
+    },
+    "mobile.operator_pairing.unpaired_status": {
+      "role": "status",
+      "english": "Not paired",
+      "audited_value": "غير مقترن",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "غير مقترن"
+    },
+    "mobile.operator_pairing.unsupported_status": {
+      "role": "status",
+      "english": "Hardware-backed pairing is unavailable",
+      "audited_value": "الاقتران المدعوم بالعتاد غير متاح",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "الاقتران المدعوم بالعتاد غير متاح"
+    },
+    "mobile.operator_pairing.unsupported": {
+      "role": "help",
+      "english": "This device cannot create a hardware-backed pairing key. Use a supported physical iPhone or Android device; web and simulators are not supported.",
+      "audited_value": "لا يمكن لهذا الجهاز إنشاء مفتاح اقتران مدعوم بالعتاد. استخدم جهازًا فعليًا مدعومًا من نوع iPhone أو Android. الويب والمحاكيات غير مدعومة.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "لا يمكن لهذا الجهاز إنشاء مفتاح اقتران مدعوم بالعتاد. استخدم جهازًا فعليًا مدعومًا من نوع iPhone أو Android. الويب والمحاكيات غير مدعومة."
+    },
+    "mobile.operator_pairing.waiting_title": {
+      "role": "heading",
+      "english": "Open Local Operator on your computer",
+      "audited_value": "افتح Local Operator على الكمبيوتر لديك",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "افتح Local Operator على الكمبيوتر لديك"
+    },
+    "mobile.operator_pairing.sas_aria": {
+      "role": "meta",
+      "english": "Pairing code {digits}",
+      "audited_value": "رمز الاقتران {digits}",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "رمز الاقتران {digits}"
+    },
+    "mobile.operator_pairing.waiting_confirm_body": {
+      "role": "help",
+      "english": "Check that your computer shows the same code, then approve it there.",
+      "audited_value": "تأكد من أن الكمبيوتر يعرض الرمز نفسه، ثم وافق عليه هناك.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "تأكد من أن الكمبيوتر يعرض الرمز نفسه، ثم وافق عليه هناك."
+    },
+    "mobile.operator_pairing.waiting_code_body": {
+      "role": "help",
+      "english": "Type this code on your computer when it asks.",
+      "audited_value": "اكتب هذا الرمز على الكمبيوتر عندما يطلبه.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "اكتب هذا الرمز على الكمبيوتر عندما يطلبه."
+    },
+    "mobile.operator_pairing.waiting_password": {
+      "role": "help",
+      "english": "Your computer will then ask for its own password.",
+      "audited_value": "سيطلب الكمبيوتر بعد ذلك كلمة مروره الخاصة.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "سيطلب الكمبيوتر بعد ذلك كلمة مروره الخاصة."
+    },
+    "mobile.operator_pairing.waiting_expires": {
+      "role": "meta",
+      "english": "Expires in {countdown}",
+      "audited_value": "ينتهي خلال {countdown}",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "ينتهي خلال {countdown}"
+    },
+    "mobile.operator_pairing.waiting_not_seen": {
+      "role": "help",
+      "english": "Don’t see it? Make sure Local Operator is open on your computer.",
+      "audited_value": "لا يظهر الطلب؟ تأكد من فتح Local Operator على الكمبيوتر.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "لا يظهر الطلب؟ تأكد من فتح Local Operator على الكمبيوتر."
+    },
+    "mobile.operator_pairing.signing": {
+      "role": "status",
+      "english": "Your computer is confirming — enter your password there.",
+      "audited_value": "يؤكد الكمبيوتر الطلب — أدخل كلمة المرور هناك.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "يؤكد الكمبيوتر الطلب — أدخل كلمة المرور هناك."
+    },
+    "mobile.operator_pairing.failed_retryable": {
+      "role": "status",
+      "english": "Confirmation was cancelled on your computer — try again there.",
+      "audited_value": "أُلغي التأكيد على الكمبيوتر — أعد المحاولة هناك.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "أُلغي التأكيد على الكمبيوتر — أعد المحاولة هناك."
+    },
+    "mobile.operator_pairing.cancel": {
+      "role": "button",
+      "english": "Cancel",
+      "audited_value": "إلغاء",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "إلغاء"
+    },
+    "mobile.operator_pairing.withdraw_in_progress": {
+      "role": "status",
+      "english": "Your computer is already confirming. Finish or cancel it there.",
+      "audited_value": "الكمبيوتر يؤكد الطلب بالفعل. أكمله أو ألغه هناك.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "الكمبيوتر يؤكد الطلب بالفعل. أكمله أو ألغه هناك."
+    },
+    "mobile.operator_pairing.withdraw_failed": {
+      "role": "status",
+      "english": "Couldn’t cancel the request. Try again.",
+      "audited_value": "تعذّر إلغاء الطلب. أعد المحاولة.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "تعذّر إلغاء الطلب. أعد المحاولة."
+    },
+    "mobile.operator_pairing.denied": {
+      "role": "status",
+      "english": "Pairing was turned down on your computer. Nothing was approved.",
+      "audited_value": "تم رفض الاقتران على الكمبيوتر. لم تتم الموافقة على أي شيء.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "تم رفض الاقتران على الكمبيوتر. لم تتم الموافقة على أي شيء."
+    },
+    "mobile.operator_pairing.expired": {
+      "role": "status",
+      "english": "Pairing timed out before it was approved on your computer.",
+      "audited_value": "انتهت مهلة الاقتران قبل الموافقة عليه على الكمبيوتر.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "انتهت مهلة الاقتران قبل الموافقة عليه على الكمبيوتر."
+    },
+    "mobile.operator_pairing.strikes_exhausted": {
+      "role": "status",
+      "english": "The code was typed wrong three times on your computer. Pair again for a new code.",
+      "audited_value": "أُدخل الرمز خطأً ثلاث مرات على الكمبيوتر. أعد الاقتران للحصول على رمز جديد.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "أُدخل الرمز خطأً ثلاث مرات على الكمبيوتر. أعد الاقتران للحصول على رمز جديد."
+    },
+    "mobile.operator_pairing.withdrawn": {
+      "role": "status",
+      "english": "Pairing cancelled.",
+      "audited_value": "تم إلغاء الاقتران.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "تم إلغاء الاقتران."
+    },
+    "mobile.operator_pairing.busy_same": {
+      "role": "status",
+      "english": "This phone already asked to pair.",
+      "audited_value": "طلب هذا الهاتف الاقتران بالفعل.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "طلب هذا الهاتف الاقتران بالفعل."
+    },
+    "mobile.operator_pairing.busy_resume": {
+      "role": "button",
+      "english": "Continue that request",
+      "audited_value": "متابعة ذلك الطلب",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "متابعة ذلك الطلب"
+    },
+    "mobile.operator_pairing.busy_cancel_earlier": {
+      "role": "button",
+      "english": "Cancel the earlier request",
+      "audited_value": "إلغاء الطلب السابق",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "إلغاء الطلب السابق"
+    },
+    "mobile.operator_pairing.busy_other": {
+      "role": "help",
+      "english": "Another phone is already asking to pair with your computer. If it isn’t yours, deny it on your computer, then try again.",
+      "audited_value": "هناك هاتف آخر يطلب الاقتران مع الكمبيوتر لديك بالفعل. إذا لم يكن هاتفك، فارفضه على الكمبيوتر ثم أعد المحاولة.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "هناك هاتف آخر يطلب الاقتران مع الكمبيوتر لديك بالفعل. إذا لم يكن هاتفك، فارفضه على الكمبيوتر ثم أعد المحاولة."
+    },
+    "mobile.operator_pairing.rate_limited": {
+      "role": "status",
+      "english": "Too many pairing requests. Try again in {countdown}.",
+      "audited_value": "طلبات اقتران كثيرة جدًا. أعد المحاولة بعد {countdown}.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "طلبات اقتران كثيرة جدًا. أعد المحاولة بعد {countdown}."
+    },
+    "mobile.operator_pairing.rate_limited_later": {
+      "role": "status",
+      "english": "Too many pairing requests. Wait a little, then try again.",
+      "audited_value": "طلبات اقتران كثيرة جدًا. انتظر قليلًا ثم أعد المحاولة.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "طلبات اقتران كثيرة جدًا. انتظر قليلًا ثم أعد المحاولة."
+    },
+    "mobile.operator_pairing.rate_limited_over": {
+      "role": "status",
+      "english": "You can try again now.",
+      "audited_value": "يمكنك إعادة المحاولة الآن.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "يمكنك إعادة المحاولة الآن."
+    },
+    "mobile.operator_pairing.revoked": {
+      "role": "status",
+      "english": "This phone was removed from your computer. Ask again to pair it.",
+      "audited_value": "أُزيل هذا الهاتف من الكمبيوتر لديك. اطلب الاقتران مرة أخرى.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "أُزيل هذا الهاتف من الكمبيوتر لديك. اطلب الاقتران مرة أخرى."
+    },
+    "mobile.operator_pairing.pair_again": {
+      "role": "button",
+      "english": "Pair again",
+      "audited_value": "إعادة الاقتران",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "إعادة الاقتران"
+    },
+    "mobile.operator_pairing.error_refused": {
+      "role": "status",
+      "english": "Your computer couldn’t start pairing. Try again, or update Local Operator on your computer.",
+      "audited_value": "تعذّر على الكمبيوتر بدء الاقتران. أعد المحاولة، أو حدّث Local Operator على الكمبيوتر.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "تعذّر على الكمبيوتر بدء الاقتران. أعد المحاولة، أو حدّث Local Operator على الكمبيوتر."
+    },
+    "mobile.operator_pairing.error_code": {
+      "role": "meta",
+      "english": "Error code: {code}",
+      "audited_value": "رمز الخطأ: {code}",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "رمز الخطأ: {code}"
+    },
+    "mobile.operator_pairing.network_error": {
+      "role": "status",
+      "english": "Couldn’t reach your computer. Check the connection and try again.",
+      "audited_value": "تعذّر الوصول إلى الكمبيوتر. تحقق من الاتصال وأعد المحاولة.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "تعذّر الوصول إلى الكمبيوتر. تحقق من الاتصال وأعد المحاولة."
+    },
+    "mobile.operator_pairing.ready_status": {
+      "role": "status",
+      "english": "Ready to approve requests",
+      "audited_value": "جاهز للموافقة على الطلبات",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "جاهز للموافقة على الطلبات"
+    },
+    "mobile.operator_pairing.ready_detail": {
+      "role": "help",
+      "english": "{name} can approve requests on this computer after you review each request.",
+      "audited_value": "{name} يمكنه الموافقة على الطلبات على هذا الكمبيوتر بعد مراجعتك لكل طلب.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "{name} يمكنه الموافقة على الطلبات على هذا الكمبيوتر بعد مراجعتك لكل طلب."
+    },
+    "mobile.operator_pairing.authority_not_ready_status": {
+      "role": "status",
+      "english": "Pairing saved, but approval authority is not ready",
+      "audited_value": "تم حفظ الاقتران، لكن صلاحية الموافقة غير جاهزة",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "تم حفظ الاقتران، لكن صلاحية الموافقة غير جاهزة"
+    },
+    "mobile.operator_pairing.authority_detail": {
+      "role": "help",
+      "english": "Phone approvals are turned off on your computer. On your computer, open Local Operator → Settings → Phone access and turn them on, then select Check status.",
+      "audited_value": "موافقات الهاتف متوقفة على الكمبيوتر لديك. على الكمبيوتر، افتح Local Operator ← الإعدادات ← الوصول عبر الهاتف وفعّلها، ثم اختر «فحص الحالة».",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": true,
+      "result": "passed",
+      "value_before_auditor": "موافقات الهاتف متوقفة على الكمبيوتر لديك. على الكمبيوتر، افتح Local Operator → الإعدادات → الوصول عبر الهاتف وفعّلها، ثم اختر «فحص الحالة»."
+    },
+    "mobile.operator_pairing.check_status": {
+      "role": "button",
+      "english": "Check status",
+      "audited_value": "فحص الحالة",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "فحص الحالة"
+    },
+    "mobile.operator_pairing.pending_pair_hint": {
+      "role": "help",
+      "english": "Pair this phone, then return and tap Approve again. Nothing has been approved yet.",
+      "audited_value": "ابدأ اقتران هذا الهاتف، ثم ارجع واضغط «موافقة» مرة أخرى. لم تتم الموافقة على أي شيء بعد.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "ابدأ اقتران هذا الهاتف، ثم ارجع واضغط «موافقة» مرة أخرى. لم تتم الموافقة على أي شيء بعد."
+    },
+    "mobile.operator_pairing.status_error": {
+      "role": "status",
+      "english": "Couldn’t check pairing status. Try again.",
+      "audited_value": "تعذّر فحص حالة الاقتران. أعد المحاولة.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "تعذّر فحص حالة الاقتران. أعد المحاولة."
+    },
+    "mobile.operator_pairing.key_error": {
+      "role": "status",
+      "english": "This phone’s pairing key is unavailable or does not match the saved pairing. Claim a new code to pair again.",
+      "audited_value": "مفتاح اقتران هذا الهاتف غير متاح أو لا يطابق الاقتران المحفوظ. اطلب رمزًا جديدًا لإعادة الاقتران.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "مفتاح اقتران هذا الهاتف غير متاح أو لا يطابق الاقتران المحفوظ. اطلب رمزًا جديدًا لإعادة الاقتران."
+    },
+    "mobile.operator_pairing.no_relay_error": {
+      "role": "status",
+      "english": "Connect to a computer before pairing this phone.",
+      "audited_value": "اتصل بكمبيوتر قبل اقتران هذا الهاتف.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "اتصل بكمبيوتر قبل اقتران هذا الهاتف."
+    },
+    "mobile.operator_pairing.approval_not_ready": {
+      "role": "help",
+      "english": "This phone isn’t ready to approve requests on your computer yet.",
+      "audited_value": "هذا الهاتف غير جاهز للموافقة على الطلبات على الكمبيوتر لديك بعد.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "هذا الهاتف غير جاهز للموافقة على الطلبات على الكمبيوتر لديك بعد."
+    },
+    "mobile.operator_pairing.approval_refused_signature": {
+      "role": "help",
+      "english": "Your computer refused this phone’s approval. If the phone was removed there, pair it again.",
+      "audited_value": "رفض الكمبيوتر لديك موافقة هذا الهاتف. إذا أُزيل الهاتف هناك، فأعد اقترانه.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "رفض الكمبيوتر لديك موافقة هذا الهاتف. إذا أُزيل الهاتف هناك، فأعد اقترانه."
+    },
+    "mobile.operator_pairing.device_unconfirmed": {
+      "role": "status",
+      "english": "This phone is paired, but your computer hasn’t confirmed it yet. Confirm this phone in Local Operator on that computer; pairing again won’t help.",
+      "audited_value": "هذا الهاتف مقترن، لكن الكمبيوتر لديك لم يؤكده بعد. أكّد هذا الهاتف في Local Operator على ذلك الكمبيوتر؛ إعادة الاقتران لا تفيد.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "هذا الهاتف مقترن، لكن الكمبيوتر لديك لم يؤكده بعد. أكّد هذا الهاتف في Local Operator على ذلك الكمبيوتر؛ إعادة الاقتران لا تفيد."
+    },
+    "mobile.operator_pairing.ready_title": {
+      "role": "heading",
+      "english": "This phone is paired",
+      "audited_value": "تم اقتران هذا الهاتف",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "تم اقتران هذا الهاتف"
+    },
+    "mobile.operator_pairing.ready_next_step": {
+      "role": "help",
+      "english": "Nothing has been approved yet. Go back and tap Approve on your request again.",
+      "audited_value": "لم تتم الموافقة على أي شيء بعد. ارجع إلى طلبك واضغط «موافقة» مرة أخرى.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "لم تتم الموافقة على أي شيء بعد. ارجع إلى طلبك واضغط «موافقة» مرة أخرى."
+    },
+    "mobile.operator_pairing.back_to_request": {
+      "role": "button",
+      "english": "Back to the request",
+      "audited_value": "عودة إلى الطلب",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "عودة إلى الطلب"
+    },
+    "mobile.operator_pairing.done": {
+      "role": "button",
+      "english": "Done",
+      "audited_value": "تم",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "تم"
+    },
+    "mobile.operator_pairing.authority_expired_detail": {
+      "role": "help",
+      "english": "This phone’s pairing has expired. Pair again so your computer can issue a new certificate for the same key, then confirm it there.",
+      "audited_value": "انتهت صلاحية اقتران هذا الهاتف. أعد الاقتران حتى يُصدر الكمبيوتر لديك شهادة جديدة للمفتاح نفسه، ثم أكّدها هناك.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "انتهت صلاحية اقتران هذا الهاتف. أعد الاقتران حتى يُصدر الكمبيوتر لديك شهادة جديدة للمفتاح نفسه، ثم أكّدها هناك."
+    },
+    "mobile.operator_pairing.authority_scope_detail": {
+      "role": "help",
+      "english": "This phone’s saved certificate doesn’t allow approving requests. Pair again to ask your computer for a certificate with approval permission.",
+      "audited_value": "الشهادة المحفوظة لهذا الهاتف لا تسمح بالموافقة على الطلبات. أعد الاقتران لطلب شهادة تتضمن إذن الموافقة من الكمبيوتر لديك.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "الشهادة المحفوظة لهذا الهاتف لا تسمح بالموافقة على الطلبات. أعد الاقتران لطلب شهادة تتضمن إذن الموافقة من الكمبيوتر لديك."
+    },
+    "mobile.operator_pairing.authority_clock_detail": {
+      "role": "help",
+      "english": "This phone’s clock is behind your computer’s clock, so its pairing isn’t valid yet. Check this phone’s date and time, then select Check status.",
+      "audited_value": "ساعة هذا الهاتف متأخرة عن ساعة الكمبيوتر لديك، لذا اقترانه غير صالح بعد. تحقق من تاريخ هذا الهاتف ووقته، ثم اختر «فحص الحالة».",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "ساعة هذا الهاتف متأخرة عن ساعة الكمبيوتر لديك، لذا اقترانه غير صالح بعد. تحقق من تاريخ هذا الهاتف ووقته، ثم اختر «فحص الحالة»."
+    },
+    "mobile.operator_pairing.approval_expired": {
+      "role": "help",
+      "english": "This phone’s pairing has expired. Pair again, then tap Approve again.",
+      "audited_value": "انتهت صلاحية اقتران هذا الهاتف. أعد الاقتران، ثم اضغط «موافقة» مرة أخرى.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "انتهت صلاحية اقتران هذا الهاتف. أعد الاقتران، ثم اضغط «موافقة» مرة أخرى."
+    },
+    "mobile.operator_pairing.approval_scope": {
+      "role": "help",
+      "english": "This phone’s certificate doesn’t allow approvals. Pair again to update its permissions, then tap Approve again.",
+      "audited_value": "شهادة هذا الهاتف لا تسمح بالموافقات. أعد الاقتران لتحديث أذوناتها، ثم اضغط «موافقة» مرة أخرى.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "شهادة هذا الهاتف لا تسمح بالموافقات. أعد الاقتران لتحديث أذوناتها، ثم اضغط «موافقة» مرة أخرى."
+    },
+    "mobile.operator_pairing.approval_key_unavailable": {
+      "role": "help",
+      "english": "This phone’s pairing key is unavailable or doesn’t match its pairing. Pair again, then tap Approve again.",
+      "audited_value": "مفتاح اقتران هذا الهاتف غير متاح أو لا يطابق اقترانه. أعد الاقتران، ثم اضغط «موافقة» مرة أخرى.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "مفتاح اقتران هذا الهاتف غير متاح أو لا يطابق اقترانه. أعد الاقتران، ثم اضغط «موافقة» مرة أخرى."
+    },
+    "mobile.operator_pairing.approval_authority_off": {
+      "role": "help",
+      "english": "Phone approvals are turned off on your computer. Open Local Operator → Settings → Phone access there and turn them on, then tap Approve again.",
+      "audited_value": "موافقات الهاتف متوقفة على الكمبيوتر لديك. افتح Local Operator ← الإعدادات ← الوصول عبر الهاتف على الكمبيوتر وفعّلها، ثم اضغط «موافقة» مرة أخرى.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": true,
+      "result": "passed",
+      "value_before_auditor": "موافقات الهاتف متوقفة على الكمبيوتر لديك. افتح Local Operator → الإعدادات → الوصول عبر الهاتف على الكمبيوتر وفعّلها، ثم اضغط «موافقة» مرة أخرى."
+    },
+    "mobile.operator_pairing.approval_not_yet_valid": {
+      "role": "help",
+      "english": "This phone’s clock is behind your computer’s clock. Check this phone’s date and time, then tap Approve again.",
+      "audited_value": "ساعة هذا الهاتف متأخرة عن ساعة الكمبيوتر لديك. تحقق من تاريخ هذا الهاتف ووقته، ثم اضغط «موافقة» مرة أخرى.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "ساعة هذا الهاتف متأخرة عن ساعة الكمبيوتر لديك. تحقق من تاريخ هذا الهاتف ووقته، ثم اضغط «موافقة» مرة أخرى."
+    },
+    "mobile.operator_pairing.approval_pending": {
+      "role": "help",
+      "english": "Pairing on this phone isn’t confirmed yet. Finish confirming it on your computer, then tap Approve again.",
+      "audited_value": "اقتران هذا الهاتف لم يُؤكَّد بعد. أكمل تأكيده على الكمبيوتر، ثم اضغط «موافقة» مرة أخرى.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "اقتران هذا الهاتف لم يُؤكَّد بعد. أكمل تأكيده على الكمبيوتر، ثم اضغط «موافقة» مرة أخرى."
+    },
+    "mobile.operator_pairing.unavailable_waiting": {
+      "role": "status",
+      "english": "This screen will continue on its own once they’re on.",
+      "audited_value": "ستتابع هذه الشاشة تلقائيًا عند تفعيلها.",
+      "changed_by_translator_r3": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "ستتابع هذه الشاشة تلقائيًا عند تفعيلها."
+    }
+  },
+  "translator_receipt": "i18n/receipts/operator-pairing-r3-translator-ar-edaaeb6aa889.json",
+  "translator_receipt_sha256": "b65b706c0ab5c50e7e2e0d317bf968e517000577596053776f0f70a442ae3818",
+  "translator_receipt_preserved_unchanged": true,
+  "translator_receipt_note": "Mobile repo convention keeps translator receipts immutable with status 'translated-awaiting-independent-audit' and receipt_kind 'translation-only; independent audit pending' (verified on r2/r3 translator receipts in this repo). This auditor never edited the translator receipt or its translator block; independent audit results live here and in a separate i18n/receipts/operator-pairing-r3-auditor-*.json receipt.",
+  "translator": {
+    "agent": "i18n-translator (lopdev translation pass; mobile.operator_pairing round 3)",
+    "session": "edaaeb6aa889",
+    "model": "openrouter/moonshotai/kimi-k3.2-flash",
+    "fallback": "none",
+    "receipt_date": "2026-12-26"
+  },
+  "auditor": {
+    "role": "i18n-auditor",
+    "agent": "i18n-auditor (lopdev; independent mobile.operator_pairing audit, PR #561)",
+    "session": "6036d175cca8",
+    "delegating_manager_session": "9d4c3ad7110d",
+    "model": "openrouter/moonshotai/kimi-k3.2-flash",
+    "actual_model_source": "Running session model header (Model: openrouter/moonshotai/kimi-k3.2-flash)",
+    "date": "2026-12-26",
+    "fallback": "none",
+    "fallback_used": false,
+    "independent_from_translator": true,
+    "independent_from_translator_session": true,
+    "translation_method": "Independent reasoning only; no machine translation or back-translation service called"
+  },
+  "style_inputs": {
+    "repository": "local-operator",
+    "revision": "046f10b8868439585f02e98c4ce9b008a482a131",
+    "live_core_head_verified": "046f10b8868439585f02e98c4ce9b008a482a131",
+    "glossary_sha256": "8953b08a9aab2366b0e3f63dc09ae969fc8918a6d38bccd9700d7d27ae9274a5",
+    "style_sha256": "4eecdbae55d645b97b475d5ba1aca41cb2a27549c3d82bc763e07ee9b74b8458",
+    "glossary_path": "local-operator/i18n/glossary.md",
+    "style_guide_path": "local-operator/i18n/style-guides/ar.md",
+    "mobile_style_doc": "docs/i18n.md and AGENTS.md 'Internationalization: mandatory policy' (mobile worktree)"
+  },
+  "input_hashes": {
+    "en": {
+      "path": "src/i18n/catalogues/en/mobile.operator_pairing.json",
+      "sha256": "c780c1aae3ebcf78eded1cad199ffe388e29045dd329227702020ce25581b5e1"
+    },
+    "context": {
+      "path": "src/i18n/catalogues/en/mobile.operator_pairing.context.json",
+      "sha256": "3631444bea1a29ca8072179deb0dbec81b10a2d39a8c2493a9f5c50e7e150df8"
+    },
+    "target_final": {
+      "path": "src/i18n/catalogues/ar/mobile.operator_pairing.json",
+      "sha256": "d8604fc581c523c96c48108cfad82982edf60721d16b8f8ffd7662187349874c"
+    },
+    "target_before_auditor": {
+      "path": "8460f8ed51abfa6de832eaa906379740de787bdb:src/i18n/catalogues/ar/mobile.operator_pairing.json",
+      "sha256": "d8c7ee9ed6612a09a7cfb4ec05234072874700f2d957fde63183abec577aa8b1"
+    },
+    "translator_receipt": {
+      "path": "i18n/receipts/operator-pairing-r3-translator-ar-edaaeb6aa889.json",
+      "sha256": "b65b706c0ab5c50e7e2e0d317bf968e517000577596053776f0f70a442ae3818"
+    },
+    "glossary": {
+      "path": "local-operator/i18n/glossary.md",
+      "sha256": "8953b08a9aab2366b0e3f63dc09ae969fc8918a6d38bccd9700d7d27ae9274a5"
+    },
+    "style_guide": {
+      "path": "local-operator/i18n/style-guides/ar.md",
+      "sha256": "4eecdbae55d645b97b475d5ba1aca41cb2a27549c3d82bc763e07ee9b74b8458"
+    }
+  },
+  "checks": {
+    "key_parity_and_order": "69/69 exact keys in exact en order (0 missing, 0 extra, 0 reordered)",
+    "placeholder_sets": "Exact per key against en ({digits}, {countdown}, {code}, {name}); 0 mismatches; 0 stray braces",
+    "icu_and_markup": "Source uses simple {placeholder} tokens only (no ICU plural/select arms or markup tags); none introduced",
+    "non_empty_and_whitespace": "0 empty/whitespace-only values, 0 leading/trailing spaces, 0 double spaces",
+    "utf8_nfc": "Pass — all 69 values valid UTF-8 and NFC-normalized (unicodedata.normalize('NFC', v) == v)",
+    "english_identical": "0 values identical to en in this namespace (catalogues.test.ts IDENTICAL_BY_DESIGN_JUDGED untouched and passing)",
+    "bidi_controls": "0 bidi control characters in all 69 mobile.operator_pairing ar values. Derived shipped-ar corpus convention across all ar/*.json: only the 4 own_tunnel scheme keys carry LRI/PDI (10 LRI/PDI chars total around http(s):// schemes per docs/i18n.md M3 S2a exception) and 0 keys carry LRM/RLM/ALM; bidi-controls.test.ts enforces this boundary and passed in vitest.",
+    "ur_rtl_and_paths": "ar RTL paths use 'Local Operator ← الإعدادات ← الوصول عبر الهاتف' (logical order in storage, 0 bidi controls). Verified in real Chrome render of OperatorPairScreen via tools/lib/chrome.ts at 360×780 (light and dark): document dir=rtl lang=ar, paragraph computed direction=rtl and textAlign=start (right-aligned), back chevron mirrored on right, segments render right-to-left with centerX Local Operator 213.7 > الإعدادات 119.6 > الوصول عبر الهاتف 30.4 on unavailable_body (and 269 > 175 > 78.3 on authority_detail), '←' arrowheads point left along reading direction (before fix '→' pointed right backwards). Buttons 'إعادة المحاولة' and 'فحص الحالة' centered in 328×48 boxes at x=16..344 (inside 360, no clipping/overlap). Screenshots saved under $LOCAL_OPERATOR_SCRATCHPAD/audit-ar-shots/ (final-pair-* and before-* frames).",
+    "settings_label": {
+      "shipped_mobile_key": "mobile.settings.screen_title",
+      "brief_referred_to": "mobile.settings.title (does not exist in mobile.settings.json; derived actual key is mobile.settings.screen_title)",
+      "en": "Settings",
+      "locale_label": "الإعدادات",
+      "segment_in_all_three_paths": true,
+      "paths_verified": [
+        "موافقات الهاتف غير مفعّلة على الكمبيوتر لديك بعد. على الكمبيوتر، افتح Local Operator ← الإعدادات ← الوصول عبر الهاتف وفعّل موافقات الهاتف.",
+        "موافقات الهاتف متوقفة على الكمبيوتر لديك. على الكمبيوتر، افتح Local Operator ← الإعدادات ← الوصول عبر الهاتف وفعّلها، ثم اختر «فحص الحالة».",
+        "موافقات الهاتف متوقفة على الكمبيوتر لديك. افتح Local Operator ← الإعدادات ← الوصول عبر الهاتف على الكمبيوتر وفعّلها، ثم اضغط «موافقة» مرة أخرى."
+      ]
+    },
+    "phone_access_label": {
+      "mobile_standalone_key_exists": false,
+      "derivation": "Mobile ar has two 'Phone access' segments: 'الوصول عبر الهاتف' in mobile.refusal.tunnel_gone.body and mobile.refusal.how_to.body, and 'الوصول من الهاتف' in mobile.computers.setup.open_settings (= wire.phone_access.title). Chose 'الوصول عبر الهاتف' because it is the majority (4-source) label: mobile tunnel_gone + how_to, core wire.operator_setup.tui.approvals_report_not_set_up ('الإعدادات → الوصول عبر الهاتف'), and core relay.pairing unavailable.body / paired.not_ready. Consistent across all 3 path keys.",
+      "chosen_label": "الوصول عبر الهاتف",
+      "ui_providers_phone_heading": null,
+      "ui_providers_phone_heading_note": "local-operator-ui src/i18n/catalogues contains only en, es, fr, hi, ru, ur, vi, zh-CN (no ar/ko/pt/uk directories on disk — verified). Segment therefore derived from mobile's own shipped labels and core wire.operator_setup / relay.pairing reference.",
+      "wire_phone_access_title": "الوصول من الهاتف",
+      "consistent_across_all_three_path_keys": true
+    },
+    "approve_and_deny_ground_truth": {
+      "card_buttons_source": "src/features/session/components/pending-card.tsx lines 457 and 466 render label=\"Approve\" and label=\"Deny\" (pre-existing baselined literals in scripts/i18n/strings-baseline.json, verified present in baseline; outside mobile.operator_pairing and not modified)",
+      "failure_trigger": "src/features/session/use-composer.ts lines 1758-1760: const plan = approved ? planApprovalFailure(failure) : { pairRemedy: false }; (line 1770 authorityRequestId gated on approved && plan.pairRemedy). Deny failures never use this namespace's failure copy.",
+      "approve_label_used_in_copy": "موافقة",
+      "approve_label_cross_checks": "Matches core audited browser.site_approval.option_approve / relay.chrome.session.tray.approve verb; mobile.team_bridge.crossing.approve_send checked (الموافقة والإرسال). Card button itself is still English 'Approve' literal pending separate i18n keying.",
+      "nothing_approved_yet_preserved": "pending_pair_hint and ready_next_step both explicitly state nothing has been approved yet and instruct returning and tapping Approve again; denied explicitly states nothing was approved."
+    },
+    "not_ready_plan_mapping": {
+      "source": "src/features/operator-pairing/approval.ts NOT_READY_PLAN (lines 91-128) and planApprovalFailure (lines 137-160); pair-screen.tsx AuthorityNotReadyStep (lines 378-424)",
+      "card_pairRemedy_false_keys": {
+        "approval_authority_off": "authority — phone approvals off on computer; names Local Operator Settings Phone access path and Approve; no re-pair instruction (verified in locale string and Chrome card render: no Pair button/hint shown)",
+        "approval_not_yet_valid": "not-yet-valid — phone clock behind computer; check phone date/time then Approve; no re-pair instruction (verified)",
+        "approval_pending": "pending — pairing awaits computer confirmation; finish confirming on computer then Approve; no re-pair instruction (verified)",
+        "device_unconfirmed": "operator_device_unconfirmed (403) — explicitly says pairing again won't help (verified in locale wording), confirm in Local Operator on that computer; pairRemedy false so no Pair button/hint"
+      },
+      "card_pairRemedy_true_keys": {
+        "approval_expired": "expired — pairing expired, pair again then tap Approve again; Pair button (pair_action) and Approve both named (verified)",
+        "approval_scope": "scope — certificate lacks approvals, pair again to update permissions then Approve again; Pair + Approve both named (verified)",
+        "approval_key_unavailable": "key-mismatch / key-unavailable — pairing key unavailable or mismatch, pair again then tap Approve again; Pair + Approve both named (verified)",
+        "approval_not_ready": "incomplete / certificate — phone not ready to approve yet; non-redundant pending_pair_hint and pair_action Pair button sit directly below (verified)",
+        "revoked": "operator_device_revoked — removed from computer, ask again to pair (core match where applicable)",
+        "approval_refused_signature": "operator_authority_required — computer refused approval; if removed pair again; byte-identical to core relay.pairing.refused_signature (verified)"
+      },
+      "pair_screen_buttons": "AuthorityNotReadyStep shows pair_again for reasons other than authority/not-yet-valid, plus check_status button; authority_detail and authority_clock_detail name Check status and omit re-pair instruction; authority_expired_detail and authority_scope_detail pair again. key_error names claiming/requesting a new code to pair again (no private-key export), matching retry() clearing stale pending request and starting fresh (use-operator-pairing.ts:404-415)."
+    },
+    "check_status_label_cross_reference": {
+      "check_status_value": "فحص الحالة",
+      "matches_inside_authority_detail": true,
+      "matches_inside_authority_clock_detail": true
+    },
+    "core_relay_pairing_cross_check": {
+      "en_identical_keys_checked": 42,
+      "byte_identical_to_core_audited_value": 41,
+      "divergences_from_core_on_identical_en": [
+        {
+          "key": "mobile.operator_pairing.unavailable_body",
+          "mobile_value": "موافقات الهاتف غير مفعّلة على الكمبيوتر لديك بعد. على الكمبيوتر، افتح Local Operator ← الإعدادات ← الوصول عبر الهاتف وفعّل موافقات الهاتف.",
+          "core_relay_pairing_values": [
+            "موافقات الهاتف غير مفعّلة على الكمبيوتر لديك بعد. على الكمبيوتر، افتح Local Operator → الإعدادات → الوصول عبر الهاتف وفعّل موافقات الهاتف."
+          ],
+          "justification": "Auditor RTL arrow-direction fix: '←' renders pointing forward in RTL reading direction on RN/web RTL paragraphs with zero bidi controls (verified in Chrome); core relay.pairing ar used '→' which rendered pointing backwards. Segment labels unchanged."
+        }
+      ],
+      "core_relay_pairing_sha256": "3f1ecc3d0ea80e16369117aac1098776175fd82124e0f723570a4cd484d25ace",
+      "core_wire_phone_access_sha256": "469c52987b7d80e79eed35e6478aa916798a5b95653bc751e71d182ca3618254",
+      "sidecar_explicit_core_match_keys_verified": {
+        "unavailable_waiting": true,
+        "approval_refused_signature": true
+      }
+    },
+    "local_operator_brand": "Product name 'Local Operator' preserved verbatim in Latin wherever present (no translation/transliteration of brand); iPhone and Android also Latin verbatim; Local Operator brand check and placeholder tests passed in catalogues.test.ts / generate.ts.",
+    "repo_validator_and_tests": "All run sequentially on final edited values (node scripts/i18n/generate.ts exit 0; pnpm i18n:check exit 0 with 53 baselined findings and 0 new; vitest run src/i18n src/features/operator-pairing --maxWorkers=1 exit 0 with 25 files / 509 tests passed; pnpm typecheck exit 0; vitest run src/features/session/use-composer-authority.test.ts --maxWorkers=1 exit 0 with 1 file / 6 tests passed). No test files, snapshots, TS/TSX code, en source/context or translator receipts were edited.",
+    "ledger_command": "Not applicable in local-operator-mobile: mobile has no i18n audit ledger CLI (core scripts/i18n/ledger.py targets core local_operator/i18n/ledger.json only). Audit recorded in mobile's i18n/audits/evidence/<locale>/mobile.operator_pairing/<bundle>/ and separate i18n/receipts/*-auditor-*.json files."
+  },
+  "findings": [
+    {
+      "id": "ar-F1",
+      "severity": "MAJOR",
+      "key": "mobile.operator_pairing.unavailable_body",
+      "current": "موافقات الهاتف غير مفعّلة على الكمبيوتر لديك بعد. على الكمبيوتر، افتح Local Operator → الإعدادات → الوصول عبر الهاتف وفعّل موافقات الهاتف.",
+      "replacement": "موافقات الهاتف غير مفعّلة على الكمبيوتر لديك بعد. على الكمبيوتر، افتح Local Operator ← الإعدادات ← الوصول عبر الهاتف وفعّل موافقات الهاتف.",
+      "why": "RTL path separator direction defect verified in a real Chrome render of OperatorPairScreen at 360px (DirectionProvider/DirectionView dir=rtl lang=ar, zero bidi controls per bidi-controls.test.ts): with '→' the segments laid out in correct right-to-left positions (e.g. unavailable light: Local Operator centerX=213.7 > الإعدادات 119.6 > الوصول عبر الهاتف 30.4) but the '→' arrowheads pointed right — back toward Local Operator, against RTL reading direction. Changing both path separators to '←' (without adding any bidi control or touching labels) keeps segments in the same order while arrows point forward along right-to-left reading, matching the audited ur path convention ('Local Operator ← ترتیبات ← فون کی رسائی') and mobile ar's own '←' path in mobile.computers.setup.open_settings. Labels: Settings segment 'الإعدادات' = mobile.settings.screen_title; Phone access segment 'الوصول عبر الهاتف' = mobile.refusal.tunnel_gone.body / how_to.body and core wire.operator_setup remedy and relay.pairing (4 sources). Post-fix Chrome re-render (light & dark) confirmed '←' points left along reading order, right-to-left segment centers unchanged (unavailable 213.7 > 119.6 > 30.4; authority_detail 269 > 175 > 78.3), 0 overflow, 0 overlap, button labels untruncated, 0 bidi controls.",
+      "disposition": "fixed",
+      "fixed_by": "i18n-auditor (this independent pass; verified by mechanical checks, Chrome RTL render (ar) and repo tests after fix)"
+    },
+    {
+      "id": "ar-F2",
+      "severity": "MAJOR",
+      "key": "mobile.operator_pairing.authority_detail",
+      "current": "موافقات الهاتف متوقفة على الكمبيوتر لديك. على الكمبيوتر، افتح Local Operator → الإعدادات → الوصول عبر الهاتف وفعّلها، ثم اختر «فحص الحالة».",
+      "replacement": "موافقات الهاتف متوقفة على الكمبيوتر لديك. على الكمبيوتر، افتح Local Operator ← الإعدادات ← الوصول عبر الهاتف وفعّلها، ثم اختر «فحص الحالة».",
+      "why": "RTL path separator direction defect verified in a real Chrome render of OperatorPairScreen at 360px (DirectionProvider/DirectionView dir=rtl lang=ar, zero bidi controls per bidi-controls.test.ts): with '→' the segments laid out in correct right-to-left positions (e.g. unavailable light: Local Operator centerX=213.7 > الإعدادات 119.6 > الوصول عبر الهاتف 30.4) but the '→' arrowheads pointed right — back toward Local Operator, against RTL reading direction. Changing both path separators to '←' (without adding any bidi control or touching labels) keeps segments in the same order while arrows point forward along right-to-left reading, matching the audited ur path convention ('Local Operator ← ترتیبات ← فون کی رسائی') and mobile ar's own '←' path in mobile.computers.setup.open_settings. Labels: Settings segment 'الإعدادات' = mobile.settings.screen_title; Phone access segment 'الوصول عبر الهاتف' = mobile.refusal.tunnel_gone.body / how_to.body and core wire.operator_setup remedy and relay.pairing (4 sources). Post-fix Chrome re-render (light & dark) confirmed '←' points left along reading order, right-to-left segment centers unchanged (unavailable 213.7 > 119.6 > 30.4; authority_detail 269 > 175 > 78.3), 0 overflow, 0 overlap, button labels untruncated, 0 bidi controls.",
+      "disposition": "fixed",
+      "fixed_by": "i18n-auditor (this independent pass; verified by mechanical checks, Chrome RTL render (ar) and repo tests after fix)"
+    },
+    {
+      "id": "ar-F3",
+      "severity": "MAJOR",
+      "key": "mobile.operator_pairing.approval_authority_off",
+      "current": "موافقات الهاتف متوقفة على الكمبيوتر لديك. افتح Local Operator → الإعدادات → الوصول عبر الهاتف على الكمبيوتر وفعّلها، ثم اضغط «موافقة» مرة أخرى.",
+      "replacement": "موافقات الهاتف متوقفة على الكمبيوتر لديك. افتح Local Operator ← الإعدادات ← الوصول عبر الهاتف على الكمبيوتر وفعّلها، ثم اضغط «موافقة» مرة أخرى.",
+      "why": "RTL path separator direction defect verified in a real Chrome render of OperatorPairScreen at 360px (DirectionProvider/DirectionView dir=rtl lang=ar, zero bidi controls per bidi-controls.test.ts): with '→' the segments laid out in correct right-to-left positions (e.g. unavailable light: Local Operator centerX=213.7 > الإعدادات 119.6 > الوصول عبر الهاتف 30.4) but the '→' arrowheads pointed right — back toward Local Operator, against RTL reading direction. Changing both path separators to '←' (without adding any bidi control or touching labels) keeps segments in the same order while arrows point forward along right-to-left reading, matching the audited ur path convention ('Local Operator ← ترتیبات ← فون کی رسائی') and mobile ar's own '←' path in mobile.computers.setup.open_settings. Labels: Settings segment 'الإعدادات' = mobile.settings.screen_title; Phone access segment 'الوصول عبر الهاتف' = mobile.refusal.tunnel_gone.body / how_to.body and core wire.operator_setup remedy and relay.pairing (4 sources). Post-fix Chrome re-render (light & dark) confirmed '←' points left along reading order, right-to-left segment centers unchanged (unavailable 213.7 > 119.6 > 30.4; authority_detail 269 > 175 > 78.3), 0 overflow, 0 overlap, button labels untruncated, 0 bidi controls.",
+      "disposition": "fixed",
+      "fixed_by": "i18n-auditor (this independent pass; verified by mechanical checks, Chrome RTL render (ar) and repo tests after fix)"
+    }
+  ],
+  "counts": {
+    "keys_reviewed": 69,
+    "passed_unchanged_by_auditor": 66,
+    "fixed_by_auditor_and_passed": 3,
+    "total_passed": 69,
+    "blocker_found": 0,
+    "major_found": 3,
+    "minor_found": 0,
+    "nit_found": 0,
+    "unresolved_blocker_major": 0,
+    "unresolved_minor": 0
+  },
+  "current_report_verdict": {
+    "status": "passed",
+    "unresolved_blocker_major_count": 0,
+    "finding_ids": [
+      "ar-F1",
+      "ar-F2",
+      "ar-F3"
+    ],
+    "scope": "All 69 keys of mobile.operator_pairing audited independently in this locale against frozen en source, context sidecar, call sites, glossary and style guide.",
+    "note": "PASS after auditor fixes (3 keys changed by auditor, all verified post-fix). Zero unresolved BLOCKER/MAJOR."
+  },
+  "verification": [
+    {
+      "command": "node scripts/i18n/generate.ts && pnpm i18n:check",
+      "env": "memory_mb=512 (sequential, one process at a time)",
+      "exit_code": 0,
+      "result": "generate.ts exit 0 (Wrote src/i18n/catalogue.gen.ts: 2102 keys, 36 namespaces, argument types from en, ar, es, fr, hi, ko, pt, ru, uk, ur, vi, zh-CN); pnpm i18n:check exit 0 (catalogue.gen.ts is current, 2102 keys, 36 namespaces; check-strings: 53 finding(s), all baselined; 0 new; verified historical debt vs 75e29fd80be7)"
+    },
+    {
+      "command": "timeout 120 env NODE_OPTIONS=--max-old-space-size=640 ./node_modules/.bin/vitest run src/i18n src/features/operator-pairing --maxWorkers=1",
+      "env": "memory_mb=1024 (sequential, one process at a time)",
+      "exit_code": 0,
+      "result": "exit 0 — Test Files 25 passed (25), Tests 509 passed (509) (Duration 19.12s; includes bidi-controls.test.ts and catalogues.test.ts). Earlier run under peak host disk contention hit one 5000ms default-timeout on physical-edges.test.ts scan(); physical-edges.test.ts alone then passed 28/28 (exit 0) and this full combined rerun passed 509/509 with 0 failures."
+    },
+    {
+      "command": "timeout 180 env NODE_OPTIONS=--max-old-space-size=1024 pnpm typecheck",
+      "env": "memory_mb=1536 (sequential, one process at a time)",
+      "exit_code": 0,
+      "result": "exit 0 — tsc --noEmit && tsc --noEmit -p tsconfig.tools.json"
+    },
+    {
+      "command": "timeout 120 env NODE_OPTIONS=--max-old-space-size=640 ./node_modules/.bin/vitest run src/features/session/use-composer-authority.test.ts --maxWorkers=1",
+      "env": "memory_mb=1024 (sequential, one process at a time)",
+      "exit_code": 0,
+      "result": "exit 0 — Test Files 1 passed (1), Tests 6 passed (6)"
+    },
+    {
+      "command": "node build.mjs && node run-audit.mjs (scratchpad rig using esbuild + repo tools/lib/chrome.ts launchChrome, real OperatorPairScreen/DirectionProvider/DirectionView)",
+      "env": "sequential; scratchpad rig at $LOCAL_OPERATOR_SCRATCHPAD/ar-rtl-rig; Chrome reaped via chrome.close() (chromePidDead=true, survivors=0)",
+      "exit_code": 0,
+      "result": "6/6 frames rendered at 360×780 light & dark (unavailable, authority-not-ready reason=authority, bonus card approval_authority_off): docDir=rtl, lang=ar, overflow=0, overlap=0 on all 6; final '←' frames visually read and verified."
+    }
+  ],
+  "limitations": "Independent LLM language audit by reasoning only (no MT service). Native iOS/Android hardware-backed pairing cannot run on this host; ar RTL verification rendered the real OperatorPairScreen and PendingCard React components via react-native-web and uniwind CSS in installed Chrome via repo tools/lib/chrome.ts (only the useOperatorPairing state hook and native-module edges substituted at bundle boundary, as in prior designer rigs), not native iOS/Android pixel frames. Native-speaker certification is not claimed. On the bonus card render at 360px, approval_authority_off wrapped between 'Local' and 'Operator' across two lines (layout line-break behavior on long path, no overlap/clipping; Pair screen bodies keep 'Local Operator' unbroken); card Approve/Deny English button labels are pre-existing baselined literals outside this namespace."
+}

@@ -42,6 +42,8 @@ import notificationsContext from "@/i18n/catalogues/en/mobile.notifications.cont
 import notifications from "@/i18n/catalogues/en/mobile.notifications.json";
 import oauthContext from "@/i18n/catalogues/en/mobile.oauth.context.json";
 import oauth from "@/i18n/catalogues/en/mobile.oauth.json";
+import operatorPairingContext from "@/i18n/catalogues/en/mobile.operator_pairing.context.json";
+import operatorPairing from "@/i18n/catalogues/en/mobile.operator_pairing.json";
 import pastContext from "@/i18n/catalogues/en/mobile.past.context.json";
 import past from "@/i18n/catalogues/en/mobile.past.json";
 import projectsContext from "@/i18n/catalogues/en/mobile.projects.context.json";
@@ -176,6 +178,17 @@ const NAMESPACES = [
 		messages: oauth,
 		context: oauthContext,
 		expected: 4,
+	},
+	{
+		name: "mobile.operator_pairing",
+		messages: operatorPairing,
+		context: operatorPairingContext,
+		// Operator device pairing and approval authority: the terminal-free
+		// six-digit pairing flow, its status and error lines, the pending
+		// approval card's Pair hint, localized approval-failure copy per
+		// AuthorityNotReadyError reason, and the reason-specific re-pair vs
+		// computer Phone access recovery lines on /pair.
+		expected: 69,
 	},
 	{
 		name: "mobile.common",

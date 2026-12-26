@@ -32,8 +32,17 @@ import { z } from "zod";
 import {
 	type ChecklistChange,
 	type commandOpSchema,
+	operatorChallengeSchema,
 	type Payload,
 	type PromptImage,
+	pairAvailabilitySchema,
+	pairClaimResponseSchema,
+	pairingStatusSchema,
+	type pairPlatformSchema,
+	pairRecordSchema,
+	pairRefusalSchema,
+	pairRequestStatusSchema,
+	pairWithdrawResponseSchema,
 	parsePayload,
 	safeParseJsonPayload,
 } from "../contracts";
@@ -58,6 +67,67 @@ import {
 /** The command bodies the app sends. Derived from the schema, so a body this
  *  module accepts is one the relay's own shape validation will accept. */
 export type CommandBody = z.input<typeof commandOpSchema>;
+
+export type OperatorChallenge = Payload<"operatorChallenge">;
+export type PairingStatus = Payload<"pairingStatus">;
+export type PairAvailability = Payload<"pairAvailability">;
+export type PairClaimResponse = z.infer<typeof pairClaimResponseSchema>;
+export type PairRecord = z.infer<typeof pairRecordSchema>;
+export type PairPlatform = z.infer<typeof pairPlatformSchema>;
+
+export interface PairFilingInput {
+	request_id: string;
+	spki: string;
+	commit: string;
+	np: string;
+	name: string;
+	platform: PairPlatform;
+}
+
+export interface PairFilingRefusal {
+	status: number;
+	code?: string;
+	sameKey?: boolean;
+	requestId?: string;
+	retryAfterS?: number;
+	message?: string;
+}
+
+export type PairFileResult =
+	| { ok: true; record: PairRecord }
+	| { ok: false; refusal: PairFilingRefusal };
+
+export type PairRequestStatus = z.infer<typeof pairRequestStatusSchema>;
+
+export type PairWithdrawResult =
+	| { ok: true; state: string }
+	| { ok: false; status: number; code?: string };
+
+function looseJsonObject(text: string): Record<string, unknown> | null {
+	try {
+		const value: unknown = JSON.parse(text);
+		return typeof value === "object" && value !== null && !Array.isArray(value)
+			? (value as Record<string, unknown>)
+			: null;
+	} catch {
+		return null;
+	}
+}
+
+/** Validate a route's accepted JSON against its contract schema. */
+function parseRouteJson<S extends z.ZodType>(
+	schema: S,
+	text: string,
+	what: string,
+	status: number,
+	headerNames?: readonly string[],
+): z.infer<S> {
+	try {
+		return schema.parse(JSON.parse(text)) as z.infer<S>;
+	} catch (cause) {
+		throw malformedFrameError(what, cause, status, headerNames);
+	}
+}
 
 export interface HistoryPage {
 	/** The id of the oldest entry the caller already holds, so the page is the
@@ -2054,6 +2124,188 @@ export class RelayEndpoints {
 				? { method: "PUT" as const, body: change }
 				: { method: "GET" as const }),
 		});
+	}
+
+	/** Mint a single-use signature challenge on the session's existing runtime
+	 * connection. The echoed binding is checked here so a response for another
+	 * action, session or approval can never be signed by the caller. */
+	async operatorChallenge(
+		sessionId: string,
+		input: { action: "approve" | "loosen"; request_id: string },
+	): Promise<OperatorChallenge> {
+		const path = `/api/sessions/${encodeURIComponent(sessionId)}/operator/challenge`;
+		const result = await this.http.raw({
+			method: "POST",
+			path,
+			body: input,
+		});
+		const answer = parseRouteJson(
+			operatorChallengeSchema,
+			result.text,
+			`POST ${path}`,
+			result.status,
+			result.headers.headerNames,
+		);
+		if (
+			answer.session_id !== sessionId ||
+			answer.action !== input.action ||
+			answer.request_id !== input.request_id
+		) {
+			throw malformedFrameError(
+				`POST ${path}`,
+				new Error("challenge response does not match its requested binding"),
+				result.status,
+				result.headers.headerNames,
+			);
+		}
+		return answer;
+	}
+
+	/** Whether this computer can take a phone pairing request right now. A 404
+	 * is a daemon from before terminal-free pairing: do not offer the flow. */
+	async pairAvailability(): Promise<PairAvailability> {
+		const result = await this.http.raw({
+			method: "GET",
+			path: "/api/pair/availability",
+			etag: false,
+			coalesce: false,
+			accept: [404],
+		});
+		if (result.status === 404)
+			return { available: false, reason: "unsupported" };
+		return parseRouteJson(
+			pairAvailabilitySchema,
+			result.text,
+			"GET /api/pair/availability",
+			result.status,
+			result.headers.headerNames,
+		);
+	}
+
+	/** Step 1 (claim): the phone's public point plus `commit = sha256(np)`. The
+	 * computer answers with ITS nonce before the phone reveals its own. */
+	async pairRequestClaim(input: {
+		spki: string;
+		commit: string;
+	}): Promise<PairClaimResponse> {
+		const result = await this.http.raw({
+			method: "POST",
+			path: "/api/pair/request",
+			body: input,
+		});
+		return parseRouteJson(
+			pairClaimResponseSchema,
+			result.text,
+			"POST /api/pair/request (claim)",
+			result.status,
+			result.headers.headerNames,
+		);
+	}
+
+	/** Step 2 (reveal + file). Refusals the flow acts on (pending, rate limit,
+	 * revoked, unavailable) are accepted statuses whose extras are parsed here;
+	 * every other failure stays a classified RelayError from the transport. */
+	async pairRequestFile(input: PairFilingInput): Promise<PairFileResult> {
+		const result = await this.http.raw({
+			method: "POST",
+			path: "/api/pair/request",
+			body: input,
+			accept: [409, 422, 429],
+		});
+		if (result.status >= 400) {
+			const parsed = pairRefusalSchema.safeParse(looseJsonObject(result.text));
+			const body = parsed.success ? parsed.data : {};
+			const refusal: PairFilingRefusal = { status: result.status };
+			if (body.code !== undefined) refusal.code = body.code;
+			if (body.same_key !== undefined) refusal.sameKey = body.same_key;
+			if (body.request_id !== undefined) refusal.requestId = body.request_id;
+			if (body.retry_after_s !== undefined)
+				refusal.retryAfterS = body.retry_after_s;
+			if (body.error !== undefined) refusal.message = body.error;
+			return { ok: false, refusal };
+		}
+		return {
+			ok: true,
+			record: parseRouteJson(
+				pairRecordSchema,
+				result.text,
+				"POST /api/pair/request (file)",
+				result.status,
+				result.headers.headerNames,
+			),
+		};
+	}
+
+	/** Poll the filed request. A 404 is a request the computer no longer holds:
+	 * the phone reads it as expired, like the PWA's `pollStatus`. */
+	async pairRequestStatus(requestId: string): Promise<PairRequestStatus> {
+		const path = `/api/pair/request/${encodeURIComponent(requestId)}`;
+		const result = await this.http.raw({
+			method: "GET",
+			path,
+			etag: false,
+			coalesce: false,
+			accept: [404],
+		});
+		if (result.status === 404) return { state: "expired", reason: "expired" };
+		return parseRouteJson(
+			pairRequestStatusSchema,
+			result.text,
+			`GET ${path}`,
+			result.status,
+			result.headers.headerNames,
+		);
+	}
+
+	/** Cancel the phone's own request; `sig` is hex DER over
+	 * `"lop-pair-withdraw-v1" ‖ request_id` signed by the device key. */
+	async pairWithdraw(
+		requestId: string,
+		sig: string,
+	): Promise<PairWithdrawResult> {
+		const path = `/api/pair/request/${encodeURIComponent(requestId)}/withdraw`;
+		const result = await this.http.raw({
+			method: "POST",
+			path,
+			body: { sig },
+			accept: [404, 409],
+		});
+		if (result.status >= 400) {
+			const parsed = pairRefusalSchema.safeParse(looseJsonObject(result.text));
+			const code = parsed.success ? parsed.data.code : undefined;
+			return code === undefined
+				? { ok: false, status: result.status }
+				: { ok: false, status: result.status, code };
+		}
+		return {
+			ok: true,
+			state: parseRouteJson(
+				pairWithdrawResponseSchema,
+				result.text,
+				`POST ${path}`,
+				result.status,
+				result.headers.headerNames,
+			).state,
+		};
+	}
+
+	/** Read pairing state without ETag reuse: authority readiness and certificate
+	 * issuance can change while the phone is polling this exact route. */
+	async pairingStatus(deviceId: string): Promise<PairingStatus> {
+		const path = `/api/pair/${encodeURIComponent(deviceId)}`;
+		const result = await this.http.raw({
+			method: "GET",
+			path,
+			etag: false,
+			coalesce: false,
+		});
+		return parseRouteJson(
+			pairingStatusSchema,
+			result.text,
+			`GET ${path}`,
+			result.status,
+			result.headers.headerNames,
+		);
 	}
 
 	/**

@@ -1,0 +1,48 @@
+diff --git a/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt b/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt
+--- a/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt
++++ b/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt
+@@ -8,6 +8,7 @@
+ import android.security.keystore.StrongBoxUnavailableException
+ import android.security.keystore.UserNotAuthenticatedException
+ import android.util.Base64
++import expo.modules.kotlin.exception.CodedException
+ import expo.modules.kotlin.modules.Module
+ import expo.modules.kotlin.modules.ModuleDefinition
+ import java.math.BigInteger
+@@ -32,10 +33,12 @@
+   const val UNKNOWN = "UNKNOWN"
+ }
+ 
++// Extend CodedException (not Exception) so Expo Modules Core's exceptionDecorator
++// keeps errorCode verbatim instead of wrapping it as UnexpectedException (ERR_UNEXPECTED).
+ private class ModuleException(
+   val errorCode: String,
+   errorMessage: String,
+-) : Exception("$errorCode|$errorMessage")
++) : CodedException(errorCode, errorMessage, null)
+ 
+ // endregion
+ 
+@@ -225,11 +228,11 @@
+ 
+   // region Signing
+ 
+-  private fun findRequiredKey(keyId: String): java.security.Key {
++  private fun findRequiredKey(keyId: String): java.security.PrivateKey {
+     if (!keyStore.containsAlias(keyId)) {
+       throw ModuleException(ErrorCode.KEY_NOT_FOUND, "Key '$keyId' not found")
+     }
+-    return keyStore.getKey(keyId, null)
++    return keyStore.getKey(keyId, null) as? java.security.PrivateKey
+       ?: throw ModuleException(ErrorCode.KEY_NOT_FOUND, "Key '$keyId' not found in KeyStore")
+   }
+ 
+@@ -239,7 +242,7 @@
+   private fun hashSHA256(data: ByteArray): ByteArray =
+     MessageDigest.getInstance("SHA-256").digest(data)
+ 
+-  private fun createSignature(key: java.security.Key, digest: ByteArray, keyId: String): ByteArray {
++  private fun createSignature(key: java.security.PrivateKey, digest: ByteArray, keyId: String): ByteArray {
+     return try {
+       Signature.getInstance("NONEwithECDSA").run {
+         initSign(key)

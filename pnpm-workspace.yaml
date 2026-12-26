@@ -22,5 +22,14 @@ minimumReleaseAgeExclude:
 # Android delegates stills to ACTION_IMAGE_CAPTURE, without a one-time CAMERA
 # grant. package.json must build this module from source, not Expo's bundled AAR.
 # Recheck the upstream launch guard on upgrades and drop both overrides once fixed.
+# expo-hardware-key 0.1.0's Android module passes a java.security.Key to
+# Signature.initSign (which needs PrivateKey) and fails :compileDebugKotlin;
+# upstream has no newer release, so the patch narrows findRequiredKey and
+# createSignature to PrivateKey. It also makes ModuleException extend Expo's
+# CodedException(errorCode, errorMessage, null): extending java.lang.Exception
+# made Expo Modules Core wrap every throw as ERR_UNEXPECTED, hiding
+# KEY_NOT_FOUND / KEY_ALREADY_EXISTS / KEY_INVALIDATED from JS. Drop both once a
+# fixed release is published.
 patchedDependencies:
+  expo-hardware-key@0.1.0: patches/expo-hardware-key@0.1.0.patch
   expo-image-picker@57.0.20: patches/expo-image-picker@57.0.20.patch

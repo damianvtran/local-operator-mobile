@@ -120,23 +120,10 @@ function classifyHttp(rel: string, fixture: HttpFixture): Classification {
 	}
 
 	/* --- Out of this stream's slice, listed so the omission is visible. --- */
-	if (path.startsWith("/api/pair")) {
-		return {
-			kind: "skip",
-			reason: "device pairing is a later stream; no schema in this slice",
-		};
-	}
 	if (path.startsWith("/api/transcribe")) {
 		return {
 			kind: "skip",
 			reason: "voice input is a later stream; no schema in this slice",
-		};
-	}
-	if (path.includes("/operator/challenge")) {
-		return {
-			kind: "skip",
-			reason:
-				"the signing flow needs the operator key; no schema in this slice",
 		};
 	}
 
@@ -239,6 +226,32 @@ function classifyHttp(rel: string, fixture: HttpFixture): Classification {
 		return { kind: "schema", schema: "childStatusAck", value: body };
 	if (idThen("/command"))
 		return { kind: "schema", schema: "commandAck", value: body };
+	if (route.endsWith("/operator/challenge") && method === "POST")
+		return { kind: "schema", schema: "operatorChallenge", value: body };
+	if (route === "/api/pair/availability" && method === "GET")
+		return { kind: "schema", schema: "pairAvailability", value: body };
+	if (route === "/api/pair/request" && method === "POST") {
+		const isClaim =
+			typeof body === "object" &&
+			body !== null &&
+			"nd" in body &&
+			"computer_id_pub" in body;
+		return {
+			kind: "schema",
+			schema: isClaim ? "pairClaimResponse" : "pairRecord",
+			value: body,
+		};
+	}
+	if (
+		route.startsWith("/api/pair/request/") &&
+		route.endsWith("/withdraw") &&
+		method === "POST"
+	)
+		return { kind: "schema", schema: "pairWithdrawResult", value: body };
+	if (route === "/api/pair" && method === "POST")
+		return { kind: "schema", schema: "pairCodeClaim", value: body };
+	if (route.startsWith("/api/pair/") && method === "GET")
+		return { kind: "schema", schema: "pairingStatus", value: body };
 	if (idThen("/seen")) return { kind: "schema", schema: "seen", value: body };
 	if (idThen("/pin")) return { kind: "schema", schema: "pin", value: body };
 	if (route.startsWith("/api/push/conversation/")) {
@@ -490,6 +503,122 @@ describe("payloads the fixtures cannot reach", () => {
 			error: "tunnel authorization unavailable",
 		});
 		expect(parsed.success).toBe(true);
+	});
+});
+
+describe("operator challenge and phone pairing schemas", () => {
+	// Shapes copied from local_operator/mobile/daemon.py and pair_requests.py
+	// response literals, not from the client TypeScript types.
+	const challengeOk = {
+		challenge: "ab".repeat(32),
+		expires_s: 60,
+		session_id: "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+		action: "approve",
+		request_id: "card-1",
+	};
+	const pointB64 =
+		"BGsX0fLhLkJE-LzmVWOmQSs6DL7TL5sIZcS1T-7RUOKf7lC2Yb_IClvgVnJ4AAGCYs4zO9l2wsUpaOSDDrDiHsew";
+
+	it("parses real daemon challenge, claim, record, status and withdraw dicts", () => {
+		const cases: Array<[SchemaName, unknown]> = [
+			["operatorChallenge", challengeOk],
+			["operatorChallenge", { ...challengeOk, action: "answer" }],
+			[
+				"pairingStatus",
+				{
+					paired: true,
+					device_id: "698bea63dc44a344663ff1429aea1084",
+					certificate: "payload.signature",
+					operator_key_id: "ab".repeat(16),
+					operator_spki: pointB64,
+					scope: ["loosen", "approve"],
+					exp: 1_800_000_600,
+					name: "iPhone",
+					authority_ready: true,
+				},
+			],
+			["pairingStatus", { paired: false, device_id: "zzzzzzzz" }],
+			["pairAvailability", { available: true, reason: "ok" }],
+			[
+				"pairAvailability",
+				{ available: false, reason: "no_operator_authority" },
+			],
+			[
+				"pairClaimResponse",
+				{
+					nd: "zwGNQ0FvfX5T-DpqaylXZQGSXwelFz9NT4-3zdAgSRw",
+					computer_id_pub: pointB64,
+					anchor: {
+						key_id: "ab".repeat(16),
+						spki_fp: "1234-5678-9ABC-DEF0",
+						statement_digest: "sha256:" + "cd".repeat(32),
+					},
+					expires_at: 1_800_000_300.5,
+				},
+			],
+			[
+				"pairRecord",
+				{
+					approval_id: "ap_0123456789abc",
+					request_id: "req_0123456789abc",
+					state: "requested",
+					expires_at: 1_800_000_300.5,
+					device: {
+						device_id: "698bea63dc44a344663ff1429aea1084",
+						platform: "ios",
+						name: "This phone",
+					},
+					what: {
+						pair_phone: {
+							via: { route: "custom" },
+							computer_id_pub: pointB64,
+						},
+						anchor: {},
+					},
+					credential_ref: null,
+				},
+			],
+			[
+				"pairRequestStatus",
+				{
+					state: "connecting",
+					reason: "admin_prompt_open",
+					mode: "code",
+					device_id: "698bea63dc44a344663ff1429aea1084",
+					expires_at: 1_800_000_300.5,
+				},
+			],
+			["pairWithdrawResult", { state: "withdrawn" }],
+			[
+				"pairCodeClaim",
+				{ ok: true, device_id: "698bea63dc44a344663ff1429aea1084" },
+			],
+		];
+		for (const [schema, value] of cases) {
+			const result = safeParsePayload(schema, value);
+			expect(
+				result.ok,
+				`${schema}: ${JSON.stringify(result.ok ? null : result.error.issues)}`,
+			).toBe(true);
+		}
+	});
+
+	it("refuses malformed challenge and pairing payloads at the boundary", () => {
+		const bad: Array<[SchemaName, unknown]> = [
+			["operatorChallenge", { ...challengeOk, challenge: "abcd" }],
+			["operatorChallenge", { ...challengeOk, action: "unknown" }],
+			["operatorChallenge", { ...challengeOk, expires_s: -1 }],
+			["pairingStatus", { paired: true }],
+			["pairAvailability", { available: "yes", reason: "ok" }],
+			["pairClaimResponse", { nd: "x" }],
+			["pairRecord", { request_id: "req_x", state: "requested" }],
+			["pairRequestStatus", { state: "requested" }],
+			["pairWithdrawResult", { ok: true }],
+			["pairCodeClaim", { ok: false, device_id: "x" }],
+		];
+		for (const [schema, value] of bad) {
+			expect(safeParsePayload(schema, value).ok, schema).toBe(false);
+		}
 	});
 });
 

@@ -41,6 +41,7 @@ export const NESTED_ROUTE_NAMES = [
 	"library/[id]",
 	"new",
 	"notifications/[id]",
+	"pair",
 	"projects/[key]",
 	"session/[id]/agent/[jobId]",
 	"session/[id]/video",

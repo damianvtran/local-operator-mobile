@@ -4645,13 +4645,20 @@ export function createRelay(options: RelayOptions = {}) {
 					sendFixture(res, "operator-challenge-unknown-session");
 					return;
 				}
-				if (String(body?.action ?? "") !== "sign") {
+				const action = String(body?.action ?? "");
+				if (action !== "approve" && action !== "loosen") {
 					sendFixture(res, "operator-challenge-bad-action");
 					return;
 				}
+				/* Match daemon.py's echoed binding and 32-byte hex challenge. A
+					 synthetic value here would let the mock accept proof framing that
+					 the real runtime refuses. */
 				return sendJson(res, 200, {
-					challenge: "mock-challenge",
-					key_id: "mock-key",
+					challenge: "ab".repeat(32),
+					expires_s: 60,
+					session_id: sessionId,
+					action,
+					request_id: String(body?.request_id ?? ""),
 				});
 			}
 

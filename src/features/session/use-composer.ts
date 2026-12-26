@@ -15,6 +15,11 @@ import {
 
 import type { Capabilities, PromptImage, SlashCommand } from "@/contracts";
 import {
+	planApprovalFailure,
+	readLocalApprovalAuthority,
+	submitApprovalAnswer,
+} from "@/features/operator-pairing/approval";
+import {
 	readImagesFrom,
 	readPastedImages,
 	readWebImageFile,
@@ -74,6 +79,7 @@ import {
 	useDictation,
 } from "@/features/session/use-dictation";
 import { isStoredSettingsRefusal } from "@/features/session/use-stored-model";
+import { t } from "@/i18n";
 import { haptic } from "@/lib/haptics";
 import {
 	type ContinuationEnvelope,
@@ -165,6 +171,9 @@ export interface ComposerState {
 	 *  while Approve/Deny, an ask answer, a retry or a slash TAP is in flight, and
 	 *  none of those is a message leaving this composer (code review round 1, R2). */
 	sendMark: number;
+	/** The approval whose typed authority refusal needs this phone's pairing.
+	 * Keyed by request id so a new card never inherits the previous card's remedy. */
+	authorityRequestId: string | null;
 	/** `null` when nothing is wrong; a sentence otherwise. */
 	error: string | null;
 	/** A photo-limit line from a library pick that was trimmed or refused. Not a
@@ -264,6 +273,9 @@ export const useComposer = (input: {
 	/** Retained rows on Back aren't authority to start a new prompt or steer.
 	 *  The editor and an already admitted, immutable Retry keep their own leases. */
 	awaitingVisit?: boolean;
+	/** Whether this route currently holds screen focus. Defaults to true for
+	 * hosts that never navigate away without unmounting (e.g. inline editors). */
+	focused?: boolean;
 	/** Focused route visit; a retained but blurred route passes null. */
 	attachmentVisit?: object | null;
 	/** A captured press must still belong to this visit. Cold prompt/slash may
@@ -442,6 +454,39 @@ export const useComposer = (input: {
 		},
 		[setDraftState],
 	);
+	/* `error` and `authorityRequestId` live in ONE state value so the Pair remedy
+	 * can never point at a different card's older refusal than the message on
+	 * screen (round 2 D1: independent states let card B's error inherit card A's
+	 * `authorityRequestId`). `setError` keeps the same signature as before; a
+	 * changed non-null message clears the remedy, and a functional update that
+	 * returns the unchanged message keeps it. */
+	const [errorState, setErrorState] = useState<{
+		message: string;
+		authorityRequestId: string | null;
+	} | null>(null);
+	const error = errorState?.message ?? null;
+	const authorityRequestId = errorState?.authorityRequestId ?? null;
+	const setError = useCallback(
+		(next: string | null | ((current: string | null) => string | null)) => {
+			setErrorState((current) => {
+				const currentMessage = current?.message ?? null;
+				const message =
+					typeof next === "function" ? next(currentMessage) : next;
+				if (message === null) return null;
+				if (message === currentMessage) return current;
+				return { message, authorityRequestId: null };
+			});
+		},
+		[],
+	);
+	const errorStateRef = useRef(errorState);
+	errorStateRef.current = errorState;
+	const composerFocused = input.focused ?? true;
+	const wasComposerFocusedRef = useRef(composerFocused);
+	const pairVisitRef = useRef<{
+		refusal: { requestId: string; message: string } | null;
+		before: ReturnType<typeof readLocalApprovalAuthority>;
+	} | null>(null);
 	const [retained, setRetained] = useState<ContinuationEnvelope | null>(null);
 	/* The outbox's send for this session, if it owns one. While it does, the
 	 * primary stays disabled (one unresolved instruction per session, as for a
@@ -456,7 +501,7 @@ export const useComposer = (input: {
 		setError((current) =>
 			current === composerCopy().retainedError ? null : current,
 		);
-	}, [outboxOwns]);
+	}, [outboxOwns, setError]);
 	const [sending, setSending] = useState(false);
 	/* ONE armed draft (#549): a second message the reader pressed send on while
 	 * the first was still in its healthy first attempt. It writes nothing and
@@ -523,7 +568,6 @@ export const useComposer = (input: {
 			setSending(false);
 		}
 	}, [slashVisitToken]);
-	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [attachNotice, setAttachNotice] = useState<string | null>(null);
 	/* Whether the notice painted is the skipped-skill receipt. It describes the
@@ -564,6 +608,7 @@ export const useComposer = (input: {
 		setDraftReadFor(null);
 		setPrivateImages([]);
 		setError(null);
+		pairVisitRef.current = null;
 		setNotice(null);
 		setAttachNotice(null);
 		/* The draft window RESTARTS here too. The route carries no `getId`/`key` on
@@ -599,7 +644,62 @@ export const useComposer = (input: {
 		return () => {
 			cancelled = true;
 		};
-	}, [slot, envelopeStore, scope, storageIdentity]);
+	}, [slot, envelopeStore, scope, storageIdentity, setError]);
+
+	/* Pushing `/pair` blurs this route without unmounting it, so the session-reset
+	 * effect above does not run on return. Capture the displayed authority refusal
+	 * and the local pairing state WHEN leaving, and clear on focus return ONLY if
+	 * pairing/authority actually became ready (or a new pairing record was written)
+	 * during the visit AND the exact same refusal is still displayed. Backing out
+	 * without pairing keeps the refusal and its Pair shortcut; an unrelated error
+	 * or a refusal that arrived during the visit never matches the snapshot. */
+	useEffect(() => {
+		const hadFocus = wasComposerFocusedRef.current;
+		wasComposerFocusedRef.current = composerFocused;
+		if (hadFocus && !composerFocused) {
+			const current = errorStateRef.current;
+			pairVisitRef.current = {
+				refusal:
+					current !== null && current.authorityRequestId !== null
+						? {
+								requestId: current.authorityRequestId,
+								message: current.message,
+							}
+						: null,
+				before: readLocalApprovalAuthority(),
+			};
+			return;
+		}
+		if (hadFocus || !composerFocused) return;
+		const visit = pairVisitRef.current;
+		pairVisitRef.current = null;
+		if (visit === null || visit.refusal === null) return;
+		const refusal = visit.refusal;
+		let cancelled = false;
+		void (async () => {
+			const [before, after] = await Promise.all([
+				visit.before,
+				readLocalApprovalAuthority(),
+			]);
+			if (cancelled) return;
+			const improved =
+				after.ready &&
+				(!before.ready || after.fingerprint !== before.fingerprint);
+			if (!improved) return;
+			/* Atomic compare-and-clear on live state: if a newer refusal or another
+			 * error landed while storage was read, it does not match and stays. */
+			setErrorState((current) =>
+				current !== null &&
+				current.authorityRequestId === refusal.requestId &&
+				current.message === refusal.message
+					? null
+					: current,
+			);
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [composerFocused]);
 
 	/** Writes the draft and its persistence WITHOUT touching provenance. Used by the
 	 *  dictation append, whose edit is a dictation, not typing — routing it through
@@ -612,7 +712,7 @@ export const useComposer = (input: {
 					setError("Could not save the draft on this device."),
 				);
 		},
-		[slot, scope, editor, setDraftState],
+		[slot, scope, editor, setDraftState, setError],
 	);
 
 	/** Classifies one USER-driven draft change (typing, a slash fill, an ack clear):
@@ -1226,6 +1326,7 @@ export const useComposer = (input: {
 			commands,
 			jobId,
 			sessionId,
+			setError,
 		],
 	);
 
@@ -1323,6 +1424,7 @@ export const useComposer = (input: {
 		endpoints,
 		armed,
 		slot,
+		setError,
 	]);
 
 	/* The drain is keyed on STATE, not on a promise: the outbox's entry is gone,
@@ -1561,6 +1663,7 @@ export const useComposer = (input: {
 		cached,
 		beforeSend,
 		onSendFailed,
+		setError,
 	]);
 
 	/**
@@ -1618,7 +1721,7 @@ export const useComposer = (input: {
 				return false;
 			}
 		});
-	}, [endpoints, sessionId, slot, jobId, canActOnVisit]);
+	}, [endpoints, sessionId, slot, jobId, canActOnVisit, setError]);
 	const recall = useCallback(
 		async (commandId: string): Promise<boolean> => {
 			if (endpoints === null || canActOnVisit?.() === false) return false;
@@ -1645,7 +1748,7 @@ export const useComposer = (input: {
 				return false;
 			}
 		},
-		[endpoints, sessionId, jobId, canActOnVisit],
+		[endpoints, sessionId, jobId, canActOnVisit, setError],
 	);
 	// A retained or cached frame cannot tell us that the stopped turn ended.
 	const stopping = useTurnStopping(
@@ -1663,24 +1766,37 @@ export const useComposer = (input: {
 				setSending(true);
 				setError(null);
 				try {
-					await endpoints.command(sessionId, {
-						op: "approval_answer",
-						request_id: requestId,
+					await submitApprovalAnswer({
+						endpoints,
+						sessionId,
+						requestId,
 						approved,
 						remember,
 					});
-				} catch (failure) {
-					setError(
-						isRelayError(failure)
-							? (failure.displayableMessage ?? composerCopy().continuationError)
-							: composerCopy().continuationError,
+					setErrorState((current) =>
+						current?.authorityRequestId === requestId ? null : current,
 					);
+				} catch (failure) {
+					const plan = approved
+						? planApprovalFailure(failure)
+						: { pairRemedy: false };
+					const message =
+						plan.copyKey !== undefined
+							? t(plan.copyKey)
+							: isRelayError(failure)
+								? (failure.displayableMessage ??
+									composerCopy().continuationError)
+								: composerCopy().continuationError;
+					setErrorState({
+						message,
+						authorityRequestId: approved && plan.pairRemedy ? requestId : null,
+					});
 				} finally {
 					setSending(false);
 				}
 			})();
 		},
-		[endpoints, sessionId, canActOnVisit],
+		[endpoints, sessionId, canActOnVisit, setError],
 	);
 
 	const answerAsk = useCallback(
@@ -1707,7 +1823,7 @@ export const useComposer = (input: {
 				}
 			})();
 		},
-		[endpoints, sessionId, canActOnVisit],
+		[endpoints, sessionId, canActOnVisit, setError],
 	);
 
 	// setImages targets the latest editor via a ref. A late camera result must
@@ -1761,7 +1877,7 @@ export const useComposer = (input: {
 				}
 			})();
 		},
-		[attachLatch, authorization, ownsCamera, setImages],
+		[attachLatch, authorization, ownsCamera, setImages, setError],
 	);
 
 	/** Images pasted INTO the message field on a phone: the same latch, strip and
@@ -1783,7 +1899,7 @@ export const useComposer = (input: {
 				}
 			})();
 		},
-		[attachLatch, setImages],
+		[attachLatch, setImages, setError],
 	);
 
 	/** The web paste EVENT's file. Same failure copy as the pickers, same strip
@@ -1806,7 +1922,7 @@ export const useComposer = (input: {
 				}
 			})();
 		},
-		[setImages],
+		[setImages, setError],
 	);
 
 	/** Bare `/model` in an ordinary draft: local, so it is neither sent nor gated. */
@@ -1945,6 +2061,7 @@ export const useComposer = (input: {
 		sendMark,
 		error,
 		attachNotice,
+		authorityRequestId,
 		notice,
 		controls,
 		send,
