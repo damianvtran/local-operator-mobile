@@ -493,15 +493,15 @@ export const PendingCard = ({
 							{error}
 						</Text>
 						{authorityRequired && onPair ? (
-							<View className="flex-row flex-wrap items-center gap-2">
-								<Text className="min-w-0 flex-1 text-body-sm text-ink-muted">
+							<View className="flex-col items-start gap-2">
+								<Text className="text-body-sm text-ink-muted">
 									{t("mobile.operator_pairing.pending_pair_hint")}
 								</Text>
 								<Button
 									label={t("mobile.operator_pairing.pair_action")}
 									onPress={onPair}
 									variant="outline"
-									size="sm"
+									size="md"
 									testID={CONTROL.pendingPair}
 								/>
 							</View>

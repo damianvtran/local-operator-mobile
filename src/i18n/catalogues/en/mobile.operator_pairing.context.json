@@ -185,15 +185,15 @@
 	},
 	"mobile.operator_pairing.authority_detail": {
 		"role": "help",
-		"note": "Recovery copy for a saved pairing that cannot yet approve. Check Status is the exact button label mobile.operator_pairing.check_status."
+		"note": "Recovery copy on /pair authority-not-ready when computer phone approvals are off (reason authority). Pairing is already saved; names Local Operator → Settings → Phone access. Cross-references the Check status button (mobile.operator_pairing.check_status)."
 	},
 	"mobile.operator_pairing.check_status": {
 		"role": "button",
-		"note": "Manual recovery action that re-reads pairing status. Preserve the English title-case style of this label across translations unless the locale has a strong convention otherwise."
+		"note": "Manual recovery action on /pair that re-reads pairing status from the computer. Sentence case in English; matches locale sentence-case conventions."
 	},
 	"mobile.operator_pairing.pending_pair_hint": {
 		"role": "help",
-		"note": "Shown beside Pair on the existing pending approval card. Explicitly says returning does not automatically approve; the operator must review again."
+		"note": "Shown below the refusal error above the Pair button on a pending approval card. Explains the whole next step and that nothing is approved automatically."
 	},
 	"mobile.operator_pairing.status_error": {
 		"role": "status",
@@ -209,7 +209,7 @@
 	},
 	"mobile.operator_pairing.approval_not_ready": {
 		"role": "help",
-		"note": "Shown on a pending approval card when this phone's local pairing, hardware key or device certificate is not ready to sign. A Pair button sits directly below it."
+		"note": "Concise error on a pending approval card when local pairing or certificate is incomplete/corrupt. The non-redundant pending_pair_hint and Pair button sit directly below it."
 	},
 	"mobile.operator_pairing.approval_refused_signature": {
 		"role": "help",
@@ -218,5 +218,61 @@
 	"mobile.operator_pairing.device_unconfirmed": {
 		"role": "status",
 		"note": "Shown after the computer answers operator_device_unconfirmed (403): the certificate is valid but this computer has not confirmed the phone. Do NOT suggest pairing again and do not show a Pair button."
+	},
+	"mobile.operator_pairing.ready_title": {
+		"role": "heading",
+		"note": "Screen header title once pairing is complete and Ready. Distinct from ready_status shown as the in-content heading."
+	},
+	"mobile.operator_pairing.ready_next_step": {
+		"role": "help",
+		"note": "Shown when /pair was opened from an approval card (origin=approval). Explicitly says nothing was approved automatically; the operator must go back and tap the Approve button again."
+	},
+	"mobile.operator_pairing.back_to_request": {
+		"role": "button",
+		"note": "Primary button on the ready screen when opened from an approval card; pops back to that still-pending approval request."
+	},
+	"mobile.operator_pairing.done": {
+		"role": "button",
+		"note": "Neutral exit button on a completed pairing screen when not opened from an approval card."
+	},
+	"mobile.operator_pairing.authority_expired_detail": {
+		"role": "help",
+		"note": "On /pair authority-not-ready with reason expired: the saved certificate passed not_after and re-pairing the same hardware key issues a fresh certificate."
+	},
+	"mobile.operator_pairing.authority_scope_detail": {
+		"role": "help",
+		"note": "On /pair authority-not-ready with reason scope: the saved certificate lacks approve scope and re-pairing requests the full approval scopes."
+	},
+	"mobile.operator_pairing.authority_clock_detail": {
+		"role": "help",
+		"note": "On /pair authority-not-ready with reason not-yet-valid: the phone clock is behind the computer clock, so re-pairing cannot help. Ends by naming the Check status action (mobile.operator_pairing.check_status)."
+	},
+	"mobile.operator_pairing.approval_expired": {
+		"role": "help",
+		"note": "On a pending approval card for AuthorityNotReadyError(expired). A Pair button sits below it; Approve is the card's Approve button label."
+	},
+	"mobile.operator_pairing.approval_scope": {
+		"role": "help",
+		"note": "On a pending approval card for AuthorityNotReadyError(scope). A Pair button sits below it; Approve is the card's Approve button label."
+	},
+	"mobile.operator_pairing.approval_key_unavailable": {
+		"role": "help",
+		"note": "On a pending approval card when the hardware key is lost, invalidated or does not match the saved certificate. A Pair button sits below it; Approve is the card's Approve button label."
+	},
+	"mobile.operator_pairing.approval_authority_off": {
+		"role": "help",
+		"note": "On a pending approval card for AuthorityNotReadyError(authority): computer phone approvals are disabled, so there is NO Pair button. Names Local Operator → Settings → Phone access verbatim and Approve."
+	},
+	"mobile.operator_pairing.approval_not_yet_valid": {
+		"role": "help",
+		"note": "On a pending approval card for AuthorityNotReadyError(not-yet-valid): phone clock behind computer clock, NO Pair button. Ends by telling the user to tap Approve again."
+	},
+	"mobile.operator_pairing.approval_pending": {
+		"role": "help",
+		"note": "On a pending approval card for AuthorityNotReadyError(pending): pairing request awaits computer confirmation, NO Pair button. Ends by telling the user to tap Approve after confirming."
+	},
+	"mobile.operator_pairing.unavailable_waiting": {
+		"role": "status",
+		"note": "Under unavailable_body while phone approvals are off on the computer: tells the user the screen polls availability and continues on its own. Matches relay.pairing.unavailable.waiting."
 	}
 }

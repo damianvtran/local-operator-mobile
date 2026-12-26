@@ -45,6 +45,11 @@ import type {
 /** How often a visible waiting screen asks whether the computer has answered.
  * UI cadence only: the computer enforces its own request window. */
 export const STATUS_POLL_MS = 2000;
+/** How often `unavailable` re-reads availability while the operator walks back
+ * from turning phone approvals on at the computer. UI cadence matched to the
+ * web reference (`pair.tsx` D15, 5 s); it polls only the read-only availability
+ * endpoint, never re-files blindly, so filing rate limits are untouched. */
+export const UNAVAILABLE_POLL_MS = 5000;
 /** After this long on the waiting screen, add the "don't see it?" hint. */
 export const NOT_SEEN_HINT_MS = 60_000;
 
@@ -209,7 +214,7 @@ export async function fileRequest(input: {
 		computerPub:
 			record.what?.pair_phone?.computer_id_pub || claim.computer_id_pub,
 		mode: modeFromRecord(record),
-		expiresAt: Number(record.expires_at ?? claim.expires_at ?? 0),
+		expiresAt: Math.floor(Number(record.expires_at ?? claim.expires_at ?? 0)),
 	};
 	await input.pendingStorage.write(pending);
 	return { kind: "filed", pending };
@@ -285,7 +290,7 @@ export async function completePairing(input: {
 		deviceId: input.pending.deviceId.toLowerCase(),
 		spki: encodePoint(point),
 		pending: true,
-		deadline: Math.max(now, input.pending.expiresAt * 1000),
+		deadline: Math.floor(Math.max(now, input.pending.expiresAt * 1000)),
 		name: status.name,
 	};
 	const record = applyPairingStatus(base, status, point);
@@ -295,6 +300,13 @@ export async function completePairing(input: {
 	await input.storage.write(record);
 	await input.pendingStorage.clear();
 	return { record, evaluation };
+}
+
+/** Whole minutes left, rounded up (0 once unlocked). The spoken rate-limit line
+ * is pinned to this bucket so it changes at most once per minute and once more
+ * on unlock, while the visual m:ss line ticks freely. */
+export function minuteBucket(seconds: number): number {
+	return Math.max(0, Math.ceil(seconds / 60));
 }
 
 /** Seconds → "m:ss", the format the computer's card counts down in. */

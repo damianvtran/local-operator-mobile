@@ -185,9 +185,10 @@ const NAMESPACES = [
 		context: operatorPairingContext,
 		// Operator device pairing and approval authority: the terminal-free
 		// six-digit pairing flow, its status and error lines, the pending
-		// approval card's Pair hint, and the three localized approval-failure
-		// copy lines (not ready, device unconfirmed, signature refused).
-		expected: 55,
+		// approval card's Pair hint, localized approval-failure copy per
+		// AuthorityNotReadyError reason, and the reason-specific re-pair vs
+		// computer Phone access recovery lines on /pair.
+		expected: 69,
 	},
 	{
 		name: "mobile.common",

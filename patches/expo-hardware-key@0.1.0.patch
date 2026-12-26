@@ -1,8 +1,29 @@
 diff --git a/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt b/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt
-index 0cdc4374c410c5b2de6f483cda339eb0a1fcbf8a..0c6bd59f94ece4d6e4dbd78257cc67bf43b93d9c 100644
 --- a/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt
 +++ b/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt
-@@ -225,11 +225,11 @@ class ExpoHardwareKeyModule : Module() {
+@@ -8,6 +8,7 @@
+ import android.security.keystore.StrongBoxUnavailableException
+ import android.security.keystore.UserNotAuthenticatedException
+ import android.util.Base64
++import expo.modules.kotlin.exception.CodedException
+ import expo.modules.kotlin.modules.Module
+ import expo.modules.kotlin.modules.ModuleDefinition
+ import java.math.BigInteger
+@@ -32,10 +33,12 @@
+   const val UNKNOWN = "UNKNOWN"
+ }
+ 
++// Extend CodedException (not Exception) so Expo Modules Core's exceptionDecorator
++// keeps errorCode verbatim instead of wrapping it as UnexpectedException (ERR_UNEXPECTED).
+ private class ModuleException(
+   val errorCode: String,
+   errorMessage: String,
+-) : Exception("$errorCode|$errorMessage")
++) : CodedException(errorCode, errorMessage, null)
+ 
+ // endregion
+ 
+@@ -225,11 +228,11 @@
  
    // region Signing
  
@@ -16,7 +37,7 @@ index 0cdc4374c410c5b2de6f483cda339eb0a1fcbf8a..0c6bd59f94ece4d6e4dbd78257cc67bf
        ?: throw ModuleException(ErrorCode.KEY_NOT_FOUND, "Key '$keyId' not found in KeyStore")
    }
  
-@@ -239,7 +239,7 @@ class ExpoHardwareKeyModule : Module() {
+@@ -239,7 +242,7 @@
    private fun hashSHA256(data: ByteArray): ByteArray =
      MessageDigest.getInstance("SHA-256").digest(data)
  

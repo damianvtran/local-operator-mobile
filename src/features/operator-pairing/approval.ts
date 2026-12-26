@@ -12,6 +12,7 @@ import {
 import {
 	existingDevicePoint,
 	type HardwareKeyAdapter,
+	hardwareErrorCode,
 	nativeHardwareKey,
 } from "./hardware";
 import { rekeyAfterRevocation } from "./pair-flow";
@@ -71,14 +72,66 @@ export interface ApprovalFailurePlan {
 	pairRemedy: boolean;
 }
 
+type NotReadyReason = AuthorityNotReadyError["reason"];
+
+/* Keyed exhaustively by reason so a new AuthorityNotReadyError reason fails
+ * typecheck until its remedy is chosen explicitly. Only reasons that re-pairing
+ * actually resolves get `pairRemedy: true`:
+ * - incomplete / certificate: missing or mismatched saved proof -> fresh pairing
+ *   writes a complete matching record (`completePairing` overwrites it).
+ * - expired / scope: re-filing for the SAME hardware key gets a new 90-day cert
+ *   with `devices.DEVICE_SCOPES` (`loosen`, `approve`), whereas Check Status
+ *   re-reads the very same stored expired/scope-limited certificate.
+ * - key-mismatch / key-unavailable: key lost, invalidated or rotated -> pairing
+ *   claims/creates the current hardware key and binds a cert to it.
+ * Pairing CANNOT fix `authority` (the host's `authority_ready` flag is false
+ * regardless of certificates), `not-yet-valid` (phone clock behind computer's
+ * `issued_at` — a re-minted cert is dated by that same computer clock), or
+ * `pending` (a pairing request already awaits the computer's confirmation). */
+const NOT_READY_PLAN: Record<NotReadyReason, ApprovalFailurePlan> = {
+	incomplete: {
+		copyKey: "mobile.operator_pairing.approval_not_ready",
+		pairRemedy: true,
+	},
+	certificate: {
+		copyKey: "mobile.operator_pairing.approval_not_ready",
+		pairRemedy: true,
+	},
+	expired: {
+		copyKey: "mobile.operator_pairing.approval_expired",
+		pairRemedy: true,
+	},
+	scope: {
+		copyKey: "mobile.operator_pairing.approval_scope",
+		pairRemedy: true,
+	},
+	"key-mismatch": {
+		copyKey: "mobile.operator_pairing.approval_key_unavailable",
+		pairRemedy: true,
+	},
+	"key-unavailable": {
+		copyKey: "mobile.operator_pairing.approval_key_unavailable",
+		pairRemedy: true,
+	},
+	authority: {
+		copyKey: "mobile.operator_pairing.approval_authority_off",
+		pairRemedy: false,
+	},
+	"not-yet-valid": {
+		copyKey: "mobile.operator_pairing.approval_not_yet_valid",
+		pairRemedy: false,
+	},
+	pending: {
+		copyKey: "mobile.operator_pairing.approval_pending",
+		pairRemedy: false,
+	},
+};
+
 /** Pure presentation decision for `useComposer.answerApproval`, kept outside
  * the hook because the RN renderer is not loadable in the Node test runner. */
 export function planApprovalFailure(failure: unknown): ApprovalFailurePlan {
 	if (failure instanceof AuthorityNotReadyError)
-		return {
-			copyKey: "mobile.operator_pairing.approval_not_ready",
-			pairRemedy: true,
-		};
+		return NOT_READY_PLAN[failure.reason];
 	if (isOperatorDeviceRevoked(failure))
 		return { copyKey: "mobile.operator_pairing.revoked", pairRemedy: true };
 	if (isOperatorDeviceUnconfirmed(failure))
@@ -95,10 +148,8 @@ export function planApprovalFailure(failure: unknown): ApprovalFailurePlan {
 }
 
 function isUnusableKeyFailure(cause: unknown): boolean {
-	if (typeof cause !== "object" || cause === null || !("code" in cause))
-		return false;
 	return ["KEY_NOT_FOUND", "KEY_INVALIDATED", "HARDWARE_UNAVAILABLE"].includes(
-		String((cause as { code: unknown }).code),
+		hardwareErrorCode(cause) ?? "",
 	);
 }
 

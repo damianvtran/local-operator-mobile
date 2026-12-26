@@ -1,15 +1,26 @@
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
-import { BackHandler, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	AccessibilityInfo,
+	BackHandler,
+	Platform,
+	Text,
+	type TextStyle,
+	View,
+} from "react-native";
 import { leaveScreen } from "@/features/auth/leave-screen";
+import { NATIVE_MONO_FAMILY } from "@/features/session/mono-face";
 import { type NoParamKey, t } from "@/i18n";
-import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
+import { CONTROL, LIVE_REGION, ROLE, SURFACE } from "@/ui/a11y";
 import { Alert } from "@/ui/components/alert";
 import { BackButton } from "@/ui/components/back-button";
 import { Button } from "@/ui/components/button";
+import { Heading } from "@/ui/components/heading";
 import { Screen } from "@/ui/components/screen";
 import { LTR_WRITING } from "@/ui/direction";
-import { formatCountdown, NOT_SEEN_HINT_MS } from "./pair-flow";
+import { stepAnnouncementText } from "./announcement";
+import type { AuthorityReason } from "./authority";
+import { formatCountdown, minuteBucket, NOT_SEEN_HINT_MS } from "./pair-flow";
 import { groupSas } from "./sas";
 import {
 	type PairingEndedReason,
@@ -33,7 +44,30 @@ const ENDED_COPY: Record<PairingEndedReason, NoParamKey> = {
 	strikes: "mobile.operator_pairing.strikes_exhausted",
 };
 
-export default function OperatorPairScreen() {
+/* `font-mono` loses the cascade to `text-display`/`text-meta` on web, and native
+ * uniwind does not resolve CSS font stacks — set the bundled mono family inline
+ * on both targets (`mono-face.ts` records why the native family name differs). */
+const MONO_FACE: TextStyle = {
+	fontFamily:
+		Platform.OS === "web" ? "'JetBrains Mono', monospace" : NATIVE_MONO_FAMILY,
+};
+
+/* Visually hidden, never `display: none` (which TalkBack/VoiceOver ignore): the
+ * one live region stays mounted for the screen's whole life while its text
+ * changes, because a node that mounts already holding text is often unspoken. */
+const HIDDEN_LIVE_STYLE: TextStyle = {
+	position: "absolute",
+	width: 1,
+	height: 1,
+	opacity: 0,
+	overflow: "hidden",
+};
+
+export default function OperatorPairScreen({
+	origin,
+}: {
+	origin?: "approval";
+}) {
 	const router = useRouter();
 	const pairing = useOperatorPairing();
 	const { state } = pairing;
@@ -63,21 +97,78 @@ export default function OperatorPairScreen() {
 		return () => clearInterval(timer);
 	}, [ticking]);
 
+	/* D7: `unavailable` sends the user across the room to Settings → Phone access;
+	 * re-check on a 5s cadence so returning to the phone continues without a tap.
+	 * Keyed on `state.kind` (not the state object) so each poll's fresh state object
+	 * never resets the interval timer. */
+	useEffect(() => {
+		if (state.kind !== "unavailable") return;
+		const timer = setInterval(() => {
+			void pairing.start();
+		}, 5000);
+		return () => clearInterval(timer);
+	}, [state.kind, pairing.start]);
+
+	/* Rate-limit speech is pinned to the minute bucket (`minuteBucket`), so the
+	 * string in the persistent live region changes at most once per minute and
+	 * once more when Try again unlocks — never on a per-second tick. */
+	const rateLeft =
+		state.kind === "rate-limited" && state.until !== null
+			? (state.until - now) / 1000
+			: 0;
+	const rateBucket =
+		state.kind === "rate-limited" && state.until !== null
+			? minuteBucket(rateLeft)
+			: -1;
+	const [rateSaid, setRateSaid] = useState({ bucket: -1, text: "" });
+	if (rateBucket !== rateSaid.bucket) {
+		setRateSaid({
+			bucket: rateBucket,
+			text:
+				rateBucket < 0
+					? ""
+					: rateBucket === 0
+						? t("mobile.operator_pairing.rate_limited_over")
+						: t("mobile.operator_pairing.rate_limited", {
+								countdown: formatCountdown(rateLeft),
+							}),
+		});
+	}
+
+	const stepAnnouncement = stepAnnouncementText(state, rateSaid.text);
+	/* A cancel note changes nothing else on screen, so give it priority in both
+	 * the Android live region and the iOS spoken bridge. */
+	const announcement = pairing.cancelNote || stepAnnouncement;
+	const lastSpokenRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (Platform.OS !== "ios" || announcement === "") return;
+		if (lastSpokenRef.current === announcement) return;
+		lastSpokenRef.current = announcement;
+		AccessibilityInfo.announceForAccessibility(announcement);
+	}, [announcement]);
+
 	const simpleCopy = SIMPLE_STATUS_COPY[state.kind];
 
 	return (
 		<Screen
-			title={t("mobile.operator_pairing.title")}
+			title={
+				state.kind === "ready"
+					? t("mobile.operator_pairing.ready_title")
+					: t("mobile.operator_pairing.title")
+			}
 			headerLeading={<BackButton onPress={leave} testID={CONTROL.pairBack} />}
 			testID={SURFACE.pairScreen}
 		>
 			<View className="gap-4 pb-6">
+				<Text
+					style={HIDDEN_LIVE_STYLE}
+					accessibilityLiveRegion={LIVE_REGION.polite}
+					testID={SURFACE.pairLive}
+				>
+					{announcement}
+				</Text>
 				{state.kind === "hydrating" || simpleCopy ? (
-					<Text
-						className="text-body-sm text-ink"
-						accessibilityLiveRegion="polite"
-						testID={SURFACE.pairStatus}
-					>
+					<Text className="text-body-sm text-ink" testID={SURFACE.pairStatus}>
 						{t(simpleCopy ?? "mobile.operator_pairing.hydrating")}
 					</Text>
 				) : null}
@@ -97,12 +188,11 @@ export default function OperatorPairScreen() {
 
 				{state.kind === "unavailable" ? (
 					<>
-						<Text
-							className="text-body-sm text-ink"
-							accessibilityLiveRegion="polite"
-							testID={SURFACE.pairStatus}
-						>
+						<Text className="text-body-sm text-ink" testID={SURFACE.pairStatus}>
 							{t("mobile.operator_pairing.unavailable_body")}
+						</Text>
+						<Text className="text-body-sm text-ink-muted">
+							{t("mobile.operator_pairing.unavailable_waiting")}
 						</Text>
 						<Button
 							label={t("mobile.operator_pairing.retry")}
@@ -115,11 +205,7 @@ export default function OperatorPairScreen() {
 
 				{state.kind === "computer-unsupported" ? (
 					<>
-						<Text
-							className="text-body-sm text-ink"
-							accessibilityLiveRegion="polite"
-							testID={SURFACE.pairStatus}
-						>
+						<Text className="text-body-sm text-ink" testID={SURFACE.pairStatus}>
 							{t("mobile.operator_pairing.computer_unsupported")}
 						</Text>
 						<Button
@@ -133,11 +219,7 @@ export default function OperatorPairScreen() {
 
 				{state.kind === "unsupported" ? (
 					<>
-						<Text
-							className="text-body-sm text-ink"
-							accessibilityLiveRegion="polite"
-							testID={SURFACE.pairStatus}
-						>
+						<Text className="text-body-sm text-ink" testID={SURFACE.pairStatus}>
 							{t("mobile.operator_pairing.unsupported_status")}
 						</Text>
 						<Alert severity="warning">
@@ -160,11 +242,7 @@ export default function OperatorPairScreen() {
 
 				{state.kind === "ended" ? (
 					<>
-						<Text
-							className="text-body-sm text-ink"
-							accessibilityLiveRegion="polite"
-							testID={SURFACE.pairStatus}
-						>
+						<Text className="text-body-sm text-ink" testID={SURFACE.pairStatus}>
 							{t(ENDED_COPY[state.why])}
 						</Text>
 						<Button
@@ -177,11 +255,7 @@ export default function OperatorPairScreen() {
 
 				{state.kind === "busy-same" ? (
 					<>
-						<Text
-							className="text-body-sm text-ink"
-							accessibilityLiveRegion="polite"
-							testID={SURFACE.pairStatus}
-						>
+						<Text className="text-body-sm text-ink" testID={SURFACE.pairStatus}>
 							{t("mobile.operator_pairing.busy_same")}
 						</Text>
 						{state.resumable ? (
@@ -207,11 +281,7 @@ export default function OperatorPairScreen() {
 
 				{state.kind === "busy-other" ? (
 					<>
-						<Text
-							className="text-body-sm text-ink"
-							accessibilityLiveRegion="polite"
-							testID={SURFACE.pairStatus}
-						>
+						<Text className="text-body-sm text-ink" testID={SURFACE.pairStatus}>
 							{t("mobile.operator_pairing.busy_other")}
 						</Text>
 						<Button
@@ -238,11 +308,7 @@ export default function OperatorPairScreen() {
 
 				{state.kind === "revoked" ? (
 					<>
-						<Text
-							className="text-body-sm text-ink"
-							accessibilityLiveRegion="polite"
-							testID={SURFACE.pairStatus}
-						>
+						<Text className="text-body-sm text-ink" testID={SURFACE.pairStatus}>
 							{t("mobile.operator_pairing.revoked")}
 						</Text>
 						<Button
@@ -253,35 +319,45 @@ export default function OperatorPairScreen() {
 					</>
 				) : null}
 
-				{state.kind === "ready" || state.kind === "authority-not-ready" ? (
+				{state.kind === "ready" ? (
 					<>
-						<Text
-							className="text-body-sm text-ink"
-							accessibilityLiveRegion="polite"
+						<Heading
+							level={2}
+							className="text-heading text-ink"
 							testID={SURFACE.pairStatus}
 						>
-							{t(
-								state.kind === "ready"
-									? "mobile.operator_pairing.ready_status"
-									: "mobile.operator_pairing.authority_not_ready_status",
-							)}
-						</Text>
+							{t("mobile.operator_pairing.ready_status")}
+						</Heading>
 						<Text className="text-body-sm text-ink-muted">
-							{state.kind === "ready"
-								? t("mobile.operator_pairing.ready_detail", {
-										name:
-											state.name ?? t("mobile.operator_pairing.default_name"),
-									})
-								: t("mobile.operator_pairing.authority_detail")}
+							{t("mobile.operator_pairing.ready_detail", {
+								name: state.name ?? t("mobile.operator_pairing.default_name"),
+							})}
 						</Text>
+						{origin === "approval" ? (
+							<Text className="text-body-sm text-ink">
+								{t("mobile.operator_pairing.ready_next_step")}
+							</Text>
+						) : null}
 						<Button
-							label={t("mobile.operator_pairing.check_status")}
-							onPress={() => void pairing.checkStatus()}
-							loading={pairing.checking}
-							variant="outline"
-							testID={CONTROL.pairCheckStatus}
+							label={t(
+								origin === "approval"
+									? "mobile.operator_pairing.back_to_request"
+									: "mobile.operator_pairing.done",
+							)}
+							onPress={leave}
+							variant="primary"
+							testID={CONTROL.pairDone}
 						/>
 					</>
+				) : null}
+
+				{state.kind === "authority-not-ready" ? (
+					<AuthorityNotReadyStep
+						reason={state.reason}
+						checking={pairing.checking}
+						onCheckStatus={() => void pairing.checkStatus()}
+						onPairAgain={() => void pairing.start()}
+					/>
 				) : null}
 
 				{state.kind === "error" ? (
@@ -290,7 +366,7 @@ export default function OperatorPairScreen() {
 							{"key" in state.error ? t(state.error.key) : state.error.detail}
 						</Alert>
 						{state.code ? (
-							<Text className="font-mono text-meta text-ink-muted">
+							<Text className="text-meta text-ink-muted" style={MONO_FACE}>
 								{t("mobile.operator_pairing.error_code", { code: state.code })}
 							</Text>
 						) : null}
@@ -304,6 +380,54 @@ export default function OperatorPairScreen() {
 				) : null}
 			</View>
 		</Screen>
+	);
+}
+
+function AuthorityNotReadyStep(input: {
+	reason?: AuthorityReason;
+	checking: boolean;
+	onCheckStatus: () => void;
+	onPairAgain: () => void;
+}) {
+	const detailKey: NoParamKey =
+		input.reason === "expired"
+			? "mobile.operator_pairing.authority_expired_detail"
+			: input.reason === "scope"
+				? "mobile.operator_pairing.authority_scope_detail"
+				: input.reason === "not-yet-valid"
+					? "mobile.operator_pairing.authority_clock_detail"
+					: "mobile.operator_pairing.authority_detail";
+	/* Re-pairing overwrites the saved cert with a fresh 90-day `approve`-scoped
+	 * cert for the same hardware key — except for `authority` (the computer's
+	 * Phone access switch is off) and `not-yet-valid` (clock skew), which only
+	 * their real remedies and Check status resolve. */
+	const showPairAgain =
+		input.reason !== "authority" && input.reason !== "not-yet-valid";
+	return (
+		<>
+			<Heading
+				level={2}
+				className="text-heading text-ink"
+				testID={SURFACE.pairStatus}
+			>
+				{t("mobile.operator_pairing.authority_not_ready_status")}
+			</Heading>
+			<Text className="text-body-sm text-ink-muted">{t(detailKey)}</Text>
+			{showPairAgain ? (
+				<Button
+					label={t("mobile.operator_pairing.pair_again")}
+					onPress={input.onPairAgain}
+					testID={CONTROL.pairStart}
+				/>
+			) : null}
+			<Button
+				label={t("mobile.operator_pairing.check_status")}
+				onPress={input.onCheckStatus}
+				loading={input.checking}
+				variant="outline"
+				testID={CONTROL.pairCheckStatus}
+			/>
+		</>
 	);
 }
 
@@ -327,22 +451,17 @@ function WaitingStep(input: {
 				{t("mobile.operator_pairing.waiting_title")}
 			</Text>
 			<Text
-				className="rounded-sm bg-sunken px-3 py-2 text-center font-mono text-display tracking-widest tabular-nums text-ink"
-				style={LTR_WRITING}
+				className="rounded-sm bg-sunken px-3 py-2 text-center text-display tracking-widest tabular-nums text-ink"
+				style={{ ...LTR_WRITING, ...MONO_FACE }}
 				accessibilityLabel={t("mobile.operator_pairing.sas_aria", {
 					digits: input.sas.split("").join(" "),
 				})}
-				accessibilityLiveRegion="polite"
 				testID={SURFACE.pairSas}
 			>
 				{groupSas(input.sas)}
 			</Text>
 			{confirming ? (
-				<Text
-					className="text-body-sm text-ink"
-					accessibilityLiveRegion="polite"
-					testID={SURFACE.pairStatus}
-				>
+				<Text className="text-body-sm text-ink" testID={SURFACE.pairStatus}>
 					{t("mobile.operator_pairing.signing")}
 				</Text>
 			) : (
@@ -352,11 +471,7 @@ function WaitingStep(input: {
 							{t("mobile.operator_pairing.failed_retryable")}
 						</Text>
 					) : null}
-					<Text
-						className="text-body-sm text-ink"
-						accessibilityLiveRegion="polite"
-						testID={SURFACE.pairStatus}
-					>
+					<Text className="text-body-sm text-ink" testID={SURFACE.pairStatus}>
 						{input.pending.mode === "confirm"
 							? t("mobile.operator_pairing.waiting_confirm_body")
 							: t("mobile.operator_pairing.waiting_code_body")}
@@ -365,7 +480,10 @@ function WaitingStep(input: {
 						{t("mobile.operator_pairing.waiting_password")}
 					</Text>
 					{remaining > 0 ? (
-						<Text className="text-meta tabular-nums text-ink-muted">
+						<Text
+							className="text-meta tabular-nums text-ink-muted"
+							accessibilityLiveRegion={LIVE_REGION.none}
+						>
 							{t("mobile.operator_pairing.waiting_expires", {
 								countdown: formatCountdown(remaining),
 							})}
@@ -405,7 +523,7 @@ function RateLimitedLine(input: { until: number | null; now: number }) {
 	return (
 		<Text
 			className="text-body-sm tabular-nums text-ink"
-			accessibilityLiveRegion="polite"
+			accessibilityLiveRegion={LIVE_REGION.none}
 			testID={SURFACE.pairStatus}
 		>
 			{text}

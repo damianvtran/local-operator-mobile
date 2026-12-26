@@ -29,7 +29,9 @@ export function parsePairingRecord(raw: string): PairingRecord | null {
 			!DEVICE_ID.test(value.deviceId) ||
 			typeof value.spki !== "string" ||
 			typeof value.pending !== "boolean" ||
-			!Number.isSafeInteger(value.deadline) ||
+			typeof value.deadline !== "number" ||
+			!Number.isFinite(value.deadline) ||
+			value.deadline < 0 ||
 			(value.certificate !== undefined &&
 				typeof value.certificate !== "string") ||
 			(value.operatorKeyId !== undefined &&
@@ -37,7 +39,8 @@ export function parsePairingRecord(raw: string): PairingRecord | null {
 			(value.scope !== undefined &&
 				(!Array.isArray(value.scope) ||
 					!value.scope.every((scope) => typeof scope === "string"))) ||
-			(value.exp !== undefined && !Number.isSafeInteger(value.exp)) ||
+			(value.exp !== undefined &&
+				(typeof value.exp !== "number" || !Number.isFinite(value.exp))) ||
 			(value.name !== undefined && typeof value.name !== "string") ||
 			(value.authorityReady !== undefined &&
 				typeof value.authorityReady !== "boolean")
@@ -45,7 +48,17 @@ export function parsePairingRecord(raw: string): PairingRecord | null {
 			return null;
 		const point = base64UrlDecode(value.spki);
 		if (deviceIdFor(point) !== value.deviceId.toLowerCase()) return null;
-		return value as unknown as PairingRecord;
+		/* Python's `expires_at` is a float (`time.time() + ttl`), so earlier builds
+		 * persisted fractional `deadline` values. Normalize finite numbers down to
+		 * whole milliseconds on read so those records self-heal instead of reading
+		 * back as `null` and wiping the pairing. Flooring never extends expiry. */
+		return {
+			...(value as unknown as PairingRecord),
+			deadline: Math.floor(value.deadline),
+			...(value.exp !== undefined
+				? { exp: Math.floor(value.exp as number) }
+				: {}),
+		};
 	} catch {
 		return null;
 	}
@@ -65,7 +78,13 @@ export function createPairingStorage(
 			return raw === null ? null : parsePairingRecord(raw);
 		},
 		async write(record) {
-			const raw = JSON.stringify(record);
+			if (!Number.isFinite(record.deadline))
+				throw new Error("pairing deadline must be a finite timestamp");
+			const raw = JSON.stringify({
+				...record,
+				deadline: Math.floor(record.deadline),
+				...(record.exp !== undefined ? { exp: Math.floor(record.exp) } : {}),
+			});
 			if (raw.length > MAX_STORED_CHARS)
 				throw new Error("pairing metadata exceeds the secure-store size bound");
 			await adapter.setItemAsync(STORAGE_KEY, raw, options);

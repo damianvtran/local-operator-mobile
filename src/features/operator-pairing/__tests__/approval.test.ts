@@ -501,12 +501,35 @@ describe("approval answer authority fallback", () => {
 		});
 	});
 
-	it("maps local not-ready states to clear localized Pair copy", () => {
-		expect(
-			planApprovalFailure(new AuthorityNotReadyError("incomplete")),
-		).toEqual({
-			copyKey: "mobile.operator_pairing.approval_not_ready",
-			pairRemedy: true,
-		});
+	it("maps every AuthorityNotReadyError reason to its exact remedy and copy", () => {
+		const cases = [
+			["incomplete", "mobile.operator_pairing.approval_not_ready", true],
+			["certificate", "mobile.operator_pairing.approval_not_ready", true],
+			["expired", "mobile.operator_pairing.approval_expired", true],
+			["scope", "mobile.operator_pairing.approval_scope", true],
+			[
+				"key-mismatch",
+				"mobile.operator_pairing.approval_key_unavailable",
+				true,
+			],
+			[
+				"key-unavailable",
+				"mobile.operator_pairing.approval_key_unavailable",
+				true,
+			],
+			["authority", "mobile.operator_pairing.approval_authority_off", false],
+			[
+				"not-yet-valid",
+				"mobile.operator_pairing.approval_not_yet_valid",
+				false,
+			],
+			["pending", "mobile.operator_pairing.approval_pending", false],
+		] as const;
+		for (const [reason, copyKey, pairRemedy] of cases) {
+			expect(planApprovalFailure(new AuthorityNotReadyError(reason))).toEqual({
+				copyKey,
+				pairRemedy,
+			});
+		}
 	});
 });

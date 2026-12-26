@@ -450,6 +450,7 @@ function Session() {
 		sessionId,
 		source: runtime.source,
 		streaming: runtime.streaming,
+		focused,
 		/* A warm-cache frame is a picture, not a conversation: no send until the
 		 *  first live frame replaces it (PR #246 R1). */
 		cached: runtime.hydrated,
@@ -2005,7 +2006,12 @@ function Session() {
 							authorityRequired={
 								composer.authorityRequestId === pendingViewProps.requestId
 							}
-							onPair={() => router.push("/pair")}
+							onPair={() =>
+								router.push({
+									pathname: "/pair",
+									params: { origin: "approval" },
+								})
+							}
 							onApprove={(remember) =>
 								composer.answerApproval(
 									pendingViewProps.requestId,

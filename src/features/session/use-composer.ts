@@ -272,6 +272,9 @@ export const useComposer = (input: {
 	/** Retained rows on Back aren't authority to start a new prompt or steer.
 	 *  The editor and an already admitted, immutable Retry keep their own leases. */
 	awaitingVisit?: boolean;
+	/** Whether this route currently holds screen focus. Defaults to true for
+	 * hosts that never navigate away without unmounting (e.g. inline editors). */
+	focused?: boolean;
 	/** Focused route visit; a retained but blurred route passes null. */
 	attachmentVisit?: object | null;
 	/** A captured press must still belong to this visit. Cold prompt/slash may
@@ -612,6 +615,22 @@ export const useComposer = (input: {
 			cancelled = true;
 		};
 	}, [slot, envelopeStore, scope, storageIdentity]);
+
+	/* Pushing `/pair` blurs this route without unmounting it, so the session-reset
+	 * effect above does not run on return. Clear ONLY an authority-pairing refusal
+	 * (`authorityRequestId` is set iff the refusal offered Pair) when focus comes
+	 * back after leaving for `/pair`, never an unrelated send error or a refusal
+	 * that just arrived during this visit. */
+	const composerFocused = input.focused ?? true;
+	const wasComposerFocusedRef = useRef(composerFocused);
+	useEffect(() => {
+		const hadFocus = wasComposerFocusedRef.current;
+		wasComposerFocusedRef.current = composerFocused;
+		if (!hadFocus && composerFocused && authorityRequestId !== null) {
+			setAuthorityRequestId(null);
+			setError(null);
+		}
+	}, [composerFocused, authorityRequestId]);
 
 	/** Writes the draft and its persistence WITHOUT touching provenance. Used by the
 	 *  dictation append, whose edit is a dictation, not typing — routing it through

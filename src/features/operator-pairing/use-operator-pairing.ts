@@ -6,6 +6,7 @@ import { type NoParamKey, t } from "@/i18n";
 import { isRelayError } from "@/relay";
 import {
 	type AuthorityEvaluation,
+	type AuthorityReason,
 	applyPairingStatus,
 	evaluateAuthority,
 	type PairingRecord,
@@ -25,6 +26,7 @@ import {
 	STATUS_POLL_MS,
 	sasFor,
 	TERMINAL_REASONS,
+	UNAVAILABLE_POLL_MS,
 	withdrawRequest,
 } from "./pair-flow";
 import { createPairingPoller, PAIRING_POLL_TIMEOUT_MS } from "./polling";
@@ -60,6 +62,7 @@ export type PairingScreenState =
 			deviceId: string;
 			name?: string;
 			deadline: number;
+			reason?: AuthorityReason;
 	  }
 	| { kind: "busy-same"; requestId: string; resumable: boolean }
 	| { kind: "busy-other" }
@@ -78,17 +81,27 @@ const ENDED_BY_REASON: Record<string, PairingEndedReason> = {
 
 const initialState: PairingScreenState = { kind: "hydrating" };
 
-function stateForRecord(
+export function stateForRecord(
 	record: PairingRecord,
 	evaluation: AuthorityEvaluation,
 ): PairingScreenState {
-	if (evaluation.kind === "ready" || evaluation.kind === "authority-not-ready")
+	if (evaluation.kind === "ready") {
 		return {
-			kind: evaluation.kind,
+			kind: "ready",
 			deviceId: record.deviceId,
 			deadline: record.deadline,
 			...(record.name === undefined ? {} : { name: record.name }),
 		};
+	}
+	if (evaluation.kind === "authority-not-ready") {
+		return {
+			kind: "authority-not-ready",
+			deviceId: record.deviceId,
+			deadline: record.deadline,
+			...(evaluation.reason === undefined ? {} : { reason: evaluation.reason }),
+			...(record.name === undefined ? {} : { name: record.name }),
+		};
+	}
 	if (evaluation.kind === "pending") return { kind: "unpaired" };
 	return { kind: "error", error: { key: "mobile.operator_pairing.key_error" } };
 }
@@ -389,10 +402,22 @@ export function useOperatorPairing() {
 	}, [file, relay]);
 
 	const retry = useCallback(async () => {
+		/* A `key_error` retry follows a missing or mismatched hardware key: any
+		 * saved pending request belonged to the old key and its SAS cannot be
+		 * resumed, so start a fresh filing for the current hardware key. */
+		if (
+			state.kind === "error" &&
+			"key" in state.error &&
+			state.error.key === "mobile.operator_pairing.key_error"
+		) {
+			await (await getPendingStorage()).clear();
+			await start();
+			return;
+		}
 		const saved = await (await getPendingStorage()).read();
 		if (saved) await resume(saved, true);
 		else await start();
-	}, [getPendingStorage, resume, start]);
+	}, [getPendingStorage, resume, start, state]);
 
 	const continueSaved = useCallback(async () => {
 		const saved = await (await getPendingStorage()).read();
@@ -521,6 +546,38 @@ export function useOperatorPairing() {
 			pollerRef.current?.stop();
 		};
 	}, [getHardware, getPendingStorage, getStorage, relay, resume]);
+
+	/* Unavailable means the computer's Phone access toggle is off right now. While
+	 * the screen stays visible, re-read availability every 5 s and advance once
+	 * when it turns on, so returning from the computer continues on its own. */
+	useEffect(() => {
+		if (!active || state.kind !== "unavailable") return;
+		let stopped = false;
+		let inFlight = false;
+		let advancing = false;
+		const timer = setInterval(() => {
+			if (stopped || inFlight || advancing) return;
+			const endpoints = relay();
+			if (!endpoints) return;
+			inFlight = true;
+			void checkAvailability(endpoints)
+				.then((availability) => {
+					if (stopped || advancing || availability !== "available") return;
+					advancing = true;
+					void start();
+				})
+				.catch(() => {
+					/* Transient reachability blip: try again on the next tick. */
+				})
+				.finally(() => {
+					inFlight = false;
+				});
+		}, UNAVAILABLE_POLL_MS);
+		return () => {
+			stopped = true;
+			clearInterval(timer);
+		};
+	}, [active, relay, state.kind, start]);
 
 	const waitingPending = state.kind === "waiting" ? state.pending : null;
 	useEffect(() => {
