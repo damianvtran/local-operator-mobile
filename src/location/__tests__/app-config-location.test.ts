@@ -17,7 +17,7 @@ describe("app.config.ts foreground-only location plugin & permissions", () => {
 		) as { dependencies: Record<string, string> };
 		const bundled = JSON.parse(
 			readFileSync(
-				join(ROOT, "node_modules/expo/bundledNativeModules.json"),
+				join(ROOT, "node_modules", "expo", "bundledNativeModules.json"),
 				"utf8",
 			),
 		) as Record<string, string>;

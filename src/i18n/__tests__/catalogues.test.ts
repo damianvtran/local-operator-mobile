@@ -46,6 +46,8 @@ import operatorPairingContext from "@/i18n/catalogues/en/mobile.operator_pairing
 import operatorPairing from "@/i18n/catalogues/en/mobile.operator_pairing.json";
 import pastContext from "@/i18n/catalogues/en/mobile.past.context.json";
 import past from "@/i18n/catalogues/en/mobile.past.json";
+import placesContext from "@/i18n/catalogues/en/mobile.places.context.json";
+import places from "@/i18n/catalogues/en/mobile.places.json";
 import projectsContext from "@/i18n/catalogues/en/mobile.projects.context.json";
 import projects from "@/i18n/catalogues/en/mobile.projects.json";
 import refusalContext from "@/i18n/catalogues/en/mobile.refusal.context.json";
@@ -243,6 +245,12 @@ const NAMESPACES = [
 		messages: past,
 		context: pastContext,
 		expected: 4, // review round 1: −1, the search placeholder dropped (operator ruling: the visible label stays, no duplicate hint) (5 − 1 = 4)
+	},
+	{
+		name: "mobile.places",
+		messages: places,
+		context: placesContext,
+		expected: 53,
 	},
 	{
 		name: "mobile.projects",
@@ -719,6 +727,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 > = {
 	en: {},
 	fr: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.team_bridge.vault.type_label":
 			"« Type » is the French word for the kind of item, spelled as in English; identical spelling is idiomatic, not an English fallback.",
 		"mobile.guard.screen_title":
@@ -876,6 +890,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 	/* Spanish preserves these placeholder-only templates: names and separators
 	 * have no English prose to translate. Each key remains explicitly listed. */
 	es: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.sample.personal":
 			"Personal is the Spanish adjective for the personal account option (cuenta personal), spelled exactly as in English.",
 		"mobile.guard.screen_title":
@@ -934,6 +954,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"«error» is the exact Spanish noun for an error status chip, matching mobile.notifications.preferences.errors («El agente tuvo un error»); identical spelling is a genuine cognate, not an English fallback.",
 	},
 	"zh-CN": {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":
@@ -965,6 +991,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...ISO_DATE_MASK("zh-CN", "o3b-zh-CN-50d18d"),
 	},
 	ru: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":
@@ -1011,6 +1043,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the ru audit accepted it as kept Latin (i18n/audits/evidence/ru/m3-s2b2b-computers-setup/).",
 	},
 	vi: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":
@@ -1069,6 +1107,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...ISO_DATE_MASK("vi", "o3b-vi-a2593f"),
 	},
 	hi: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":
@@ -1115,6 +1159,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the hi audit accepted it as kept Latin (i18n/audits/evidence/hi/m3-s2b2b-computers-setup/).",
 	},
 	ur: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":
@@ -1153,6 +1203,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the ur audit accepted it as kept Latin (i18n/audits/evidence/ur/m3-s2b2b-computers-setup/).",
 	},
 	ar: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.asks.arrival.announce":
 			"Translator rationale, endorsed by independent native ar auditor: Pure placeholder layout {title}. {question} with no translatable words",
 		"mobile.asks.queue.position_short":
@@ -1195,6 +1251,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Translator rationale, endorsed by independent native ar auditor: Product name Team Bridge kept verbatim",
 	},
 	ko: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.asks.arrival.announce":
 			"Translator rationale, endorsed by independent native ko auditor: Pure placeholder layout (title + question), nothing to translate.",
 		"mobile.asks.queue.position_short":
@@ -1247,6 +1309,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
 	},
 	pt: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.asks.arrival.announce":
 			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder layout {title}. {question}",
 		"mobile.asks.queue.position_short":
@@ -1349,6 +1417,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Translator rationale, endorsed by independent native pt auditor: Only the tool-category noun `shell` plus # — runtime tool category stays untranslated per sidecar; plural arms deliberately identical",
 	},
 	uk: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.asks.arrival.announce":
 			"Translator rationale, endorsed by independent native uk auditor: pure placeholder layout {title}. {question}: no words to translate",
 		"mobile.asks.queue.position_short":

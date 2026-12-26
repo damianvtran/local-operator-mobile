@@ -2090,12 +2090,6 @@ function Session() {
 						/>
 					</View>
 				) : null}
-				{/* Live phone location capture banner (renders null when no prompt or
-				    actionable state — zero layout change on ordinary sessions). */}
-				<LocationStatusBanner
-					sessionId={sessionId}
-					projectionPrompt={projection?.location_prompt ?? null}
-				/>
 				{/* The banner and the composer live INSIDE the measure, not across the
 				    full width: on a tablet a composer 1366 pt wide sits under a 720 pt
 				    transcript and reads as a different surface (QA round 2, Q10). On a
@@ -2154,6 +2148,13 @@ function Session() {
 				</View>
 
 				<DrawerSwipeClaim>
+					{/* Inside the composer's swipe-claim wrapper so sessionColumn's
+					    pinned sibling slots (Composer = 8, AskBar = 7, etc.) never shift.
+					    Renders null when idle — zero layout change on ordinary turns. */}
+					<LocationStatusBanner
+						sessionId={sessionId}
+						projectionPrompt={projection?.location_prompt ?? null}
+					/>
 					<Composer
 						compaction={composerCompaction}
 						glass={chromeGlass}
