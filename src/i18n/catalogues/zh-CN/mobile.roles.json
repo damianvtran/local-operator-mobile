@@ -1,0 +1,15 @@
+{
+	"mobile.roles.aida": "Aida",
+	"mobile.roles.architect": "架构师",
+	"mobile.roles.coder": "程序员",
+	"mobile.roles.copy_reviewer": "文案审查员",
+	"mobile.roles.designer": "设计师",
+	"mobile.roles.librarian": "Librarian",
+	"mobile.roles.manager": "管理者",
+	"mobile.roles.qa_tester": "QA测试员",
+	"mobile.roles.reviewer": "代码审查员",
+	"mobile.roles.scout": "探索者",
+	"mobile.roles.task": "任务",
+	"mobile.roles.tui_designer": "TUI设计师",
+	"mobile.roles.ux_reviewer": "UX审查员"
+}

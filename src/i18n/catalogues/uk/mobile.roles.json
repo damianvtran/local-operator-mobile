@@ -1,0 +1,15 @@
+{
+	"mobile.roles.aida": "Аїда",
+	"mobile.roles.architect": "Архітектор",
+	"mobile.roles.coder": "Програміст",
+	"mobile.roles.copy_reviewer": "Рев’юер текстів",
+	"mobile.roles.designer": "Дизайнер",
+	"mobile.roles.librarian": "Librarian",
+	"mobile.roles.manager": "Менеджер",
+	"mobile.roles.qa_tester": "Тестувальник QA",
+	"mobile.roles.reviewer": "Рев’юер коду",
+	"mobile.roles.scout": "Дослідник",
+	"mobile.roles.task": "Завдання",
+	"mobile.roles.tui_designer": "Дизайнер TUI",
+	"mobile.roles.ux_reviewer": "Рев’юер UX"
+}

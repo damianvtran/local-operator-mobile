@@ -1,0 +1,15 @@
+{
+	"mobile.roles.aida": "Aida",
+	"mobile.roles.architect": "आर्किटेक्ट",
+	"mobile.roles.coder": "कोडर",
+	"mobile.roles.copy_reviewer": "सामग्री समीक्षक",
+	"mobile.roles.designer": "डिज़ाइनर",
+	"mobile.roles.librarian": "लाइब्रेरियन",
+	"mobile.roles.manager": "मैनेजर",
+	"mobile.roles.qa_tester": "QA टेस्टर",
+	"mobile.roles.reviewer": "कोड समीक्षक",
+	"mobile.roles.scout": "अन्वेषक",
+	"mobile.roles.task": "कार्य",
+	"mobile.roles.tui_designer": "TUI डिज़ाइनर",
+	"mobile.roles.ux_reviewer": "UX समीक्षक"
+}

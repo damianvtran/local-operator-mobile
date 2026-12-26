@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type { SessionProjection, TranscriptEntry } from "@/contracts";
+import { agentRoleLabel } from "@/features/session/agent-role-label";
 import {
 	classifyEntry,
 	diffCounts,
@@ -18,6 +19,7 @@ import {
 	streamingRowId,
 	subagentRowView,
 	summaryFromToolArgs,
+	taskSummaryParts,
 	toLines,
 	toolDetailBlocks,
 	toolElapsed,
@@ -32,6 +34,7 @@ import {
 	groupPlan,
 	type TranscriptItem,
 } from "@/features/session/turn-condensing";
+import { CATALOGUES, resetLocaleSource, setLocaleSource } from "@/i18n";
 
 /**
  * The transcript's projection: the derivation each row's treatment depends on.
@@ -859,7 +862,155 @@ describe("the subagent roster", () => {
 		]);
 		expect(nested.rows[0]?.depth).toBe(2);
 		expect(nested.rows[0]?.testID).toBe("subagent-chip-child");
-		expect(nested.rows[0]?.metadata).toBe("reviewer · high");
+		// `agent` and `effort` stay raw on the projection; the panel localizes
+		// `agent` at render time so pure projection tests never depend on locale.
+		expect(nested.rows[0]?.agent).toBe("reviewer");
+		expect(nested.rows[0]?.effort).toBe("high");
+		expect(nested.rows[0]?.label).toBe("audit the relay");
+	});
+});
+
+describe("task/delegate tool summaries localize built-in agents only", () => {
+	afterEach(() => {
+		resetLocaleSource();
+	});
+
+	it("dedups label === agent to the single localized role label", () => {
+		setLocaleSource(() => "en");
+		expect(
+			summaryFromToolArgs("task", { label: "coder", agent: "coder" }),
+		).toBe("Coder");
+		expect(
+			summaryFromToolArgs("delegate", {
+				label: "qa-tester",
+				agent: "qa-tester",
+			}),
+		).toBe("QA tester");
+	});
+
+	it("joins <roleLabel> · <label> for a distinct task label without mutating args", () => {
+		setLocaleSource(() => "en");
+		const args = { label: "Ship login fix", agent: "coder" };
+		const before = structuredClone(args);
+		expect(summaryFromToolArgs("task", args)).toBe("Coder · Ship login fix");
+		expect(args).toEqual(before);
+		expect(args.agent).toBe("coder");
+
+		expect(summaryFromToolArgs("delegate", { agent: "reviewer" })).toBe(
+			"Reviewer",
+		);
+		// Task labels are model/operator text and are never translated.
+		expect(summaryFromToolArgs("task", { label: "Write release notes" })).toBe(
+			"Write release notes",
+		);
+		expect(
+			summaryFromToolArgs("task", {
+				label: "Release notes",
+				agent: "changelog-writer",
+			}),
+		).toBe("changelog-writer · Release notes");
+		expect(summaryFromToolArgs("task", { agent: "release-crew" })).toBe(
+			"release-crew",
+		);
+	});
+
+	it("leaves the tasks-array count summary literal", () => {
+		setLocaleSource(() => "en");
+		expect(summaryFromToolArgs("task", { tasks: [{ agent: "coder" }] })).toBe(
+			"1 task",
+		);
+		expect(summaryFromToolArgs("task", { tasks: [{}, {}] })).toBe("2 tasks");
+	});
+
+	it("feeds toolRowSummary's bare-name derivation without touching wire args", () => {
+		setLocaleSource(() => "en");
+		const args = { agent: "qa-tester" };
+		expect(
+			toolRowSummary(
+				entry({
+					kind: "tool",
+					tool_name: "task",
+					summary: "task",
+					details: { args },
+				}),
+			),
+		).toBe("QA tester");
+		expect(args.agent).toBe("qa-tester");
+	});
+
+	it("repaints summaries when the active locale changes, leaving custom agents literal", () => {
+		const catalogue = CATALOGUES.fr as Record<string, string>;
+		const original = catalogue["mobile.roles.coder"] as string;
+		catalogue["mobile.roles.coder"] = "Développeur sentinel";
+		try {
+			setLocaleSource(() => "en");
+			expect(
+				summaryFromToolArgs("task", { agent: "coder", label: "Fix A" }),
+			).toBe("Coder · Fix A");
+			setLocaleSource(() => "fr");
+			expect(
+				summaryFromToolArgs("task", { agent: "coder", label: "Fix A" }),
+			).toBe("Développeur sentinel · Fix A");
+			expect(summaryFromToolArgs("task", { agent: "coder" })).toBe(
+				"Développeur sentinel",
+			);
+			expect(summaryFromToolArgs("task", { agent: "changelog-writer" })).toBe(
+				"changelog-writer",
+			);
+		} finally {
+			catalogue["mobile.roles.coder"] = original;
+		}
+	});
+});
+
+describe("taskSummaryParts (D4 structured task summary parts)", () => {
+	afterEach(() => resetLocaleSource());
+
+	it("splits role and custom label in ar/ur while keeping label verbatim and args unmutated", () => {
+		for (const locale of ["ar", "ur"]) {
+			setLocaleSource(() => locale);
+			const args = { agent: "copy-reviewer", label: "Audit billing copy" };
+			const before = structuredClone(args);
+			const parts = taskSummaryParts("task", args);
+			expect(parts).toEqual({
+				role: agentRoleLabel("copy-reviewer"),
+				label: "Audit billing copy",
+			});
+			expect(parts?.role).not.toBe("copy-reviewer");
+			expect(summaryFromToolArgs("task", args)).toBe(
+				`${parts?.role} · Audit billing copy`,
+			);
+			expect(args).toEqual(before);
+		}
+	});
+
+	it("preserves label === agent dedup before localizing in ar/ur", () => {
+		for (const locale of ["ar", "ur"]) {
+			setLocaleSource(() => locale);
+			for (const slug of ["reviewer", "coder"]) {
+				const parts = taskSummaryParts("task", { agent: slug, label: slug });
+				expect(parts).toEqual({ role: agentRoleLabel(slug), label: "" });
+				expect(summaryFromToolArgs("task", { agent: slug, label: slug })).toBe(
+					agentRoleLabel(slug),
+				);
+			}
+		}
+	});
+
+	it("keeps a label containing ' · ' whole and returns null for non-role+label summaries", () => {
+		setLocaleSource(() => "ar");
+		expect(
+			taskSummaryParts("delegate", {
+				agent: "my-custom-bot",
+				label: "Audit A · part B",
+			}),
+		).toEqual({ role: "my-custom-bot", label: "Audit A · part B" });
+		expect(
+			taskSummaryParts("task", { tasks: [{ agent: "coder" }] }),
+		).toBeNull();
+		expect(taskSummaryParts("task", { intent: "Fallback brief" })).toBeNull();
+		expect(taskSummaryParts("bash", { agent: "coder", label: "x" })).toBeNull();
+		expect(taskSummaryParts("task", null)).toBeNull();
 	});
 });
 

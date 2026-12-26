@@ -1150,6 +1150,19 @@ export type CatalogueKey =
 	| "mobile.remote_sessions.title"
 	| "mobile.remote_sessions.unreachable"
 	| "mobile.remote_sessions.unsupported"
+	| "mobile.roles.aida"
+	| "mobile.roles.architect"
+	| "mobile.roles.coder"
+	| "mobile.roles.copy_reviewer"
+	| "mobile.roles.designer"
+	| "mobile.roles.librarian"
+	| "mobile.roles.manager"
+	| "mobile.roles.qa_tester"
+	| "mobile.roles.reviewer"
+	| "mobile.roles.scout"
+	| "mobile.roles.task"
+	| "mobile.roles.tui_designer"
+	| "mobile.roles.ux_reviewer"
 	| "mobile.safety.block.action"
 	| "mobile.safety.block.back"
 	| "mobile.safety.block.confirm"
@@ -3057,6 +3070,19 @@ export type NoParamKey =
 	| "mobile.remote_sessions.title"
 	| "mobile.remote_sessions.unreachable"
 	| "mobile.remote_sessions.unsupported"
+	| "mobile.roles.aida"
+	| "mobile.roles.architect"
+	| "mobile.roles.coder"
+	| "mobile.roles.copy_reviewer"
+	| "mobile.roles.designer"
+	| "mobile.roles.librarian"
+	| "mobile.roles.manager"
+	| "mobile.roles.qa_tester"
+	| "mobile.roles.reviewer"
+	| "mobile.roles.scout"
+	| "mobile.roles.task"
+	| "mobile.roles.tui_designer"
+	| "mobile.roles.ux_reviewer"
 	| "mobile.safety.block.action"
 	| "mobile.safety.block.back"
 	| "mobile.safety.block.empty"
@@ -4948,6 +4974,19 @@ export type MessageParams = {
 	"mobile.remote_sessions.title": NoParams;
 	"mobile.remote_sessions.unreachable": NoParams;
 	"mobile.remote_sessions.unsupported": NoParams;
+	"mobile.roles.aida": NoParams;
+	"mobile.roles.architect": NoParams;
+	"mobile.roles.coder": NoParams;
+	"mobile.roles.copy_reviewer": NoParams;
+	"mobile.roles.designer": NoParams;
+	"mobile.roles.librarian": NoParams;
+	"mobile.roles.manager": NoParams;
+	"mobile.roles.qa_tester": NoParams;
+	"mobile.roles.reviewer": NoParams;
+	"mobile.roles.scout": NoParams;
+	"mobile.roles.task": NoParams;
+	"mobile.roles.tui_designer": NoParams;
+	"mobile.roles.ux_reviewer": NoParams;
 	"mobile.safety.block.action": NoParams;
 	"mobile.safety.block.back": NoParams;
 	"mobile.safety.block.confirm": { person: string | number };
@@ -7068,6 +7107,19 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.remote_sessions.title": "Remote conversation",
 	"mobile.remote_sessions.unreachable": "The owner computer is not reachable. Check that it is online, then try again.",
 	"mobile.remote_sessions.unsupported": "This action isn’t available in remote conversations yet. Use it on the owner computer.",
+	"mobile.roles.aida": "Aida",
+	"mobile.roles.architect": "Architect",
+	"mobile.roles.coder": "Coder",
+	"mobile.roles.copy_reviewer": "Copy Reviewer",
+	"mobile.roles.designer": "Designer",
+	"mobile.roles.librarian": "Librarian",
+	"mobile.roles.manager": "Manager",
+	"mobile.roles.qa_tester": "QA tester",
+	"mobile.roles.reviewer": "Reviewer",
+	"mobile.roles.scout": "Scout",
+	"mobile.roles.task": "Task",
+	"mobile.roles.tui_designer": "TUI Designer",
+	"mobile.roles.ux_reviewer": "UX Reviewer",
 	"mobile.safety.block.action": "Block person",
 	"mobile.safety.block.back": "Back to Team Bridge",
 	"mobile.safety.block.confirm": "Block {person}?",
@@ -9173,6 +9225,19 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.remote_sessions.title": { role: "heading", note: "Remote conversation support or per-operation relay failure; owner means the mesh computer that holds the conversation, not the phone. Never suggest signing out or recalling the session." },
 	"mobile.remote_sessions.unreachable": { role: "status", note: "Remote conversation support or per-operation relay failure; owner means the mesh computer that holds the conversation, not the phone. Never suggest signing out or recalling the session." },
 	"mobile.remote_sessions.unsupported": { role: "status", note: "Remote conversation support or per-operation relay failure; owner means the mesh computer that holds the conversation, not the phone. Never suggest signing out or recalling the session." },
+	"mobile.roles.aida": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `aida` built-in role (the personal assistant persona). Keep as a short name or its established localized form. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.architect": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `architect` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.coder": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `coder` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.copy_reviewer": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `copy-reviewer` built-in subagent role label (wire ID has a hyphen; key segment uses underscore). Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.designer": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `designer` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.librarian": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `librarian` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.manager": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `manager` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.qa_tester": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `qa-tester` built-in subagent role label (wire ID has a hyphen; key segment uses underscore). Keep `QA` recognizable. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.reviewer": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `reviewer` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.scout": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `scout` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.task": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. Generic `task` role label, shown when a task/delegate tool call or subagent row names the `task` agent ID. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.tui_designer": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `tui-designer` built-in subagent role label. `TUI` is a technical acronym; keep it recognizable. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
+	"mobile.roles.ux_reviewer": { role: "meta", note: "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `ux-reviewer` built-in subagent role label. `UX` is a technical acronym; keep it recognizable. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop." },
 	"mobile.safety.block.action": { role: "button", note: "Team Bridge. Opens a confirmation for a local block, not an organization ban." },
 	"mobile.safety.block.back": { role: "button", note: "Leave a hidden conversation and open the Team Bridge directory, even from a notification." },
 	"mobile.safety.block.confirm": { role: "heading", note: "Confirmation heading. {person} is the person’s display name." },
@@ -11292,6 +11357,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "محادثة عن بُعد",
 		"mobile.remote_sessions.unreachable": "يتعذّر الوصول إلى الكمبيوتر المالك. تأكد من أنه متصل بالإنترنت، ثم أعد المحاولة.",
 		"mobile.remote_sessions.unsupported": "هذا الإجراء غير متاح في المحادثات عن بُعد بعد. استخدمه على الكمبيوتر المالك.",
+		"mobile.roles.aida": "آيدا",
+		"mobile.roles.architect": "معماري البرمجيات",
+		"mobile.roles.coder": "المبرمج",
+		"mobile.roles.copy_reviewer": "مراجع النصوص",
+		"mobile.roles.designer": "المصمم",
+		"mobile.roles.librarian": "أمين المكتبة",
+		"mobile.roles.manager": "المدير",
+		"mobile.roles.qa_tester": "مُختبِر QA",
+		"mobile.roles.reviewer": "مراجع الشيفرة",
+		"mobile.roles.scout": "الباحث",
+		"mobile.roles.task": "المهمة",
+		"mobile.roles.tui_designer": "مصمم TUI",
+		"mobile.roles.ux_reviewer": "مراجع UX",
 		"mobile.safety.block.action": "حظر شخص",
 		"mobile.safety.block.back": "رجوع إلى Team Bridge",
 		"mobile.safety.block.confirm": "حظر {person}؟",
@@ -13395,6 +13473,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "Conversación remota",
 		"mobile.remote_sessions.unreachable": "No se puede contactar con el equipo propietario. Comprueba que esté conectado y vuelve a intentarlo.",
 		"mobile.remote_sessions.unsupported": "Esta acción aún no está disponible en conversaciones remotas. Úsala en el equipo propietario.",
+		"mobile.roles.aida": "Aida",
+		"mobile.roles.architect": "Arquitecto",
+		"mobile.roles.coder": "Programador",
+		"mobile.roles.copy_reviewer": "Revisor de textos",
+		"mobile.roles.designer": "Diseñador",
+		"mobile.roles.librarian": "Bibliotecario",
+		"mobile.roles.manager": "Responsable",
+		"mobile.roles.qa_tester": "Probador QA",
+		"mobile.roles.reviewer": "Revisor",
+		"mobile.roles.scout": "Explorador",
+		"mobile.roles.task": "Tarea",
+		"mobile.roles.tui_designer": "Diseñador TUI",
+		"mobile.roles.ux_reviewer": "Revisor UX",
 		"mobile.safety.block.action": "Bloquear a esta persona",
 		"mobile.safety.block.back": "Volver a Team Bridge",
 		"mobile.safety.block.confirm": "¿Bloquear a {person}?",
@@ -15498,6 +15589,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "Conversation distante",
 		"mobile.remote_sessions.unreachable": "L’ordinateur propriétaire est injoignable. Vérifiez qu’il est en ligne, puis réessayez.",
 		"mobile.remote_sessions.unsupported": "Cette action n’est pas encore disponible dans les conversations à distance. Utilisez-la sur l’ordinateur propriétaire.",
+		"mobile.roles.aida": "Aida",
+		"mobile.roles.architect": "Architecte",
+		"mobile.roles.coder": "Codeur",
+		"mobile.roles.copy_reviewer": "Relecteur de textes",
+		"mobile.roles.designer": "Concepteur",
+		"mobile.roles.librarian": "Bibliothécaire",
+		"mobile.roles.manager": "Responsable",
+		"mobile.roles.qa_tester": "Testeur QA",
+		"mobile.roles.reviewer": "Relecteur de code",
+		"mobile.roles.scout": "Éclaireur",
+		"mobile.roles.task": "Tâche",
+		"mobile.roles.tui_designer": "Concepteur TUI",
+		"mobile.roles.ux_reviewer": "Relecteur UX",
 		"mobile.safety.block.action": "Bloquer cette personne",
 		"mobile.safety.block.back": "Retour à Team Bridge",
 		"mobile.safety.block.confirm": "Bloquer {person} ?",
@@ -17601,6 +17705,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "दूरस्थ बातचीत",
 		"mobile.remote_sessions.unreachable": "स्वामी कंप्यूटर से संपर्क नहीं हो पा रहा। जाँचें कि वह ऑनलाइन है, फिर दोबारा कोशिश करें।",
 		"mobile.remote_sessions.unsupported": "यह कार्रवाई अभी रिमोट बातचीत में उपलब्ध नहीं है। इसे मालिक कंप्यूटर पर इस्तेमाल करें।",
+		"mobile.roles.aida": "Aida",
+		"mobile.roles.architect": "आर्किटेक्ट",
+		"mobile.roles.coder": "कोडर",
+		"mobile.roles.copy_reviewer": "सामग्री समीक्षक",
+		"mobile.roles.designer": "डिज़ाइनर",
+		"mobile.roles.librarian": "लाइब्रेरियन",
+		"mobile.roles.manager": "मैनेजर",
+		"mobile.roles.qa_tester": "QA टेस्टर",
+		"mobile.roles.reviewer": "कोड समीक्षक",
+		"mobile.roles.scout": "अन्वेषक",
+		"mobile.roles.task": "कार्य",
+		"mobile.roles.tui_designer": "TUI डिज़ाइनर",
+		"mobile.roles.ux_reviewer": "UX समीक्षक",
 		"mobile.safety.block.action": "इस व्यक्ति को ब्लॉक करें",
 		"mobile.safety.block.back": "Team Bridge पर वापस जाएँ",
 		"mobile.safety.block.confirm": "क्या {person} को ब्लॉक करें?",
@@ -19704,6 +19821,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "원격 대화",
 		"mobile.remote_sessions.unreachable": "소유자 컴퓨터에 연결할 수 없어요. 온라인 상태인지 확인한 다음 다시 시도하세요.",
 		"mobile.remote_sessions.unsupported": "원격 대화에서는 아직 이 작업을 사용할 수 없어요. 소유자 컴퓨터에서 사용하세요.",
+		"mobile.roles.aida": "아이다",
+		"mobile.roles.architect": "아키텍트",
+		"mobile.roles.coder": "코더",
+		"mobile.roles.copy_reviewer": "카피 리뷰어",
+		"mobile.roles.designer": "디자이너",
+		"mobile.roles.librarian": "Librarian",
+		"mobile.roles.manager": "매니저",
+		"mobile.roles.qa_tester": "QA 테스터",
+		"mobile.roles.reviewer": "코드 리뷰어",
+		"mobile.roles.scout": "탐색가",
+		"mobile.roles.task": "작업",
+		"mobile.roles.tui_designer": "TUI 디자이너",
+		"mobile.roles.ux_reviewer": "UX 리뷰어",
 		"mobile.safety.block.action": "사용자 차단",
 		"mobile.safety.block.back": "Team Bridge 디렉터리로 돌아가기",
 		"mobile.safety.block.confirm": "{person} 님을 차단할까요?",
@@ -21807,6 +21937,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "Conversa remota",
 		"mobile.remote_sessions.unreachable": "O computador proprietário não está acessível. Verifique se ele está online e tente novamente.",
 		"mobile.remote_sessions.unsupported": "Esta ação ainda não está disponível em conversas remotas. Use-a no computador proprietário.",
+		"mobile.roles.aida": "Aida",
+		"mobile.roles.architect": "Arquiteto",
+		"mobile.roles.coder": "Programador",
+		"mobile.roles.copy_reviewer": "Revisor de textos",
+		"mobile.roles.designer": "Designer de produto",
+		"mobile.roles.librarian": "Bibliotecária",
+		"mobile.roles.manager": "Gerente",
+		"mobile.roles.qa_tester": "Testador QA",
+		"mobile.roles.reviewer": "Revisor de código",
+		"mobile.roles.scout": "Pesquisador",
+		"mobile.roles.task": "Tarefa",
+		"mobile.roles.tui_designer": "Designer TUI",
+		"mobile.roles.ux_reviewer": "Revisor UX",
 		"mobile.safety.block.action": "Bloquear pessoa",
 		"mobile.safety.block.back": "Voltar ao Team Bridge",
 		"mobile.safety.block.confirm": "Bloquear {person}?",
@@ -23910,6 +24053,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "Удалённый разговор",
 		"mobile.remote_sessions.unreachable": "Компьютер-владелец недоступен. Убедитесь, что он в сети, и повторите попытку.",
 		"mobile.remote_sessions.unsupported": "Это действие пока недоступно в удалённых разговорах. Выполните его на компьютере-владельце.",
+		"mobile.roles.aida": "Aida",
+		"mobile.roles.architect": "Архитектор",
+		"mobile.roles.coder": "Программист",
+		"mobile.roles.copy_reviewer": "Ревьюер текстов",
+		"mobile.roles.designer": "Дизайнер",
+		"mobile.roles.librarian": "Библиотекарь",
+		"mobile.roles.manager": "Менеджер",
+		"mobile.roles.qa_tester": "Тестировщик QA",
+		"mobile.roles.reviewer": "Ревьюер",
+		"mobile.roles.scout": "Исследователь",
+		"mobile.roles.task": "Задача",
+		"mobile.roles.tui_designer": "Дизайнер TUI",
+		"mobile.roles.ux_reviewer": "Ревьюер UX",
 		"mobile.safety.block.action": "Заблокировать пользователя",
 		"mobile.safety.block.back": "Вернуться в Team Bridge",
 		"mobile.safety.block.confirm": "Заблокировать {person}?",
@@ -26013,6 +26169,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "Віддалена розмова",
 		"mobile.remote_sessions.unreachable": "Комп’ютер-власник недоступний. Переконайтеся, що він онлайн, і спробуйте ще раз.",
 		"mobile.remote_sessions.unsupported": "Ця дія поки недоступна у віддалених розмовах. Скористайтеся нею на комп’ютері-власнику.",
+		"mobile.roles.aida": "Аїда",
+		"mobile.roles.architect": "Архітектор",
+		"mobile.roles.coder": "Програміст",
+		"mobile.roles.copy_reviewer": "Рев’юер текстів",
+		"mobile.roles.designer": "Дизайнер",
+		"mobile.roles.librarian": "Librarian",
+		"mobile.roles.manager": "Менеджер",
+		"mobile.roles.qa_tester": "Тестувальник QA",
+		"mobile.roles.reviewer": "Рев’юер коду",
+		"mobile.roles.scout": "Дослідник",
+		"mobile.roles.task": "Завдання",
+		"mobile.roles.tui_designer": "Дизайнер TUI",
+		"mobile.roles.ux_reviewer": "Рев’юер UX",
 		"mobile.safety.block.action": "Заблокувати людину",
 		"mobile.safety.block.back": "Назад до Team Bridge",
 		"mobile.safety.block.confirm": "Заблокувати {person}?",
@@ -28116,6 +28285,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "دور دراز گفتگو",
 		"mobile.remote_sessions.unreachable": "مالک کمپیوٹر سے رابطہ نہیں ہو رہا۔ تصدیق کریں کہ وہ آن لائن ہے، پھر دوبارہ کوشش کریں۔",
 		"mobile.remote_sessions.unsupported": "یہ کارروائی ابھی ریموٹ گفتگو میں دستیاب نہیں ہے۔ اسے مالک کمپیوٹر پر استعمال کریں۔",
+		"mobile.roles.aida": "Aida",
+		"mobile.roles.architect": "آرکیٹیکٹ",
+		"mobile.roles.coder": "کوڈر",
+		"mobile.roles.copy_reviewer": "متن ریویور",
+		"mobile.roles.designer": "ڈیزائنر",
+		"mobile.roles.librarian": "لائبریرین",
+		"mobile.roles.manager": "منتظم",
+		"mobile.roles.qa_tester": "ٹیسٹر QA",
+		"mobile.roles.reviewer": "ریویور",
+		"mobile.roles.scout": "محقق",
+		"mobile.roles.task": "ٹاسک",
+		"mobile.roles.tui_designer": "ڈیزائنر TUI",
+		"mobile.roles.ux_reviewer": "ریویور UX",
 		"mobile.safety.block.action": "اس شخص کو بلاک کریں",
 		"mobile.safety.block.back": "واپس Team Bridge پر جائیں",
 		"mobile.safety.block.confirm": "کیا {person} کو بلاک کریں؟",
@@ -30219,6 +30401,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "Cuộc trò chuyện từ xa",
 		"mobile.remote_sessions.unreachable": "Không thể liên lạc với máy tính sở hữu phiên. Kiểm tra máy đang trực tuyến rồi thử lại.",
 		"mobile.remote_sessions.unsupported": "Thao tác này chưa khả dụng trong cuộc trò chuyện từ xa. Hãy dùng nó trên máy chủ sở hữu.",
+		"mobile.roles.aida": "Aida",
+		"mobile.roles.architect": "Kiến trúc sư",
+		"mobile.roles.coder": "Lập trình viên",
+		"mobile.roles.copy_reviewer": "Rà soát văn bản",
+		"mobile.roles.designer": "Nhà thiết kế",
+		"mobile.roles.librarian": "Thủ thư",
+		"mobile.roles.manager": "Quản lý",
+		"mobile.roles.qa_tester": "Kiểm thử QA",
+		"mobile.roles.reviewer": "Rà soát mã",
+		"mobile.roles.scout": "Nghiên cứu",
+		"mobile.roles.task": "Tác vụ",
+		"mobile.roles.tui_designer": "Nhà thiết kế TUI",
+		"mobile.roles.ux_reviewer": "Rà soát UX",
 		"mobile.safety.block.action": "Chặn người này",
 		"mobile.safety.block.back": "Quay lại Team Bridge",
 		"mobile.safety.block.confirm": "Chặn {person}?",
@@ -32322,6 +32517,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "远程对话",
 		"mobile.remote_sessions.unreachable": "无法连接会话所属电脑。请确认其在线，然后重试。",
 		"mobile.remote_sessions.unsupported": "远程对话暂不支持此操作。请在所属电脑上使用。",
+		"mobile.roles.aida": "Aida",
+		"mobile.roles.architect": "架构师",
+		"mobile.roles.coder": "程序员",
+		"mobile.roles.copy_reviewer": "文案审查员",
+		"mobile.roles.designer": "设计师",
+		"mobile.roles.librarian": "Librarian",
+		"mobile.roles.manager": "管理者",
+		"mobile.roles.qa_tester": "QA测试员",
+		"mobile.roles.reviewer": "代码审查员",
+		"mobile.roles.scout": "探索者",
+		"mobile.roles.task": "任务",
+		"mobile.roles.tui_designer": "TUI设计师",
+		"mobile.roles.ux_reviewer": "UX审查员",
 		"mobile.safety.block.action": "屏蔽此人",
 		"mobile.safety.block.back": "返回Team Bridge",
 		"mobile.safety.block.confirm": "要屏蔽{person}吗？",

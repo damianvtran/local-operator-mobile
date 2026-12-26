@@ -32,6 +32,7 @@ import type {
 	ToolState,
 	TranscriptEntry,
 } from "@/contracts";
+import { agentRoleLabel } from "@/features/session/agent-role-label";
 import { canonicalKeyOf } from "@/features/session/row-identity";
 import { t } from "@/i18n";
 import { elapsedLabel } from "@/lib/format";
@@ -811,6 +812,42 @@ function scalarArg(value: unknown): string {
 	return "";
 }
 
+/**
+ * Structured `role` + custom `label` parts for a single-target `task`/`delegate`
+ * call, or `null` when the summary is not built from those two pieces (batch
+ * `tasks` array, intent-only call, non-task tool, missing `args`).
+ *
+ * Kept in `projection.ts` beside `summaryFromToolArgs` and shared with it so the
+ * plain summary string (used by copy/accessibility/condensing, free of bidi
+ * control characters) and the headline's isolated render runs can never disagree
+ * or split a user label containing `" · "`. Dedup compares raw `label` and `agent`
+ * BEFORE localizing (`label === agent` renders `agentRoleLabel(agent)` once, never
+ * `"Codeur · coder"` or `"Codeur · Codeur"`); `args` is never mutated.
+ */
+export type TaskSummaryParts = {
+	readonly role: string;
+	readonly label: string;
+};
+
+export function taskSummaryParts(
+	toolName: string,
+	args: Record<string, unknown> | null | undefined,
+): TaskSummaryParts | null {
+	if (!args) return null;
+	const name = displayToolName(toolName).toLowerCase();
+	if (name !== "task" && name !== "delegate") return null;
+	if (Array.isArray(args.tasks) && args.tasks.length > 0) return null;
+	const label = scalarArg(args.label);
+	const agent = scalarArg(args.agent);
+	if (agent && label === agent)
+		return { role: agentRoleLabel(agent), label: "" };
+	if (label && agent && label !== agent)
+		return { role: agentRoleLabel(agent), label };
+	if (label) return { role: "", label };
+	if (agent) return { role: agentRoleLabel(agent), label: "" };
+	return null;
+}
+
 /** Derive a clean, human-readable one-line summary from structured `args`. */
 export function summaryFromToolArgs(
 	toolName: string,
@@ -847,11 +884,8 @@ export function summaryFromToolArgs(
 		if (Array.isArray(args.tasks) && args.tasks.length > 0) {
 			return `${args.tasks.length} ${args.tasks.length === 1 ? "task" : "tasks"}`;
 		}
-		const label = scalarArg(args.label);
-		const agent = scalarArg(args.agent);
-		if (label && agent && label !== agent) return `${agent} · ${label}`;
-		if (label) return label;
-		if (agent) return agent;
+		const parts = taskSummaryParts(toolName, args);
+		if (parts) return [parts.role, parts.label].filter(Boolean).join(" · ");
 		if (intent) return intent;
 	}
 	if (name === "wait") {
@@ -1268,8 +1302,11 @@ export interface SubagentRowView {
 	status: SubagentRow["status"];
 	glyph: string;
 	inkClass: string;
-	/** `agent · effort`, or whichever half exists. */
-	metadata: string;
+	/** Raw wire `agent` ID/name and `effort`. Kept unlocalized here so the
+	 *  projection stays locale-independent; `SubagentsPanel` maps `agent` through
+	 *  `agentRoleLabel` at render time under `useLocaleFrame()`. */
+	agent: string;
+	effort: string;
 	/** `null` contributes nothing: a roster with no age shows no clock, never
 	 *  `0s` (`components.md` § 17). */
 	elapsed: string | null;
@@ -1305,14 +1342,14 @@ const ACTIVE_STATUSES: ReadonlySet<SubagentRow["status"]> = new Set([
 
 export const subagentRowView = (row: SubagentRow): SubagentRowView => {
 	const tone = SUBAGENT_GLYPHS[row.status];
-	const metadata = [row.agent, row.effort].filter((part) => part.length > 0);
 	return {
 		jobId: row.job_id,
 		label: row.label,
 		status: row.status,
 		glyph: tone.glyph,
 		inkClass: tone.inkClass,
-		metadata: metadata.join(" · "),
+		agent: row.agent,
+		effort: row.effort,
 		elapsed: row.elapsed_s === null ? null : elapsedLabel(row.elapsed_s),
 		// The roster is flat with `ancestors` naming the chain; depth is its
 		// length. Capped by the renderer rather than here, so the derivation stays
