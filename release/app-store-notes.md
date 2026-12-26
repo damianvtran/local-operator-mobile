@@ -1,11 +1,9 @@
 ---
-version: 0.3.7
+version: 0.3.8
 ---
 
-Reading a session on your phone or computer now clears its notifications on both devices — plus iOS crash fixes, steadier sending, and four new languages.
+Sending a message now feels instant and steady, with a shimmering Thinking indicator instead of status lines that shift the screen while your computer wakes up.
 
-- Open an unread session on your phone to clear its unread dot and notification banners, even when the activity came from a background check-in rather than a reply to you.
-- Reading or dismissing notifications on your computer now clears matching banners from your phone and updates badges as read state syncs.
-- Fixed a keyboard-focus crash in iOS search and the message composer, and reduced drawer close flicker.
-- Messages and media keep sending safely when you switch screens or a device briefly disconnects.
-- Added Arabic with right-to-left layout, Korean, Portuguese, and Ukrainian — bringing the app to 12 languages.
+- Instant feedback: A shimmering Thinking line appears under your message right away while your computer wakes or prepares, and stays in place until the reply begins.
+- No layout jumps: Removed the Reopening line above the message box and the waiting-for-your-computer line under bubbles, so the screen no longer moves while a message is on its way.
+- Retry feedback: Tapping Retry on a message that stopped sending brings Thinking back immediately, and Discard stays available while automatic retries run.
