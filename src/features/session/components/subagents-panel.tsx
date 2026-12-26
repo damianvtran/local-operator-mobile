@@ -3,11 +3,13 @@ import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
 import { agentRoleLabel } from "@/features/session/agent-role-label";
+import { SegmentedTextRow } from "@/features/session/components/segmented-text-row";
 import { compactClauses, rosterBody } from "@/features/session/panels";
 import type {
 	SubagentProjection,
 	SubagentRowView,
 } from "@/features/session/projection";
+import { rosterSubtitleRuns } from "@/features/session/summary-segments";
 import { CONTROL, ROLE, SURFACE, state } from "@/ui/a11y";
 import { cx } from "@/ui/variants";
 
@@ -60,12 +62,16 @@ const DEPTH_INDENT_CLASSES = [
 const indentClass = (depth: number): string =>
 	DEPTH_INDENT_CLASSES[Math.min(depth, MAX_DEPTH_INDENT)] ?? "ps-4";
 
-/** Subtitle is derived at render time rather than in `subagentRowView`, so pure
- *  projection output stays locale-independent and no memoised projection can
- *  strand a stale language. Custom `agent` names pass through unchanged and an
- *  empty `effort` never leaves a trailing separator. */
-const rowMetadata = (row: SubagentRowView): string =>
-	[agentRoleLabel(row.agent), row.effort].filter(Boolean).join(" · ");
+/** Subtitle runs are derived at render time rather than in `subagentRowView`, so
+ *  pure projection output stays locale-independent and no memoised projection can
+ *  strand a stale language. Custom `agent` names pass through unchanged, an empty
+ *  `effort` never leaves a separator, and role/effort are separate atomic runs so
+ *  `TUI` never merges with `high` and custom slugs share the page's leading edge. */
+const rowSubtitleRuns = (row: SubagentRowView) =>
+	rosterSubtitleRuns({
+		roleLabel: agentRoleLabel(row.agent),
+		effort: row.effort,
+	});
 
 export const SubagentsPanel = ({
 	subagents,
@@ -80,10 +86,12 @@ export const SubagentsPanel = ({
 	 * to language frames (before the `subagents.empty` early return) so a live
 	 * locale switch repaints open rosters under memoised parents. */
 	useLocaleFrame();
-	/* The first row's rendered height, so the body's cap lands BETWEEN rows. A row
-	 * carries a label and usually a metadata line, so its height is content-driven
-	 * (44–50 pt) and only a measurement can promise the whole-row cut D12 asks for. */
-	const [rowHeight, setRowHeight] = useState<number | null>(null);
+	/* Every row's measured height (indexed by row position), not row 0 alone: rows
+	 * can differ in height at large text scales or before single-line ellipsis
+	 * settles, and a cap computed from row 0 cut row 4 to a 32 % glyph fragment
+	 * (design round 1, D3). Passing per-row heights lets `rosterBody` set the cap
+	 * to an exact cumulative row boundary. */
+	const [rowHeights, setRowHeights] = useState<readonly number[]>([]);
 	if (subagents.empty) return null;
 	/* The summary's words and counts come from `projectSubagents`, which owns the
 	 * one table keyed by every wire status: a status this panel has never heard of
@@ -91,10 +99,7 @@ export const SubagentsPanel = ({
 	const body = rosterBody({
 		viewportHeight,
 		rowCount: subagents.rows.length,
-		// Measured, not assumed: the rows are content-driven, so only the rendered
-		// height can promise that the cap lands between rows rather than through one.
-		// `undefined` before the first layout, where the estimate stands in.
-		rowPt: rowHeight ?? undefined,
+		rowHeights,
 	});
 
 	/* Compact: urgency-ordered and attention-only, open or closed (`compactClauses`):
@@ -184,14 +189,18 @@ export const SubagentsPanel = ({
 							testID={row.testID}
 						>
 							<View
-								onLayout={
-									index === 0
-										? (event) =>
-												setRowHeight(
-													Math.round(event.nativeEvent.layout.height),
-												)
-										: undefined
-								}
+								onLayout={(event) => {
+									/* Sub-pixel precision, and bail out on an unchanged value so
+									 * measuring never loops a render. */
+									const height =
+										Math.round(event.nativeEvent.layout.height * 100) / 100;
+									setRowHeights((prev) => {
+										if (prev[index] === height) return prev;
+										const next = prev.slice();
+										next[index] = height;
+										return next;
+									});
+								}}
 								className={cx(
 									"min-h-11 flex-row items-start gap-2 py-2 pe-4",
 									indentClass(row.depth),
@@ -207,11 +216,12 @@ export const SubagentsPanel = ({
 									<Text className="text-body-sm text-ink" numberOfLines={1}>
 										{row.label}
 									</Text>
-									{rowMetadata(row).length > 0 ? (
-										<Text className="text-meta text-ink-dim">
-											{rowMetadata(row)}
-										</Text>
-									) : null}
+									<SegmentedTextRow
+										runs={rowSubtitleRuns(row)}
+										className="text-meta text-ink-dim"
+										textClassName="text-meta text-ink-dim"
+										testID={`${row.testID}-subtitle`}
+									/>
 									{/* The running marker `07-subagent-drilldown` asserts by name. It is a
 									    sibling of the label rather than a wrapper, so it adds no geometry. */}
 									{row.status === "running" ? (

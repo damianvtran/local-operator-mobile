@@ -38,6 +38,15 @@ const host = vi.hoisted(() => ({
 			text: string;
 		}
 	>(),
+	viewNodes: new Map<
+		string,
+		{
+			className?: string;
+			dir?: string;
+			testID?: string;
+			text: string;
+		}
+	>(),
 	pressables: new Map<string, string | undefined>(),
 	details: {} as Record<string, SubagentDetail>,
 }));
@@ -129,6 +138,7 @@ vi.mock("react-native", () => {
 		children?: ReactNode;
 		className?: string;
 		numberOfLines?: number;
+		dir?: string;
 		"aria-hidden"?: boolean;
 		accessibilityLabel?: string;
 		testID?: string;
@@ -144,7 +154,16 @@ vi.mock("react-native", () => {
 	return {
 		Platform: { OS: "ios", select: (o: Record<string, unknown>) => o.ios },
 		useWindowDimensions: () => ({ width: 390, height: 844 }),
-		View: ({ children }: Props) => createElement("div", null, children),
+		View: ({ children, className, dir, testID }: Props) => {
+			const id = useId();
+			host.viewNodes.set(id, {
+				className,
+				dir,
+				testID,
+				text: textOf(children),
+			});
+			return createElement("div", null, children);
+		},
 		ScrollView: ({ children }: Props) => createElement("div", null, children),
 		Text: ({ children, className, numberOfLines, ...rest }: Props) => {
 			const id = useId();
@@ -310,27 +329,32 @@ const valuesWhere = (
 ): string[] =>
 	[...host.textNodes.values()].filter(match).map((entry) => entry.text);
 
-/** Row subtitles in `SubagentsPanel` carry `text-meta text-ink-dim` without
- *  `aria-hidden` (the disclosure caret shares the class but is `aria-hidden`). */
+const viewTextWhere = (
+	match: (entry: {
+		className?: string;
+		dir?: string;
+		testID?: string;
+	}) => boolean,
+): string[] =>
+	[...host.viewNodes.values()].filter(match).map((entry) => entry.text);
+
+/** Row subtitles are now isolated segment runs inside one `SegmentedTextRow`
+ *  container per row (`<testID>-subtitle`); its concatenated text is still the
+ *  exact `role · effort` line. */
 const panelSubtitles = (): string[] =>
-	valuesWhere(
-		(e) => e.className === "text-meta text-ink-dim" && e.ariaHidden !== true,
-	);
+	viewTextWhere((e) => e.testID?.endsWith("-subtitle") === true);
 
 const panelLabels = (): string[] =>
 	valuesWhere((e) => e.className === "text-body-sm text-ink");
 
-/** The `SubagentPane` status-strip metadata `<Text>` (`numberOfLines={1}`). */
+/** The `SubagentPane` status-strip metadata container (segmented runs). */
 const paneMetadata = (): string[] =>
-	valuesWhere(
-		(e) =>
-			e.className === "min-w-0 flex-1 text-meta text-ink-dim" &&
-			e.numberOfLines === 1,
-	);
+	viewTextWhere((e) => e.testID === "subagent-pane-metadata");
 
 beforeEach(() => {
 	host.store = createConfigStore({ now: () => 1 });
 	host.textNodes.clear();
+	host.viewNodes.clear();
 	host.pressables.clear();
 	host.details = {
 		"session-1:job-a": detailOf({

@@ -812,6 +812,42 @@ function scalarArg(value: unknown): string {
 	return "";
 }
 
+/**
+ * Structured `role` + custom `label` parts for a single-target `task`/`delegate`
+ * call, or `null` when the summary is not built from those two pieces (batch
+ * `tasks` array, intent-only call, non-task tool, missing `args`).
+ *
+ * Kept in `projection.ts` beside `summaryFromToolArgs` and shared with it so the
+ * plain summary string (used by copy/accessibility/condensing, free of bidi
+ * control characters) and the headline's isolated render runs can never disagree
+ * or split a user label containing `" · "`. Dedup compares raw `label` and `agent`
+ * BEFORE localizing (`label === agent` renders `agentRoleLabel(agent)` once, never
+ * `"Codeur · coder"` or `"Codeur · Codeur"`); `args` is never mutated.
+ */
+export type TaskSummaryParts = {
+	readonly role: string;
+	readonly label: string;
+};
+
+export function taskSummaryParts(
+	toolName: string,
+	args: Record<string, unknown> | null | undefined,
+): TaskSummaryParts | null {
+	if (!args) return null;
+	const name = displayToolName(toolName).toLowerCase();
+	if (name !== "task" && name !== "delegate") return null;
+	if (Array.isArray(args.tasks) && args.tasks.length > 0) return null;
+	const label = scalarArg(args.label);
+	const agent = scalarArg(args.agent);
+	if (agent && label === agent)
+		return { role: agentRoleLabel(agent), label: "" };
+	if (label && agent && label !== agent)
+		return { role: agentRoleLabel(agent), label };
+	if (label) return { role: "", label };
+	if (agent) return { role: agentRoleLabel(agent), label: "" };
+	return null;
+}
+
 /** Derive a clean, human-readable one-line summary from structured `args`. */
 export function summaryFromToolArgs(
 	toolName: string,
@@ -848,17 +884,8 @@ export function summaryFromToolArgs(
 		if (Array.isArray(args.tasks) && args.tasks.length > 0) {
 			return `${args.tasks.length} ${args.tasks.length === 1 ? "task" : "tasks"}`;
 		}
-		const label = scalarArg(args.label);
-		const agent = scalarArg(args.agent);
-		// Compare raw `label !== agent` before localizing so `label === agent` (both
-		// `"coder"`) dedups to the single localized role label rather than
-		// `"Coder · coder"`, and custom labels/tasks stay verbatim. Never write back
-		// into `args`: `agent` is the canonical wire ID sent to the runtime.
-		if (agent && label === agent) return agentRoleLabel(agent);
-		if (label && agent && label !== agent)
-			return `${agentRoleLabel(agent)} · ${label}`;
-		if (label) return label;
-		if (agent) return agentRoleLabel(agent);
+		const parts = taskSummaryParts(toolName, args);
+		if (parts) return [parts.role, parts.label].filter(Boolean).join(" · ");
 		if (intent) return intent;
 	}
 	if (name === "wait") {

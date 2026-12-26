@@ -39,6 +39,7 @@ import {
 } from "@/features/session/bridge-row";
 import { LiveGlyph } from "@/features/session/components/live-glyph";
 import { Markdown } from "@/features/session/components/markdown";
+import { SegmentedTextRow } from "@/features/session/components/segmented-text-row";
 import {
 	SelectableLeafText,
 	SelectableMessage,
@@ -66,11 +67,13 @@ import {
 	diffLineTone,
 	displayToolName,
 	hasToolDetails,
+	taskSummaryParts,
 	toolDetailBlocks,
 	toolElapsed,
 	toolGlyph,
 	toolRowSummary,
 } from "@/features/session/projection";
+import { taskSummaryRuns } from "@/features/session/summary-segments";
 import { t } from "@/i18n";
 import { ROLE, toolRowToggleId } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -302,6 +305,25 @@ export const ToolRow = ({
 	const headline = isBridge
 		? bridgeRowSummary(entry, bridgeCopy, bridge)
 		: cleanSummary;
+	/* Only a `task`/`delegate` row whose rendered headline IS the structured args
+	 * summary gets role/label segment runs: a server-authored free-text summary, a
+	 * batch `tasks` count or an intent fallback stays one verbatim string. Custom
+	 * labels containing `" · "` are never split — segments come from args, not
+	 * from slicing `headline`. */
+	const taskParts = (() => {
+		const toolKind = displayToolName(entry.tool_name).toLowerCase();
+		if (isBridge || (toolKind !== "task" && toolKind !== "delegate"))
+			return null;
+		const rawArgs = entry.details?.args;
+		const args =
+			rawArgs !== null && typeof rawArgs === "object" && !Array.isArray(rawArgs)
+				? (rawArgs as Record<string, unknown>)
+				: null;
+		const parts = taskSummaryParts(entry.tool_name, args);
+		if (parts === null) return null;
+		const derived = [parts.role, parts.label].filter(Boolean).join(" · ");
+		return derived !== "" && cleanSummary === derived ? parts : null;
+	})();
 	const cardTitle = bridgeCardHeadline(bridgeCopy);
 	/* The chip's share of the row is a width decision the relay makes with
 	 * container queries; RN has none, so it is measured here (D3). */
@@ -572,20 +594,32 @@ export const ToolRow = ({
 										{displayName}
 									</Text>
 								)}
-								<Text
-									className={cx(
-										"min-w-0 flex-1 text-trace text-ink-dim",
-										isBridge && bridgeOutcome !== null && "min-w-[4.5rem]",
-										/* A bridge row leads with an icon, which has no text
-										 *  baseline: without this the line's baseline — the one
-										 *  the outside glyph keys to (`TRACE_GLYPH_ROW_CLASS`)
-										 *  — would be synthesised from the icon's bottom edge. */
-										isBridge && "self-baseline",
-									)}
-									numberOfLines={1}
-								>
-									{headline}
-								</Text>
+								{taskParts !== null ? (
+									/* Outer container carries composed page direction so role and
+									 * custom label share `task`'s leading edge and custom labels
+									 * tail-ellipsize in their own LTR run (`Audit bill…`). */
+									<SegmentedTextRow
+										runs={taskSummaryRuns(taskParts)}
+										className="min-w-0 flex-1 text-trace text-ink-dim"
+										textClassName="text-trace text-ink-dim"
+										testID="tool-row-task-summary"
+									/>
+								) : (
+									<Text
+										className={cx(
+											"min-w-0 flex-1 text-trace text-ink-dim",
+											isBridge && bridgeOutcome !== null && "min-w-[4.5rem]",
+											/* A bridge row leads with an icon, which has no text
+											 *  baseline: without this the line's baseline — the one
+											 *  the outside glyph keys to (`TRACE_GLYPH_ROW_CLASS`)
+											 *  — would be synthesised from the icon's bottom edge. */
+											isBridge && "self-baseline",
+										)}
+										numberOfLines={1}
+									>
+										{headline}
+									</Text>
+								)}
 
 								{bridgeOutcome !== null &&
 								!deliveryOnOwnLine &&

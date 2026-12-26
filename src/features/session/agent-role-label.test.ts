@@ -81,6 +81,11 @@ describe("agentRoleLabel", () => {
 			"Coder",
 			"qa_tester",
 			"coder ",
+			// Prototype keys and team-prefixed slugs must also pass through untouched.
+			"__proto__",
+			"constructor",
+			"toString",
+			"team:foo",
 		];
 		for (const input of passthrough) {
 			expect(agentRoleLabel(input)).toBe(input);

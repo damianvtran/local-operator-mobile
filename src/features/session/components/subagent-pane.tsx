@@ -14,6 +14,7 @@ import { composerChipLabels } from "@/features/session/chip-labels";
 import { Composer } from "@/features/session/components/composer";
 import { SessionRunSettingsSheet } from "@/features/session/components/model-sheet";
 import { PendingEchoRows } from "@/features/session/components/pending-echo-row";
+import { SegmentedTextRow } from "@/features/session/components/segmented-text-row";
 import { TodosPanel } from "@/features/session/components/todos-panel";
 import { TranscriptList } from "@/features/session/components/transcript-list";
 import { UserMessageClamp } from "@/features/session/components/user-message-clamp";
@@ -34,6 +35,7 @@ import {
 	subagentRegionRoom,
 } from "@/features/session/subagent-prompt";
 import { subagentBadge } from "@/features/session/subagent-status";
+import { paneMetadataRuns } from "@/features/session/summary-segments";
 import { useComposer } from "@/features/session/use-composer";
 import type { SessionRuntime } from "@/features/session/use-session";
 import { useSubagentRuntime } from "@/features/session/use-subagent-runtime";
@@ -546,14 +548,16 @@ export const SubagentPane = ({
 					{/* The child's own metadata: which agent it is, at which effort, on
 					    which model. A roster row can only carry the first two. */}
 					{detail !== null ? (
-						<Text
+						<SegmentedTextRow
+							runs={paneMetadataRuns({
+								roleLabel: agentRoleLabel(detail.agent),
+								effort: detail.effort,
+								modelLabel: detail.model_label,
+							})}
 							className="min-w-0 flex-1 text-meta text-ink-dim"
-							numberOfLines={1}
-						>
-							{[agentRoleLabel(detail.agent), detail.effort, detail.model_label]
-								.filter((part) => part.length > 0)
-								.join(" · ")}
-						</Text>
+							textClassName="text-meta text-ink-dim"
+							testID="subagent-pane-metadata"
+						/>
 					) : null}
 				</View>
 			</View>

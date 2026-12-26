@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { SessionProjection, TranscriptEntry } from "@/contracts";
+import { agentRoleLabel } from "@/features/session/agent-role-label";
 import {
 	classifyEntry,
 	diffCounts,
@@ -18,6 +19,7 @@ import {
 	streamingRowId,
 	subagentRowView,
 	summaryFromToolArgs,
+	taskSummaryParts,
 	toLines,
 	toolDetailBlocks,
 	toolElapsed,
@@ -958,6 +960,57 @@ describe("task/delegate tool summaries localize built-in agents only", () => {
 		} finally {
 			catalogue["mobile.roles.coder"] = original;
 		}
+	});
+});
+
+describe("taskSummaryParts (D4 structured task summary parts)", () => {
+	afterEach(() => resetLocaleSource());
+
+	it("splits role and custom label in ar/ur while keeping label verbatim and args unmutated", () => {
+		for (const locale of ["ar", "ur"]) {
+			setLocaleSource(() => locale);
+			const args = { agent: "copy-reviewer", label: "Audit billing copy" };
+			const before = structuredClone(args);
+			const parts = taskSummaryParts("task", args);
+			expect(parts).toEqual({
+				role: agentRoleLabel("copy-reviewer"),
+				label: "Audit billing copy",
+			});
+			expect(parts?.role).not.toBe("copy-reviewer");
+			expect(summaryFromToolArgs("task", args)).toBe(
+				`${parts?.role} · Audit billing copy`,
+			);
+			expect(args).toEqual(before);
+		}
+	});
+
+	it("preserves label === agent dedup before localizing in ar/ur", () => {
+		for (const locale of ["ar", "ur"]) {
+			setLocaleSource(() => locale);
+			for (const slug of ["reviewer", "coder"]) {
+				const parts = taskSummaryParts("task", { agent: slug, label: slug });
+				expect(parts).toEqual({ role: agentRoleLabel(slug), label: "" });
+				expect(summaryFromToolArgs("task", { agent: slug, label: slug })).toBe(
+					agentRoleLabel(slug),
+				);
+			}
+		}
+	});
+
+	it("keeps a label containing ' · ' whole and returns null for non-role+label summaries", () => {
+		setLocaleSource(() => "ar");
+		expect(
+			taskSummaryParts("delegate", {
+				agent: "my-custom-bot",
+				label: "Audit A · part B",
+			}),
+		).toEqual({ role: "my-custom-bot", label: "Audit A · part B" });
+		expect(
+			taskSummaryParts("task", { tasks: [{ agent: "coder" }] }),
+		).toBeNull();
+		expect(taskSummaryParts("task", { intent: "Fallback brief" })).toBeNull();
+		expect(taskSummaryParts("bash", { agent: "coder", label: "x" })).toBeNull();
+		expect(taskSummaryParts("task", null)).toBeNull();
 	});
 });
 

@@ -71,6 +71,57 @@ describe("the roster body's bound", () => {
 			1,
 		);
 	});
+
+	it("lands the cap on an exact cumulative row boundary when measured row heights differ (D3)", () => {
+		/* Narrow 320×700 `fr` shape from design round 1 D3: row 0 rendered at 53.1 pt,
+		 * rows 1–3 grew to 70 pt (before single-line subtitle, or under residual font
+		 * metric differences). Row 0's height alone (53.1) gives maxHeight 212.4 for
+		 * 4 rows while row 3's bottom is 263.1 — slicing row 4 to a fragment. */
+		const heights = [53.1, 70, 70, 70];
+		const legacy = rosterBody({
+			viewportHeight: 700,
+			rowCount: 4,
+			rowPt: 53.1,
+		});
+		// Negative control: the old row-0-only multiple really cuts inside row 3
+		// (row 3 spans [193.1, 263.1] while legacy cap is 4 * 53.1 = 212.4).
+		const row3Top = 53.1 + 70 + 70;
+		expect(legacy.maxHeight).toBeGreaterThan(row3Top);
+		expect(legacy.maxHeight).toBeLessThan(row3Top + 70);
+
+		const body = rosterBody({
+			viewportHeight: 700,
+			rowCount: 4,
+			rowHeights: heights,
+		});
+		// Cap = round(700 * 0.35) = 245 -> first 3 rows sum to 193.1, row 3 starts there.
+		expect(body.visibleRows).toBe(3);
+		expect(body.maxHeight).toBeCloseTo(193.1, 6);
+		expect(body.hiddenRows).toBe(1);
+
+		// Every row is either 100% above the cap or starts AT/AFTER it: no partial row.
+		let top = 0;
+		heights.forEach((h, i) => {
+			const bottom = top + h;
+			const fullyAbove = bottom <= body.maxHeight + 1e-9;
+			const fullyBelow = top >= body.maxHeight - 1e-9;
+			expect(fullyAbove || fullyBelow, `row ${i}`).toBe(true);
+			if (i < body.visibleRows) expect(fullyAbove).toBe(true);
+			top = bottom;
+		});
+	});
+
+	it("fills unmeasured row slots with the estimate until they lay out", () => {
+		const body = rosterBody({
+			viewportHeight: 700,
+			rowCount: 3,
+			rowPt: 50,
+			rowHeights: [60, undefined],
+		});
+		// Prefix sums: 0, 60, 110, 160 — all 3 fit under cap 245.
+		expect(body.maxHeight).toBe(160);
+		expect(body.hiddenRows).toBe(0);
+	});
 });
 
 describe("the compact subagents header", () => {
