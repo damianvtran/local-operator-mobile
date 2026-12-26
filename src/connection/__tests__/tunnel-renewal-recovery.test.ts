@@ -24,6 +24,56 @@ const tokens = {
 	expires_in: 300,
 };
 
+it("a standby neither starts nor joins grant renewal and a refused hint never signs out Send", async () => {
+	const ready = { ...expired(), grantExpiresAt: Date.now() + 300_000 };
+	let current = expired();
+	const renewal = Promise.withResolvers<TunnelSession>();
+	let interactive = 0;
+	let refreshed = 0;
+	const observed: number[] = [];
+	const paths: string[] = [];
+	const client = createRelayClient({
+		route: { mode: "radient", hostname, tunnelId: "synthetic-computer" },
+		currentTunnelSession: () => current,
+		tunnelSession: () => {
+			interactive++;
+			return renewal.promise;
+		},
+		refreshTunnelSession: async () => {
+			refreshed++;
+		},
+		onResponse: ({ status }) => {
+			observed.push(status);
+		},
+		fetchImpl: async (url, init) => {
+			const path = new URL(String(url)).pathname;
+			paths.push(path);
+			expect(new Headers(init?.headers).has("cookie")).toBe(true);
+			return path === "/api/sessions/warm"
+				? new Response(null, {
+						status: 401,
+						headers: { "X-Radient-Login": "needed" },
+					})
+				: Response.json({ ok: true, pid: 123, session_id: "abcdef012345" });
+		},
+	});
+	const hint = () => client.warmSession(new AbortController().signal, () => {});
+	await expect(hint()).rejects.toMatchObject({ kind: "rejected" });
+	expect(interactive).toBe(0);
+	expect(paths).toEqual([]);
+	const start = client.startSession({});
+	await expect(hint()).rejects.toMatchObject({ kind: "rejected" });
+	current = ready;
+	await expect(hint()).rejects.toMatchObject({ status: 401 });
+	expect(interactive).toBe(1);
+	expect(refreshed).toBe(0);
+	expect(observed).toEqual([]);
+	renewal.resolve(ready);
+	await expect(start).resolves.toMatchObject({ session_id: "abcdef012345" });
+	expect(paths).toEqual(["/api/sessions/warm", "/api/sessions/start"]);
+	expect(observed).toEqual([200]);
+});
+
 // The foreground owner calls usableSession WITHOUT a request signal. List and
 // transcript opens then join that flight, so their own timeouts cannot retire it.
 describe("tunnel renewal recovery over HTTP", () => {
