@@ -2,7 +2,9 @@ import { useIsFocused, useRouter } from "expo-router";
 import { memo, useEffect, useMemo } from "react";
 import { ScrollView, Text, View, type ViewStyle } from "react-native";
 import type { TranscriptEntry } from "@/contracts";
+import type { HomeHeaderFactsUpdate } from "@/features/home/home-session-header";
 import { startupLiveBarLabel } from "@/features/home/start-targets";
+import { blockingPending } from "@/features/session/asks";
 import {
 	ChecklistContext,
 	useSessionChecklist,
@@ -12,6 +14,7 @@ import type { SupplementClient } from "@/features/session/components/supplement-
 import { tailSpacingTier } from "@/features/session/components/trace-rail";
 import { TranscriptList } from "@/features/session/components/transcript-list";
 import { LiveTurnBar } from "@/features/session/components/turn-bar";
+import { headerHealth } from "@/features/session/health";
 import type { ImageLoader } from "@/features/session/image-cache";
 import type { LiveBarSpec } from "@/features/session/live-bar";
 import {
@@ -166,6 +169,8 @@ export function StartupTranscript({
 	onWitness,
 	onPutBack,
 	startingAs = null,
+	onHeaderFacts,
+	headerComputerId = null,
 }: {
 	sessionId: string;
 	onStreaming: (running: boolean) => void;
@@ -179,6 +184,12 @@ export function StartupTranscript({
 	onPutBack?: (commandId: string) => void;
 	/** See `StartupPendingTail`. */
 	startingAs?: string | null;
+	/** Reports primitive header facts to Home so Home can swap its device chip
+	 *  for the named session header using THIS component's one `useSessionRuntime`
+	 *  (never a second subscription for the header). Optional for non-Home hosts. */
+	onHeaderFacts?: (update: HomeHeaderFactsUpdate) => void;
+	/** Computer scope (`tunnelId`) tagging reported facts across computer switches. */
+	headerComputerId?: string | null;
 }) {
 	const focused = useIsFocused();
 	const runtime = useSessionRuntime(sessionId, focused);
@@ -188,6 +199,62 @@ export function StartupTranscript({
 		onLiveTeam?.(liveTeam);
 	}, [liveTeam, onLiveTeam]);
 	useEffect(() => () => onLiveTeam?.(null), [onLiveTeam]);
+	/* Derived primitives from the ONE runtime above. `headerTitle` is trimmed so
+	 *  the effect's non-empty meaning and Home's equality bailout agree on what
+	 *  counts as named. `working` is NOT repeated here: it is `runtime.streaming`,
+	 *  which `onStreaming` below already reports to Home. */
+	const headerProjection = runtime.projection;
+	const headerTitle = (headerProjection?.conversation_name ?? "").trim();
+	const headerHealthState = headerHealth(headerProjection, runtime.link);
+	const headerDegraded = headerProjection?.degraded === true;
+	/* Same `waiting` as the resumed header (`app/(app)/session/[id].tsx`): gate on
+	 *  `turnActionsReady` so a retained frame's stale ask never reads "Waiting for
+	 *  you", and use `blockingPending` so mirrored `asks` cards aren't counted twice. */
+	const headerWaiting =
+		runtime.turnActionsReady &&
+		blockingPending(
+			headerProjection?.pending ?? null,
+			headerProjection?.asks,
+		) !== null;
+	/* Depend ONLY on the primitive facts (plus identity tags and the stable
+	 *  callback): `projection`, `runtime` and `entries` change on every streamed
+	 *  token and would otherwise report to — and re-render — Home on each chunk. */
+	useEffect(() => {
+		if (onHeaderFacts === undefined) return;
+		onHeaderFacts({
+			type: "report",
+			facts: {
+				sessionId,
+				computerId: headerComputerId ?? null,
+				title: headerTitle,
+				health: headerHealthState,
+				waiting: headerWaiting,
+				degraded: headerDegraded,
+			},
+		});
+	}, [
+		sessionId,
+		headerComputerId,
+		headerTitle,
+		headerHealthState,
+		headerWaiting,
+		headerDegraded,
+		onHeaderFacts,
+	]);
+	/* Cleanup lives in its own identity-scoped effect rather than on the report
+	 *  effect above: a shared effect cleanup would fire `clear` before every new
+	 *  `report` whenever title/health/waiting changed, dropping Home's facts to
+	 *  null (chip flash) between primitive updates instead of one clean report. */
+	useEffect(() => {
+		if (onHeaderFacts === undefined) return;
+		return () => {
+			onHeaderFacts({
+				type: "clear",
+				sessionId,
+				computerId: headerComputerId ?? null,
+			});
+		};
+	}, [sessionId, headerComputerId, onHeaderFacts]);
 	const router = useRouter();
 	const openTopLevel = useOpenTopLevel();
 	const entries: readonly TranscriptEntry[] = runtime.entries;
