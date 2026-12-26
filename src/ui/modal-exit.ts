@@ -113,13 +113,13 @@ const othersOpenCount = (scope: ModalScope | null | undefined): number =>
  * @param animateOut Start the exit; call `done` when it finishes (or is
  *   interrupted). Must be safe to call while the entry is still running.
  * @param reset Put the animated values back to "closed" without animating —
- *   called ONLY in a passive effect AFTER the commit that hands `<Modal>`
+ *   called ONLY in a passive effect AFTER the commit that hands `Modal`
  *   `visible=false` (`exiting` already `false`), before `onHidden`, never while
  *   an exit is still showing. On native-driver `Animated.Value`s (e.g. `Sheet`'s
  *   `drop.setValue(0)`), resetting while `exiting` is still committed `true`
  *   updates the mounted view immediately and pops the card back on screen for
- *   the frames before React commits `<Modal visible={false}>`. Still called on
- *   a closed mount, never for a modal reopened before `<Modal>` hid.
+ *   the frames before React commits `Modal` `visible={false}`. Still called on
+ *   a closed mount, never for a modal reopened before `Modal` hid.
  * @param ownScope This modal's `ModalScope` holder from `useModalStackEntry`,
  *   when the caller registers one. On the close render self is still in the
  *   stack (its passive cleanup runs later); passing `ownScope` excludes self
@@ -208,7 +208,7 @@ export const useModalExit = (input: {
 			clearTimeout(fallback);
 			unsubscribe();
 			/* Do NOT `reset()` here: `exiting` is still `true` in the committed
-			 * tree and `<Modal>` is still shown until React commits the update
+			 * tree and `Modal` is still shown until React commits the update
 			 * scheduled below. `reset` runs in the post-hide effect on `hides`. */
 			setHides((count) => count + 1);
 			setCloseState((state) =>
@@ -238,7 +238,7 @@ export const useModalExit = (input: {
 	useEffect(() => {
 		if (hides === reported.current) return;
 		reported.current = hides;
-		/* Reopened before this effect ran: `<Modal>` never committed hidden and
+		/* Reopened before this effect ran: `Modal` never committed hidden and
 		 * the entry animation owns the values now — neither reset nor report. */
 		if (input.visible || exiting) return;
 		latest.current.reset();

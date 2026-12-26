@@ -448,13 +448,13 @@ describe("useModalExit onHidden", () => {
  * WHY `reset()` must never run inside `finish()`: `Sheet`'s `reset` writes
  * `drop.setValue(0)` on a native-driver `Animated.Value`, which updates the
  * mounted native view IMMEDIATELY. While `exiting` is still `true` in the
- * committed tree (`<Modal visible={visible || exiting}>` is still `true`), that
+ * committed tree (`Modal` `visible={visible || exiting}` is still `true`), that
  * pops the sheet card back on screen at its resting position for the frames
  * before React commits `exiting=false` — the drawer "flicker back on screen".
  *
  * So `reset()` must run only in a passive effect AFTER the commit that hands
- * `<Modal>` `visible=false` (`exiting === false`), before `onHidden`, and never
- * when a reopen meant `<Modal>` was never hidden.
+ * `Modal` `visible=false` (`exiting === false`), before `onHidden`, and never
+ * when a reopen meant `Modal` was never hidden.
  */
 describe("useModalExit post-hide reset ordering", () => {
 	let dom: DomShim | null = null;
@@ -509,7 +509,7 @@ describe("useModalExit post-hide reset ordering", () => {
 	/* `lastIndexOf("render:false")`: a close render's render-phase state
 	 * adjustment re-invokes Probe once with the previous `closeState` before
 	 * committing `exiting=true`, which also pushes an uncommitted `"render:false"`.
-	 * The render that actually released `<Modal>` is the LAST `"render:false"`
+	 * The render that actually released `Modal` is the LAST `"render:false"`
 	 * after the final `"render:true"`. */
 	const expectResetAfterModalHide = () => {
 		expect(last()).toBe(false);
