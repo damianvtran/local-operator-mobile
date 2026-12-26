@@ -372,6 +372,42 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 			}
 		},
 	);
+	it("keeps the exact first send while probing another SID, refocusing and opening New", async () => {
+		const entered = Promise.withResolvers<void>();
+		const start = Promise.withResolvers<{ session_id: string }>();
+		const relay = {
+			startSession: vi.fn(() => {
+				entered.resolve();
+				return start.promise;
+			}),
+		} as unknown as RelayEndpoints;
+		const runtime = await import("./startup-runtime");
+		const owner = await runtime.openStartup(auth(), relay);
+		await owner.configure({ cwd: "/fixture" });
+		const image = { mime_type: "image/png", data_b64: "Yg==" };
+		owner.edit("first", [image]);
+		await owner.enqueue();
+		await entered.promise;
+		const queued = owner.snapshot().queue[0];
+		owner.detach();
+		expect(
+			await runtime.startupForSession(auth(), relay, "different"),
+		).toBeNull();
+		expect(await runtime.openStartup(auth(), relay)).toBe(owner);
+		owner.resume();
+		const fresh = await runtime.openStartup(auth(), relay, true);
+		fresh.edit("next", []);
+		start.resolve({ session_id: "exact" });
+		await owner.settled();
+		expect(relay.startSession).toHaveBeenCalledOnce();
+		expect(owner.snapshot().delivered).toEqual([queued]);
+		expect(queued).toMatchObject({ text: "first", images: [image] });
+		expect(fresh.snapshot()).toMatchObject({
+			sessionId: null,
+			draft: { text: "next" },
+		});
+		expect(await runtime.startupForSession(auth(), relay, "exact")).toBe(owner);
+	});
 	it.each(["route", "support", "auth"])(
 		"withdraws %s while start credentials resolve, before physical fetch",
 		async (reason) => {
@@ -410,6 +446,42 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 			expect(startup.snapshot().queue[0]?.text).toBe("keep");
 		},
 	);
+	it("retries a legacy pre-fetch credential fault only on an explicit gesture", async () => {
+		const { RelayEndpoints } = await import("@/relay/endpoints");
+		const { RelayHttpClient } = await import("@/relay/http");
+		const runtime = await import("./startup-runtime");
+		let first = true;
+		const fetchImpl = vi.fn(async () =>
+			Response.json({ ok: true, pid: 1, session_id: "exact" }),
+		);
+		const relay = new RelayEndpoints(
+			new RelayHttpClient({
+				baseUrl: "http://127.0.0.1:1",
+				fetchImpl,
+				auth: async () => {
+					if (first) {
+						first = false;
+						throw new Error("no credential");
+					}
+					return { credentials: "omit", origin: null, cookie: null };
+				},
+			}),
+		);
+		const owner = await runtime.openStartup(auth(), relay);
+		await owner.configure({ cwd: "/fixture" });
+		owner.edit("keep", []);
+		await owner.enqueue();
+		await owner.settled();
+		expect(owner.snapshot().phase).toBe("refused");
+		owner.detach();
+		owner.resume();
+		await owner.settled();
+		expect(fetchImpl).not.toHaveBeenCalled();
+		await owner.retry();
+		await owner.settled();
+		expect(fetchImpl).toHaveBeenCalledOnce();
+		expect(owner.snapshot().delivered).toHaveLength(1);
+	});
 	it("uses only a live v1 receipt, with the original body after a transient lost response", async () => {
 		const bodies: unknown[] = [];
 		const relay = {

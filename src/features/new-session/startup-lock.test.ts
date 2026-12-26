@@ -42,12 +42,13 @@ vi.mock("@/features/session/draft-recovery", () => ({
 let owner: StartupCoordinator;
 vi.mock("./startup-runtime", () => ({ openStartup: async () => owner }));
 
-it("AppState inactive then background between Start and command does not cancel Send", async () => {
+it.each(["lock", "leave", "early"])("send through %s", async (action) => {
 	const dom = installDomShim();
 	const root = createRoot(dom.container as Element);
 	const start = Promise.withResolvers<{ session_id: string }>();
 	const entered = Promise.withResolvers<void>();
 	const sent: string[] = [];
+	const accepted = vi.fn();
 	owner = new StartupCoordinator(auth.scope, {
 		store: { load: async () => null, save: async () => {} },
 		uuid: () => "00000000-0000-4000-8000-000000000001",
@@ -70,14 +71,17 @@ it("AppState inactive then background between Start and command does not cancel 
 		await act(async () => root.render(createElement(Home)));
 		await act(async () => {
 			view.setText("test message");
-			view.send();
-			await entered.promise;
-			change("inactive");
-			change("background");
+			view.send(accepted);
+			if (action !== "early") await entered.promise;
+			if (action === "lock") {
+				change("inactive");
+				change("background");
+			} else root.unmount();
 			start.resolve({ session_id: "exact" });
 			await owner.settled();
 		});
 		expect(sent).toEqual(["test message"]);
+		expect(accepted).toHaveBeenCalledTimes(action === "early" ? 0 : 1);
 		await act(async () => {
 			change("active");
 			await owner.settled();

@@ -430,6 +430,20 @@ export const promptImage = (
 	return { data_b64: toBase64(bytes), mime_type: mime };
 };
 
+/** Image assets are part of the instruction, not a best-effort preview. */
+export async function readPromptImage(
+	asset: LibraryAsset,
+	client: Pick<RelayEndpoints, "libraryContent">,
+) {
+	if (asset.kind !== "image") return null;
+	const image = promptImage(
+		asset,
+		(await client.libraryContent(asset.id)).bytes,
+	);
+	if (!image) throw new Error("unavailable image");
+	return image;
+}
+
 /** Base64 without `Buffer` (which does not exist on native). Mirrors
  *  `features/session/runtime.ts`'s helper; kept local so this module stays
  *  importable by the Node suite without pulling in the session runtime. */

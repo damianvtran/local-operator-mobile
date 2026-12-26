@@ -63,7 +63,9 @@ export function useStartup(
 	);
 	const { relay } = useConnection();
 	const client = relay();
+	type Visit = { owner: StartupCoordinator | null };
 	const [owner, setOwner] = useState<{
+		visit: Visit;
 		auth: StartupAuthorization;
 		coordinator: StartupCoordinator;
 	} | null>(null);
@@ -72,9 +74,9 @@ export function useStartup(
 	const localRef = useRef(local);
 	const typedLocally = useRef(false);
 	const previousAuth = useRef(authorization);
-	// New can replace the owner without remounting Home. Focus cleanup must
-	// retire the current send, not the owner captured on the first render.
-	const visit = useRef<{ owner: StartupCoordinator | null } | null>(null);
+	// A stale opener or callback must not detach, send or dismiss the keyboard
+	// in a later visit, even when both share one provisional identity.
+	const visit = useRef<Visit | null>(null);
 	const active =
 		owner !== null &&
 		owner.auth.scope === authorization?.scope &&
@@ -107,7 +109,7 @@ export function useStartup(
 			// replacing its ordinary auth generation or resetting in-flight typing.
 			void recoveryRevision;
 			let live = true;
-			const currentVisit: { owner: StartupCoordinator | null } = {
+			const currentVisit: Visit = {
 				owner: null,
 			};
 			visit.current = currentVisit;
@@ -127,17 +129,18 @@ export function useStartup(
 							if (live) setOwner(null);
 							return;
 						}
-						if (!live) {
-							next.pause();
-							return;
-						}
+						if (!live || getStartupAuthorization() !== authorization) return;
 						currentVisit.owner = next;
 						if (typedLocally.current) {
 							next.edit(localRef.current.text, localRef.current.images);
 							typedLocally.current = false;
 						}
 						setOpeningError(null);
-						setOwner({ auth: authorization, coordinator: next });
+						setOwner({
+							auth: authorization,
+							coordinator: next,
+							visit: currentVisit,
+						});
 						next.resume(AppState.currentState === "active");
 					})
 					.catch(() => {
@@ -150,7 +153,7 @@ export function useStartup(
 			return () => {
 				live = false;
 				subscription.remove();
-				currentVisit.owner?.pause();
+				currentVisit.owner?.detach();
 				visit.current = null;
 			};
 		}, [authorization, client, sessionId, recoveryRevision]),
@@ -159,8 +162,14 @@ export function useStartup(
 	useEffect(() => {
 		if (coordinator && selection) void coordinator.configure(selection);
 	}, [coordinator, selection]);
-	const configure = (next: StartSessionRequest) =>
-		coordinator?.configure(next, true) ?? Promise.resolve();
+	const ownsVisit = () =>
+		owner?.visit === visit.current &&
+		visit.current?.owner === coordinator &&
+		getStartupAuthorization() === authorization;
+	const configure = (next: StartSessionRequest, picked = false) =>
+		ownsVisit() && coordinator
+			? coordinator.configure(next, picked || "sync")
+			: Promise.resolve();
 
 	const edit = (text: string, images: PromptImage[]) => {
 		if (authorization !== getStartupAuthorization()) return;
@@ -194,18 +203,22 @@ export function useStartup(
 			);
 		},
 		send: (onAccepted?: () => void) => {
-			if (coordinator) void coordinator.enqueue(onAccepted);
-			else
+			if (coordinator) {
+				if (ownsVisit())
+					void coordinator.enqueue(() => {
+						if (ownsVisit()) onAccepted?.();
+					});
+			} else
 				setOpeningError(
 					"Waiting for a safe connection. Your draft is still here.",
 				);
 		},
 		configure,
 		retry: () => {
-			if (coordinator) void coordinator.retry();
+			if (coordinator && ownsVisit()) void coordinator.retry();
 		},
 		sendInNewChat: () => {
-			if (coordinator) void coordinator.retry(true);
+			if (coordinator && ownsVisit()) void coordinator.retry(true);
 		},
 		/* UX U1 recovery: a queue that cannot drain is the reader's text, so it goes
 		 * back to the editor (or is discarded) on their word, never silently. */
@@ -225,8 +238,12 @@ export function useStartup(
 			)
 				return;
 			currentVisit.owner = next;
-			setOwner({ auth: authorization, coordinator: next });
+			setOwner({ auth: authorization, coordinator: next, visit: currentVisit });
 			next.resume(AppState.currentState === "active");
+			return () =>
+				visit.current === currentVisit &&
+				currentVisit.owner === next &&
+				getStartupAuthorization() === authorization;
 		},
 	};
 }

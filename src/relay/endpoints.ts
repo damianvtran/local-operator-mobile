@@ -37,7 +37,12 @@ import {
 	parsePayload,
 	safeParseJsonPayload,
 } from "../contracts";
-import { isRelayError, malformedFrameError, type RelayError } from "./errors";
+import {
+	isRelayError,
+	malformedFrameError,
+	type RelayError,
+	START_RECEIPT_SID,
+} from "./errors";
 import type { RelayHttpClient, RelayStreamResponse } from "./http";
 import {
 	checkInlineImages,
@@ -91,6 +96,7 @@ export interface TransferRequest {
 /** A creation key is transport identity, never an editable picker field. */
 export type StartupRequest = StartSessionRequest & {
 	create_request_id?: string;
+	accept_starting?: true;
 };
 export interface StartSessionRequest {
 	cwd?: string;
@@ -1833,6 +1839,13 @@ export class RelayEndpoints {
 			beforeDispatch: options?.beforeDispatch,
 			timeoutMs: options?.timeoutMs,
 		});
+		if (
+			created.starting &&
+			(!request.create_request_id ||
+				!request.accept_starting ||
+				!START_RECEIPT_SID.test(created.session_id))
+		)
+			throw malformedFrameError("unsolicited starting receipt", null);
 		// The first photo can precede the list frame for this local session.
 		this.startedHere.add(created.session_id);
 		return created;

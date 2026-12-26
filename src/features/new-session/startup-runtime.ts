@@ -334,6 +334,7 @@ function dependencies(
 			if (owner) void mirrorOrdinaryDraft(owner, key, auth);
 		},
 		uuid: randomUUID,
+		client,
 		isCurrent: () => current(auth),
 		/* Through the agent/team gate (`start-targets.ts` `gatedStart`): this is
 		 *  also the path a RESTORED record replays by on `resume()`, before the
@@ -412,6 +413,7 @@ export async function openStartup(
 		const holdsPrivateWork =
 			previousSnapshot.sessionId !== null ||
 			previousSnapshot.queue.length > 0 ||
+			!!previousSnapshot.saving?.length ||
 			previousSnapshot.phase === "unconfirmed" ||
 			previousSnapshot.phase === "starting";
 		if (fresh && holdsPrivateWork) {
@@ -439,7 +441,7 @@ export async function openStartup(
 					);
 				});
 			}
-			coordinator.pause();
+			coordinator.detach();
 			localId = randomUUID();
 			key = JSON.stringify([auth.scope, localId]);
 			recoveryEditors.set(auth.scope, key);
@@ -572,9 +574,8 @@ export async function startupForSession(
 		});
 	}
 	const active = await openStartup(auth, client);
-	if (active.snapshot().sessionId === sessionId) return active;
-	active.pause();
-	return null;
+	// Probing an unrelated SID must not interrupt Home’s explicit Send.
+	return active.snapshot().sessionId === sessionId ? active : null;
 }
 
 export async function retireStartupCoordinators(): Promise<void> {

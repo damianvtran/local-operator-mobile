@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
+import { getStartupAuthorization } from "@/connection/startup-authorization";
 import type { ModelEntry, SessionProjection } from "@/contracts";
 import {
 	effortAfterModelChange,
 	effortOffer,
 } from "@/features/home/picker-model";
+import { OUTBOX_POLICY } from "@/features/session/outbox";
 import { isRelayError, type RelayEndpoints } from "@/relay";
 import { catalogueStore, readCatalogue } from "@/state/catalogue-store";
 
@@ -74,7 +76,10 @@ export async function applyStoredModel(
 		throw new Error("effort is not supported by the selected model");
 	assertCurrent();
 	if (resume) {
-		await client.resumeSession(sessionId);
+		await client.resumeSession(sessionId, {
+			beforeDispatch: assertCurrent,
+			timeoutMs: OUTBOX_POLICY.attemptTimeoutMs,
+		});
 		onResumed();
 	}
 	assertCurrent();
@@ -90,12 +95,19 @@ export async function applyStoredModel(
 	// and applies it at the next model call — PR #466 review round 1 measured
 	// 31–91 ms mid-turn, nothing blocked.
 	await markedRefusal(() =>
-		client.command(sessionId, {
-			op: "set_model",
-			provider: choice.model.provider,
-			model_id: choice.model.model_id,
-			...(choice.effort !== null ? { effort: choice.effort } : {}),
-		}),
+		client.command(
+			sessionId,
+			{
+				op: "set_model",
+				provider: choice.model.provider,
+				model_id: choice.model.model_id,
+				...(choice.effort !== null ? { effort: choice.effort } : {}),
+			},
+			{
+				beforeDispatch: assertCurrent,
+				timeoutMs: OUTBOX_POLICY.attemptTimeoutMs,
+			},
+		),
 	);
 	assertCurrent();
 }
@@ -212,14 +224,15 @@ export function useStoredModel(input: {
 	);
 	const live = useRef({ ended, enabled });
 	live.current = { ended, enabled };
-	const currentOwner = useRef<object | null>(owner);
+	const currentOwner = useRef(owner);
 	currentOwner.current = owner;
+	const mounted = useRef(true);
 	useEffect(() => {
-		currentOwner.current = owner;
+		mounted.current = true;
 		return () => {
-			if (currentOwner.current === owner) currentOwner.current = null;
+			mounted.current = false;
 		};
-	}, [owner]);
+	}, []);
 	const [choice, setChoice] = useState<{
 		owner: object;
 		value: StoredModelChoice;
@@ -451,7 +464,7 @@ export function useStoredModel(input: {
 		[owner],
 	);
 	const assertOwner = useCallback(() => {
-		if (!client || currentOwner.current !== owner)
+		if (!mounted.current || !client || currentOwner.current !== owner)
 			throw new Error("session route or ownership changed");
 		if (choiceRef.current && choiceRef.current.owner !== owner)
 			throw new Error("model selection unavailable after ownership changed");
@@ -459,6 +472,13 @@ export function useStoredModel(input: {
 	}, [client, owner]);
 	const prepare = useCallback(async () => {
 		const endpoints = assertOwner();
+		// The gesture has acquired this exact settings transaction. A screen
+		// unmount may not cancel it, nor can a new owner or login inherit it.
+		const auth = getStartupAuthorization();
+		const check = () => {
+			if (getStartupAuthorization() !== auth || currentOwner.current !== owner)
+				throw new Error("session route or ownership changed");
+		};
 		const reopen = live.current.ended;
 		let woke = false;
 		try {
@@ -471,15 +491,15 @@ export function useStoredModel(input: {
 					try {
 						await existing.promise;
 					} catch (error) {
-						assertOwner();
+						check();
 						if (pendingRef.current === existing.choice) throw error;
 					}
-					assertOwner();
+					check();
 					continue;
 				}
 				if (!captured) return;
 				const assertCurrent = () => {
-					assertOwner();
+					check();
 					if (owner.ownership !== "local")
 						throw new Error("stored model selection requires local ownership");
 					if (pendingRef.current !== captured)
@@ -507,7 +527,7 @@ export function useStoredModel(input: {
 						setSettingsError(null);
 					}
 				} catch (error) {
-					assertOwner();
+					check();
 					if (pendingRef.current === captured) throw error;
 				} finally {
 					if (applying.current?.promise === promise) applying.current = null;

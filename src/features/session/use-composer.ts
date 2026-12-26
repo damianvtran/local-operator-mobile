@@ -1012,9 +1012,12 @@ export const useComposer = (input: {
 								},
 							},
 				);
-				if (payloadImages) await afterPhotoPaint();
+				// Take the settings lease on the press, while this visit still owns it.
+				// Painting a photo delays serialization, never admission to that lease.
 				if (!current()) return;
-				await beforeSend?.();
+				if (payloadImages)
+					await Promise.all([beforeSend?.(), afterPhotoPaint()]);
+				else await beforeSend?.();
 				if (!current()) return;
 				// An Ask or an authoritative correction can withdraw this reply
 				// while session settings are being applied.

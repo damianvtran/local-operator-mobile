@@ -381,12 +381,13 @@ describe("durable provisional conversation", () => {
 		expect(x.coordinator.snapshot().error).toContain("save");
 	});
 
-	it("holds send grace until a delayed initial folder arrives, even after lock", async () => {
+	it.each(["lock", "leave"])("delayed folder after %s", async (action) => {
 		const x = setup(null, true);
 		await x.coordinator.ready;
 		x.coordinator.edit("before configuration", []);
 		await x.coordinator.enqueue();
-		x.coordinator.setForeground(false);
+		if (action === "lock") x.coordinator.setForeground(false);
+		else x.coordinator.detach();
 		await x.coordinator.settled();
 		expect(x.release).not.toHaveBeenCalled();
 		x.create.resolve({ session_id: "exact" });
@@ -416,7 +417,7 @@ describe("durable provisional conversation", () => {
 			vi.unstubAllGlobals();
 		}
 	});
-	it.each(["retry", "pause", "restore", "discard"])(
+	it.each(["retry", "detach", "pause", "restore", "discard"])(
 		"a keyed timeout respects %s during backoff",
 		async (action) => {
 			vi.useFakeTimers();
@@ -432,20 +433,20 @@ describe("durable provisional conversation", () => {
 				await x.coordinator.enqueue();
 				await x.coordinator.settled();
 				expect(x.selections).toHaveLength(1);
+				if (action === "detach") x.coordinator.detach();
 				if (action === "pause") x.coordinator.pause();
 				if (action === "restore")
 					expect(await x.coordinator.restoreQueueToDraft()).toBe(true);
 				if (action === "discard")
 					expect(await x.coordinator.discardQueue()).toBe(true);
-				if (action !== "retry") expect(x.release).toHaveBeenCalledOnce();
+				const continues = action === "retry" || action === "detach";
+				if (!continues) expect(x.release).toHaveBeenCalledOnce();
 				await vi.advanceTimersByTimeAsync(2500);
 				await x.coordinator.settled();
 				expect(x.selections).toEqual(
-					action === "retry"
-						? [x.selections[0], x.selections[0]]
-						: [x.selections[0]],
+					continues ? [x.selections[0], x.selections[0]] : [x.selections[0]],
 				);
-				expect(x.admissions).toHaveLength(action === "retry" ? 1 : 0);
+				expect(x.admissions).toHaveLength(continues ? 1 : 0);
 				expect(x.release).toHaveBeenCalledOnce();
 			} finally {
 				vi.useRealTimers();
@@ -509,6 +510,46 @@ describe("durable provisional conversation", () => {
 		expect(y.admissions).toHaveLength(1);
 		expect(y.disk()?.sessionId).toBe(session_id);
 		expect(y.disk()?.recoverySessionId).toBeUndefined();
+	});
+	it("keeps a known refusal on a failed checkpoint, but never replays the cold reservation on mount", async () => {
+		const x = setup(null, true);
+		await x.coordinator.configure({ cwd: "/fixture", model_id: "invalid" });
+		x.coordinator.edit("original", []);
+		await x.coordinator.enqueue();
+		await x.entered.promise;
+		x.store.save.mockRejectedValueOnce(new Error("write failed"));
+		x.create.reject(
+			new RelayError("rejected", "invalid_start_selection", {
+				status: 400,
+				code: "invalid_start_selection",
+			}),
+		);
+		await x.coordinator.settled();
+		expect(x.disk()?.phase).toBe("starting");
+		const cold = setup(x.disk(), true);
+		await cold.coordinator.ready;
+		cold.coordinator.resume();
+		await cold.coordinator.settled();
+		expect(cold.start).not.toHaveBeenCalled();
+		expect(cold.coordinator.snapshot().createRequestId).toBe(
+			x.disk()?.createRequestId,
+		);
+		expect(x.coordinator.snapshot()).toMatchObject({
+			phase: "refused",
+			createRequestId: undefined,
+			error: expect.stringContaining("save"),
+		});
+		x.coordinator.resume();
+		await x.coordinator.configure({ cwd: "/other" }, "sync");
+		expect(x.start).toHaveBeenCalledOnce();
+		x.setStart(async () => ({ session_id: "corrected" }));
+		await x.coordinator.configure(
+			{ cwd: "/fixture", model_id: "correct" },
+			true,
+		);
+		await x.coordinator.settled();
+		expect(x.selections[1]).toMatchObject({ model_id: "correct" });
+		expect(x.admissions).toHaveLength(1);
 	});
 	it("preserves a keyed body and FIFO through response loss, relaunch and a double Retry", async () => {
 		const x = setup(null, true);

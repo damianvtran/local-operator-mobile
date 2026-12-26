@@ -22,7 +22,7 @@
 
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { randomUUID } from "expo-crypto";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import {
 	FileAudio,
@@ -46,11 +46,13 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
+import { getStartupAuthorization } from "@/connection/startup-authorization";
 import type { LibraryAsset, LibraryTag } from "@/contracts";
 import {
 	useConnection,
 	useListState,
 } from "@/features/auth/connection-provider";
+import { canKeyStart, gatedStart } from "@/features/home/start-targets";
 import { useLibraryMedia } from "@/features/library/library-media";
 import {
 	assetFacts,
@@ -60,12 +62,14 @@ import {
 	libraryEnabled,
 	mergeVocabulary,
 	previewKind,
-	promptImage,
+	readPromptImage,
 	saveAssetMetadata,
 	unsupportedReason,
 } from "@/features/library/library-model";
 import { publishLibraryUpdate } from "@/features/library/library-updates";
 import { Markdown } from "@/features/session/components/markdown";
+import { envelopeStoreFor } from "@/features/session/envelope-store";
+import { OUTBOX_POLICY, outbox } from "@/features/session/outbox";
 import {
 	sessionTarget,
 	useOpenTopLevel,
@@ -393,9 +397,16 @@ export default function LibraryDetail() {
 						</ScrollView>
 
 						<AssetComposer
+							key={asset.id}
 							asset={asset}
 							client={client}
-							onLinked={(updated) => setAsset(updated)}
+							onLinked={(updated) =>
+								setAsset((current) =>
+									current?.id === updated.id
+										? { ...current, chat: updated.chat }
+										: current,
+								)
+							}
 						/>
 					</View>
 
@@ -593,52 +604,110 @@ function AssetComposer({
 	 *  reader needs it (the same defect the project editor's slash note names). */
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const inFlight = useRef(false);
-
+	const visit = useRef<{ client: RelayEndpoints | null } | null>(null);
+	useFocusEffect(
+		useCallback(() => {
+			visit.current = { client };
+			return () => {
+				visit.current = null;
+			};
+		}, [client]),
+	);
+	// Keep the create identity until the association lands. This editor is
+	// independent of Home; borrowing its provisional pointer would lose drafts.
+	const creation = useRef<{
+		client: RelayEndpoints;
+		key?: string;
+		sid?: string;
+	} | null>(null);
 	const send = useCallback(() => {
-		if (inFlight.current || client === null || draft.trim() === "") return;
+		const auth = getStartupAuthorization();
+		const pressed = visit.current;
+		if (
+			!pressed ||
+			pressed.client !== client ||
+			!auth ||
+			inFlight.current ||
+			client === null ||
+			draft.trim() === ""
+		)
+			return;
+		const current = () =>
+			auth === getStartupAuthorization() && visit.current === pressed;
+		const check = () => {
+			if (getStartupAuthorization() !== auth)
+				throw new Error("authorization changed");
+		};
 		inFlight.current = true;
 		setSending(true);
 		setRefusal(null);
 		void (async () => {
-			let sessionId = asset.chat?.session_id ?? null;
 			let started = false;
 			try {
-				if (sessionId === null) {
-					const created = await client.startSession({});
-					sessionId = created.session_id;
+				// Read the attachment BEFORE creating anything. A failed/oversized
+				// image is not permission to silently send just the caption.
+				const image = await readPromptImage(asset, client);
+				check();
+				let sid = asset.chat?.session_id;
+				if (!sid) {
+					const held = creation.current;
+					if (held && (held.client !== client || (!held.sid && !held.key)))
+						throw new Error("unconfirmed start");
+					const reservation = held ?? {
+						client,
+						key: canKeyStart(client) ? randomUUID() : undefined,
+						sid: undefined,
+					};
+					creation.current = reservation;
+					reservation.sid ??= (
+						await gatedStart(
+							client,
+							reservation.key ? { create_request_id: reservation.key } : {},
+							{
+								beforeDispatch: check,
+								timeoutMs: OUTBOX_POLICY.attemptTimeoutMs,
+							},
+						)
+					).session_id;
+					sid = reservation.sid;
 					started = true;
 				}
-				/* Images travel as bytes where the prompt wire has a place for them;
-				 *  audio does not have one, so its clip is named by path/digest in the
-				 *  prompt's first line instead of being attached. */
-				const image =
-					asset.kind === "image"
-						? await client
-								.libraryContent(asset.id)
-								.then(({ bytes }) => promptImage(asset, bytes))
-								.catch(() => null)
-						: null;
-				await client.command(sessionId, {
-					op: "prompt",
-					command_id: randomUUID(),
-					text: composerPrompt(asset, draft),
-					...(image !== null ? { images: [image] } : {}),
-				});
-				if (asset.chat === null) {
+				check();
+				const sessionId = sid;
+				const accepted = async () => {
+					if (asset.chat || getStartupAuthorization() !== auth) return;
 					try {
 						const linked = await client.linkLibraryChat(asset.id, sessionId);
-						onLinked({ ...asset, chat: linked.chat });
+						if (current()) onLinked({ ...asset, chat: linked.chat });
 					} catch {
-						// The message did arrive; only the association is missing. Saying so
-						// is better than pretending the link exists and losing it silently.
-						setRefusal(
-							"The message was sent, but this asset was not linked to the chat.",
-						);
+						if (current())
+							setRefusal(
+								"The message was sent, but this asset was not linked to the chat.",
+							);
 					}
-				}
-				setDraft("");
-				openTopLevel(sessionTarget(sessionId));
+				};
+				const envelopes = envelopeStoreFor(sessionId, auth.scope);
+				const envelope = {
+					op: "prompt" as const,
+					command_id: envelopes.reserveId(),
+					text: composerPrompt(asset, draft),
+					...(image ? { images: [image] } : {}),
+				};
+				const outcome = await outbox.deliver({
+					client,
+					sessionId,
+					envelopes,
+					...envelope,
+					envelope,
+					onBackgroundAccepted: () => void accepted(),
+				});
+				if (outcome.kind === "delivered") await accepted();
+				if (getStartupAuthorization() !== auth) return;
+				setDraft((value) => (value === draft ? "" : value));
+				if (current() && outcome.kind === "delivered")
+					openTopLevel(sessionTarget(sessionId));
 			} catch (failure) {
+				if (!current()) return;
 				setRefusal(
 					displaySentence(
 						failure,

@@ -49,6 +49,33 @@ describe("listStore sessionsById O(1) index", () => {
 		expect(byId.get("missing")).toBeUndefined();
 	});
 
+	it("replaces a starting row with its named runtime exactly once", () => {
+		const store = createListStore();
+		const starting = makeSession("new", { conversation_name: "" });
+		const named = makeSession("new", { conversation_name: "Review the plan" });
+		const other = makeSession("other", {
+			conversation_name: "Review the plan",
+		});
+		store.getState().applyFrame({ sessions: [starting], degraded: [] });
+		store.getState().applyFrame({
+			sessions: [starting, named, other],
+			degraded: [],
+			digest: "named",
+		});
+		expect(store.getState().sessions).toEqual([named, other]);
+		expect(store.getState().sessionsById.get("new")).toBe(named);
+		store.getState().applyDelta({
+			base_digest: "named",
+			digest: "live",
+			upsert: [{ ...named, streaming: true }],
+			remove: [],
+		});
+		expect(store.getState().sessions).toEqual([
+			{ ...named, streaming: true },
+			other,
+		]);
+	});
+
 	it("preserves Map identity on identical frames and confirmUnchanged", () => {
 		const store = createListStore();
 		const a = makeSession("sess-a");

@@ -60,6 +60,8 @@ export type StartupSnapshot = StartupRecord & {
 	delivered: ContinuationEnvelope[];
 };
 export type StartupDeps = {
+	/** A different transport invalidates a flight; another view of it does not. */
+	client?: object;
 	store: {
 		load(): Promise<StartupRecord | null>;
 		save(record: StartupRecord): Promise<void>;
@@ -398,7 +400,10 @@ export class StartupCoordinator {
 		this.queuedEdit = this.tail;
 	}
 
-	async configure(selection: StartSessionRequest, replace = false) {
+	async configure(
+		selection: StartSessionRequest,
+		replace: boolean | "sync" = false,
+	) {
 		await this.ready;
 		/* A selected target is immutable once creation is in progress or a SID exists.
 		 * `refused` is neither: the relay answered "no", so nothing was created and the
@@ -407,6 +412,11 @@ export class StartupCoordinator {
 		 * the folder while every control that could change it stayed disabled (QA). */
 		const applies = (record: StartupRecord) =>
 			record.sessionId === null &&
+			// Passive picker/default synchronization must neither change an
+			// already submitted target nor silently retry a refused Start.
+			(!record.queue.length ||
+				!record.selection ||
+				(record.phase === "refused" && replace === true)) &&
 			(record.phase === "draft" || record.phase === "refused") &&
 			(replace || record.selection === null) &&
 			JSON.stringify(record.selection) !== JSON.stringify(selection);
@@ -547,17 +557,16 @@ export class StartupCoordinator {
 	private allowed(epoch = this.epoch) {
 		return (
 			epoch === this.epoch &&
-			this.active &&
-			(this.foreground || this.releaseSend !== null) &&
+			((this.active && this.foreground) || this.releaseSend !== null) &&
 			!this.revoked &&
 			!this.unreadable &&
 			this.deps.isCurrent()
 		);
 	}
 	bind(deps: StartupDeps) {
-		this.epoch += 1;
+		if (deps.client !== this.deps.client || !this.deps.isCurrent())
+			this.pause();
 		this.deps = deps;
-		this.active = true;
 	}
 	private kick(explicit = false) {
 		if (
@@ -665,6 +674,7 @@ export class StartupCoordinator {
 					outcome === "definitive" &&
 					isRelayError(failure) &&
 					((failure.status ?? 0) < 500 || targetRefused) &&
+					failure.status !== 403 &&
 					failure.status !== 409;
 				const phase =
 					outcome === "unauthorized"
@@ -672,15 +682,23 @@ export class StartupCoordinator {
 						: refused
 							? "refused"
 							: "unconfirmed";
-				const saved = await this.persist((record) => ({
-					...record,
+				const result: Partial<StartupRecord> = {
 					phase,
 					createRequestId: refused ? undefined : key,
 					recoverySessionId: held,
+				};
+				const saved = await this.persist((record) => ({
+					...record,
+					...result,
 				}));
 				if (this.revoked) return;
-				if (!saved) this.hold(phase);
-				else
+				if (!saved) {
+					// Keep the known outcome in memory. The next explicit Retry must
+					// durably reserve again before dispatch. Cold “starting” remains
+					// unconfirmed if the outcome never made it to disk.
+					this.record = { ...this.record, ...result };
+					this.publish(result);
+				} else
 					this.publish({
 						error: refused
 							? startRefusalMessage(failure)
@@ -946,6 +964,7 @@ export class StartupCoordinator {
 	async retry(sendInNewChat = false) {
 		if (
 			!this.allowed() ||
+			!this.active ||
 			!this.foreground ||
 			!this.record.queue.length ||
 			this.flight
@@ -970,8 +989,14 @@ export class StartupCoordinator {
 		} else if (this.active) {
 			// Do not shorten a relay's Retry-After on unlock. The timer still
 			// owns the exact head; ordinary admitted work can resume immediately.
-			if (!this.retryTimer) this.kick();
+			if (!this.retryTimer && !this.flight) this.kick();
 		}
+	}
+	/** Navigation withdraws the editor, not an explicit Send. Only a gesture
+	 * already holding the send lease can finish admission, creation and retry. */
+	detach() {
+		this.active = false;
+		for (const finish of this.waitingForPaint) finish();
 	}
 	pause() {
 		this.active = false;

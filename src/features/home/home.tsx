@@ -305,6 +305,10 @@ export default function Home({
 		null,
 	);
 	const [directoriesAttempt, setDirectoriesAttempt] = useState(0);
+	const directoryRead = useRef<{
+		client: ReturnType<typeof relay>;
+		result: Promise<HomeFolders>;
+	} | null>(null);
 	/** The attempt whose folders read last SETTLED: the models read's rule
 	 *  (below), so the folder Retry shows its own `loading` too (UX U3). Side
 	 *  by side in one stack, one spinning Retry and one inert one read as two
@@ -667,11 +671,11 @@ export default function Home({
 		const computer = tunnelId;
 		let live = true;
 		let heldReask: (() => void) | null = null;
-		void active
-			.directories()
-			.then((payload) => {
+		const result = active.directories().then(foldersFrom);
+		directoryRead.current = { client: active, result };
+		void result
+			.then((read) => {
 				if (!live) return;
-				const read = foldersFrom(payload);
 				setHeldFolders({ computer, value: read });
 				/* THE READER'S FOLDER WINS over a later read (review R2): the success path
 				 *  fills the default only into a slot nobody has filled, so a folder applied
@@ -1041,7 +1045,7 @@ export default function Home({
 			effortSupported,
 			target: nextTarget,
 		});
-		if (body !== null) void startup.configure(body);
+		if (body !== null) void startup.configure(body, true);
 	};
 
 	// The coordinator freezes the submitted bytes; later typing stays editable.
@@ -1069,6 +1073,34 @@ export default function Home({
 			fieldRef.current?.blur();
 			Keyboard.dismiss();
 		});
+		// Send can beat the directory read. Give that same in-flight answer
+		// directly to the submitted owner even if Home unmounts or New rotates
+		// it. Neither a stale tap nor a different computer may supply defaults.
+		const pending = directoryRead.current;
+		const owner = startup.coordinator;
+		if (
+			firstSend &&
+			!selection &&
+			!startup.snapshot.selection &&
+			owner?.snapshot().saving?.length &&
+			pending?.client === client &&
+			client
+		) {
+			void pending.result.then(
+				({ default: cwd }) => {
+					if (relay() !== client) return;
+					const body = homeStartSelection({
+						cwd,
+						chosenModel,
+						chosenEffort,
+						effortSupported,
+						target: chosenTarget,
+					});
+					if (body) void owner.configure(body);
+				},
+				() => {},
+			); // The folder read already owns its visible failure and retry.
+		}
 	};
 
 	/* The home's mic (TestFlight 578): the same dictation machine as a session's,
@@ -1105,7 +1137,11 @@ export default function Home({
 		resetTargetRef.current();
 		void newConversationRef
 			.current()
-			.then(() => requestAnimationFrame(() => fieldRef.current?.focus()))
+			.then((stillHere) =>
+				requestAnimationFrame(() => {
+					if (stillHere?.()) fieldRef.current?.focus();
+				}),
+			)
 			.catch(() => setComposerError("Could not open a new draft safely."));
 	}, [closeDrawer]);
 
