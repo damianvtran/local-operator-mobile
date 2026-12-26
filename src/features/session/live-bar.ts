@@ -1,3 +1,6 @@
+import type { TranscriptEntry } from "@/contracts";
+import type { PendingEcho } from "@/features/session/pending-echo";
+
 /**
  * The turn's one live bar, as a host asks `TranscriptList` for it
  * (`liveBar`). The list decides WHETHER it shows (only when the plan it just drew
@@ -33,18 +36,154 @@ export type LiveBarSpec = {
  * card's moment, not a working one: no bar, and the working line stays as it was.
  * `startedS` only seeds the clock once at mount, so passing the per-frame wire
  * value is harmless.
+ *
+ * `sending` / `unanswered` ask for the SAME bar (label omitted, plain catalogued
+ * "Thinking") from the instant Send is tapped — including the multi-second wake
+ * of an ended session — until `streaming` and the plan's turn rows carry it, so
+ * there is no composer reopening subtext and no hand-over transition.
  */
 export const sessionLiveBar = (input: {
 	/** Short landscape (`useCompactChrome`). */
 	compact: boolean;
 	streaming: boolean;
+	/** A message send is in flight on the composer (`useComposer().sending`), before
+	 *  the stream's first frame. Defaults to `false`. */
+	sending?: boolean;
+	/** A healthy unanswered message from this send is on screen — still an echo, or
+	 *  just projected as a user row (`nextLiveBarBridge`). Defaults to `false`. */
+	unanswered?: boolean;
 	decisionPending: boolean;
 	startedS: number | null;
 	testID: string;
-}): LiveBarSpec | null =>
-	!input.compact && input.streaming && !input.decisionPending
-		? { elapsedS: input.startedS ?? 0, testID: input.testID }
+}): LiveBarSpec | null => {
+	const unanswered = input.unanswered === true || input.sending === true;
+	return !input.compact &&
+		!input.decisionPending &&
+		(input.streaming || unanswered)
+		? {
+				elapsedS: input.streaming ? (input.startedS ?? 0) : 0,
+				testID: input.testID,
+				// `label` stays omitted: plain catalogued "Thinking" from tap to hand-over.
+				...(unanswered ? { unanswered: true } : {}),
+			}
 		: null;
+};
+
+export type LiveBarBridgeState = {
+	sessionId: string;
+	/** Command id of the send being bridged (`null` = bridge inactive). */
+	commandId: string | null;
+	/** `projection.stop_reason` when this send's bridge armed. Compared by CHANGE
+	 *  so a stale `"aborted"` from a previous turn never cancels a new send. */
+	stopReasonAtStart: string;
+	/** Latched once `streaming` is observed for this send: the stream owns liveness
+	 *  from then on, so a later turn end can never re-light the bridge. */
+	sawStreaming: boolean;
+};
+
+export type LiveBarBridgeInput = {
+	sessionId: string;
+	/** Echoes still owed a projected row (`usePendingEchoes`). */
+	echoes: readonly PendingEcho[];
+	sending: boolean;
+	streaming: boolean;
+	/** `projection.stop_reason ?? ""`. */
+	stopReason: string;
+	/** The header dot's ended verdict (`ended = health === "ended"`, which covers
+	 *  `pid === 0` disk folds too — `projection.ended` is never sent over the relay). */
+	ended: boolean;
+	/** `composer.error !== null`: a failure sentence is showing on the composer. */
+	error: boolean;
+	entries: readonly TranscriptEntry[];
+};
+
+export const initialLiveBarBridge = (
+	sessionId: string,
+	stopReason = "",
+): LiveBarBridgeState => ({
+	sessionId,
+	commandId: null,
+	stopReasonAtStart: stopReason,
+	sawStreaming: false,
+});
+
+const bridgeState = (
+	prev: LiveBarBridgeState,
+	sessionId: string,
+	commandId: string | null,
+	stopReasonAtStart: string,
+	sawStreaming: boolean,
+): LiveBarBridgeState =>
+	prev.sessionId === sessionId &&
+	prev.commandId === commandId &&
+	prev.stopReasonAtStart === stopReasonAtStart &&
+	prev.sawStreaming === sawStreaming
+		? prev
+		: { sessionId, commandId, stopReasonAtStart, sawStreaming };
+
+/**
+ * Pure, timer-free hand-off state from a healthy send echo to its projected user
+ * row and on to the runtime's `streaming` flag.
+ *
+ * 1. Any healthy echo (`failure === undefined`, `outbox === undefined`, whether
+ *    `accepted: false` or `accepted: true`) arms/keeps the bridge on its
+ *    `commandId`, capturing the current `stop_reason` so a pre-existing
+ *    `"aborted"` is never mistaken for a new stop. Failed (`refused`/`unconfirmed`)
+ *    and outbox (`waiting`/`exhausted`/`discarded`) rows never arm it: their
+ *    captions and Retry/Discard remedies own the screen.
+ * 2. Once the echo resolves with no healthy echo left, the bridge holds ONLY while
+ *    the turn has not streamed (`!sawStreaming`, `!streaming`), the session has not
+ *    ended, no composer error is showing, `stop_reason` has not changed since
+ *    bridge start (post-bridge abort/completion), and the LAST row of `entries`
+ *    is THIS send's own user/steer row (`id === commandId`). `sending` is NOT a
+ *    condition: the POST fetch ACK and the SSE user-row projection arrive from
+ *    independent event sources in EITHER order, so while `sending` is still true
+ *    the bridge stays armed and `sessionLiveBar` renders via `sending` anyway.
+ *    An echo withdrawn by a pre-dispatch failure never projects that row (and
+ *    raises `error`), so its bridge ends instead of shimmering over an error.
+ */
+export const nextLiveBarBridge = (
+	prev: LiveBarBridgeState,
+	input: LiveBarBridgeInput,
+): LiveBarBridgeState => {
+	const base =
+		prev.sessionId === input.sessionId
+			? prev
+			: initialLiveBarBridge(input.sessionId, input.stopReason);
+	// A composer failure sentence owns the screen: never shimmer Thinking above
+	// an error, even while a stale echo is still listed.
+	if (input.error) {
+		return bridgeState(base, input.sessionId, null, input.stopReason, false);
+	}
+	let healthyEcho: PendingEcho | undefined;
+	for (const echo of input.echoes) {
+		if (echo.failure === undefined && echo.outbox === undefined)
+			healthyEcho = echo;
+	}
+	if (healthyEcho !== undefined) {
+		const sameSend = base.commandId === healthyEcho.commandId;
+		return bridgeState(
+			base,
+			input.sessionId,
+			healthyEcho.commandId,
+			sameSend ? base.stopReasonAtStart : input.stopReason,
+			sameSend ? base.sawStreaming || input.streaming : input.streaming,
+		);
+	}
+	if (base.commandId === null || base.sawStreaming || input.streaming) {
+		return bridgeState(base, input.sessionId, null, input.stopReason, false);
+	}
+	const last = input.entries[input.entries.length - 1];
+	const active =
+		!input.ended &&
+		input.stopReason === base.stopReasonAtStart &&
+		last !== undefined &&
+		last.id === base.commandId &&
+		(last.kind === "user" || last.kind === "steer");
+	return active
+		? base
+		: bridgeState(base, input.sessionId, null, input.stopReason, false);
+};
 
 /**
  * The inline working region's node: the working line, unless the transcript's live

@@ -24,7 +24,7 @@ import {
 	cameraFailureLine,
 	type PasteVia,
 } from "@/features/session/attach-rule";
-import { healthCopy, healthResumeCopy } from "@/features/session/health-copy";
+import { healthCopy } from "@/features/session/health-copy";
 import {
 	SKILLS_TOO_LARGE,
 	skillsTooLargeMessage,
@@ -106,11 +106,6 @@ export const composerCopy = () => ({
 	 *  instruction (Send disabled, the card's Retry works) — naming either
 	 *  button would be false on the other path (PR #353 U1). */
 	settingsNotApplied: t("mobile.session.composer.settings_not_applied"),
-	/** Under the composer while a send to an ENDED session is in flight: the
-	 *  send IS the reopen and the daemon's engage takes seconds, so "…" on the
-	 *  button alone said nothing (UX round 1, U2). The same acceptance line the
-	 *  health sheet shows after Resume, so one act has one sentence. */
-	reopening: healthResumeCopy().reopening,
 	/** The retry button under `endedSendFailed`: the sentence's own verb, so the
 	 *  reader is not told to "Try again" beside a button that says something
 	 *  else. The generic envelope case keeps `retryLabel`. */

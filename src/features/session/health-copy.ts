@@ -65,20 +65,19 @@ export const healthStateWords = (): Record<
 });
 
 /**
- * The words around the health sheet's Resume and the reopen-on-send line —
- * outside the nine keys, so not catalogue copy, but each is the relay client's
- * own sentence (`components/session-health.tsx` and `lib/refusal.ts` at
- * #3008) or this app's existing one, so the two clients still say one thing:
+ * The words around the health sheet's Resume — outside the nine keys, so not
+ * catalogue copy, but each is the relay client's own sentence
+ * (`components/session-health.tsx` and `lib/refusal.ts` at #3008) or this app's
+ * existing one, so the two clients still say one thing:
  *
  * THEY NOW COME FROM THE CATALOGUE TOO (same convergence): #112's checker
  * refuses new un-keyed user-facing literals, and these are user-facing. They
  * sit under `relay.health.*` because they belong to the same surface; they are
  * this app's words, not the relay catalogue's.
  *
- * - `reopening` / `stillReopening` — the acceptance line after a Resume (and
- *   now under the composer while a send to an ended session is in flight, UX
- *   round 1, U2: a send there IS a reopen, and the daemon's engage takes
- *   seconds, so "…" alone said nothing). 20 s is the reference's cap.
+ * - `reopening` / `stillReopening` — the acceptance line in the header health
+ *   sheet after Resume only (a send to an ended session shows the transcript's
+ *   Thinking bar instead of a composer line). 20 s is the reference's cap.
  * - `noLongerSaved` — a 404 from `POST /api/sessions/resume`: the session is
  *   gone, and "try again" would invite a retry that can never work (UX round
  *   1, U8). Same sentence as this app's Past sessions screen (`past.tsx`).

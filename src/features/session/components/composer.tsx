@@ -412,8 +412,9 @@ export type ComposerProps = ComposerMode & {
 	/** Separate from delivery-uncertain retry: dismiss hides only this turn prompt. */
 	interruptedRetry?: { onRetry: () => void; onDismiss: () => void } | null;
 	/** The session's health verdict is ENDED (from the header's dot). Suppresses
-	 *  the aborted-turn Resume and shows the reopening line during a send —
-	 *  an ended session yields to the header's Resume, which is the same act. */
+	 *  the aborted-turn Resume and shapes `composerFeedback` — an ended session
+	 *  yields to the header's Resume, which is the same act. In-flight reopen
+	 *  feedback is the transcript's Thinking bar, not a line here. */
 	ended?: boolean;
 	/** A refused start or a failed steer, stated beside the control that caused it. */
 	error: string | null;
@@ -2417,19 +2418,6 @@ export const Composer = ({
 						{notice}
 					</Text>
 				</View>
-			) : null}
-
-			{/* While a send to an ENDED session is in flight, say that it is a reopen
-			    and that it takes seconds (UX round 1, U2): the button's "…" alone
-			    looked like a stuck send for the length of the daemon's engage. */}
-			{ended && controls.sending ? (
-				<Text
-					className="pb-2 text-meta text-ink-dim"
-					accessibilityLiveRegion="polite"
-					testID={SURFACE.composerReopening}
-				>
-					{composerCopy().reopening}
-				</Text>
 			) : null}
 
 			{/* U4: name why the primary is dead, whatever the reason — an unresolved

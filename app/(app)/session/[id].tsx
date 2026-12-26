@@ -123,6 +123,8 @@ import {
 import { useInlineReplies } from "@/features/session/inline-replies";
 import { useKeyboardFrame } from "@/features/session/keyboard-frame";
 import {
+	initialLiveBarBridge,
+	nextLiveBarBridge,
 	sessionLiveBar,
 	sessionWorkingRegion,
 } from "@/features/session/live-bar";
@@ -1340,19 +1342,49 @@ function Session() {
 	 *  duplicate) and the tablet's inline one yields while this asks (`regionNodes`
 	 *  below), so the transcript's own turn bar is the carrier, and the list adds the
 	 *  same `LiveTurnBar` in the gaps no row carries it (the first-token wait, prose
-	 *  that declared calls not yet sent). Who asks, and when, is `sessionLiveBar`. */
+	 *  that declared calls not yet sent, and the send-to-stream gap — waking an ended
+	 *  session included — which wears plain "Thinking" with no label swap, operator
+	 *  2026-12-25). Who asks, and when, is `sessionLiveBar`. */
 	const liveBarStartedS = working?.startedS ?? null;
 	const noDecisionPending = pendingViewProps === null;
+	/* Bridge the send's healthy echo to its projected user row until `streaming`
+	 * carries the turn. React's render-time state adjustment (never an effect)
+	 * applies it before paint, so `LiveTurnBar` never unmounts for a frame; the
+	 * transition returns `prev` by reference when unchanged, so it cannot loop. */
+	const [bridgeState, setBridgeState] = useState(() =>
+		initialLiveBarBridge(sessionId, projection?.stop_reason ?? ""),
+	);
+	const nextBridge = nextLiveBarBridge(bridgeState, {
+		sessionId,
+		echoes: pendingEchoes,
+		sending: composerControls.sending,
+		streaming: runtime.streaming,
+		stopReason: projection?.stop_reason ?? "",
+		ended,
+		error: composer.error !== null,
+		entries: runtime.entries,
+	});
+	if (nextBridge !== bridgeState) setBridgeState(nextBridge);
+	const bridgeUnanswered = nextBridge.commandId !== null;
 	const liveBar = useMemo(
 		() =>
 			sessionLiveBar({
 				compact,
 				streaming: runtime.streaming,
+				sending: composerControls.sending,
+				unanswered: bridgeUnanswered,
 				decisionPending: !noDecisionPending,
 				startedS: liveBarStartedS,
 				testID: SURFACE.liveTurnBar,
 			}),
-		[compact, runtime.streaming, noDecisionPending, liveBarStartedS],
+		[
+			compact,
+			runtime.streaming,
+			composerControls.sending,
+			bridgeUnanswered,
+			noDecisionPending,
+			liveBarStartedS,
+		],
 	);
 	const pendingRows = useMemo(
 		() =>
