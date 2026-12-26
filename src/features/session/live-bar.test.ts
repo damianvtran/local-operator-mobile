@@ -15,7 +15,10 @@ import {
 	sessionLiveBar,
 	sessionWorkingRegion,
 } from "@/features/session/live-bar";
-import type { PendingEcho } from "@/features/session/pending-echo";
+import {
+	type PendingEcho,
+	pendingEchoCaption,
+} from "@/features/session/pending-echo";
 import { condensePlan } from "@/features/session/turn-condensing";
 import { sessionStatusLayout } from "@/ui/size-class";
 
@@ -423,7 +426,7 @@ const expectBridgeStopped = (r: ReturnType<typeof liveBarFor>) => {
 	}
 };
 
-describe("nextLiveBarBridge: healthy echoes arm the bridge, failures and outbox never do", () => {
+describe("nextLiveBarBridge: healthy echoes arm the bridge, failures and stopped outbox states never do", () => {
 	const prior = [
 		row({ id: "u0", kind: "user" }),
 		row({ id: "a0", kind: "assistant", text: "done" }),
@@ -473,8 +476,8 @@ describe("nextLiveBarBridge: healthy echoes arm the bridge, failures and outbox 
 		},
 	);
 
-	it.each(["waiting", "exhausted", "discarded"] as const)(
-		"no bar for an outbox `%s` echo on cold open or when `streaming` is false after an arm",
+	it.each(["exhausted", "discarded"] as const)(
+		"no bar for a stopped outbox `%s` echo on cold open or when `streaming` is false after an arm",
 		(outbox) => {
 			const cold = liveBarFor(initialLiveBarBridge("s1"), {
 				entries: prior,
@@ -1553,5 +1556,173 @@ describe("nextLiveBarBridge: handledIds tombstones + atomic retire (R2 F1/F2)", 
 		expect(state.handledIds).toEqual(
 			Array.from({ length: 64 }, (_, k) => `cmd-${k + 16}`),
 		);
+	});
+});
+
+describe("nextLiveBarBridge: outbox `waiting` rides `Thinking` continuously (no subtext), `exhausted`/`discarded` never do", () => {
+	const prior = [
+		row({ id: "u0", kind: "user" }),
+		row({ id: "a0", kind: "assistant", text: "done" }),
+	];
+	const userRow = row({ id: "cmd-1", kind: "user", text: "reopen and run" });
+
+	it("a cold `outbox: waiting` echo (no failure) arms `unanswered` Thinking and has no subtext caption", () => {
+		const waiting = echo({ accepted: false, outbox: "waiting" });
+		const r = liveBarFor(initialLiveBarBridge("s1"), {
+			entries: prior,
+			echoes: [waiting],
+			streaming: false,
+		});
+		expect(r.next.active).toBe(true);
+		expect(r.liveBar).toEqual({
+			elapsedS: 0,
+			testID: "live-turn-bar",
+			unanswered: true,
+		});
+		expect(r.liveBarWanted).toBe(true);
+		expect(pendingEchoCaption(waiting, false)).toBeNull();
+	});
+
+	it.each([false, true])(
+		"ended=%s: healthy echo -> `outbox: waiting` -> ACK'd waiting -> projected user row keeps `Thinking` with ZERO bridge or `tailShown` gap and NO subtext",
+		(ended) => {
+			const initial = initialLiveBarBridge("s1", "", ended);
+			const mkFrame = (
+				echoes: PendingEcho[],
+				entries: TranscriptEntry[],
+				streaming = false,
+			): LiveBarBridgeInput => ({
+				sessionId: "s1",
+				echoes,
+				streaming,
+				stopReason: "",
+				ended,
+				// Ambiguous 504 into outbox `waiting` leaves composer.error null.
+				error: false,
+				entries,
+			});
+			const tapEcho = echo({ accepted: false });
+			const waitingEcho = echo({ accepted: false, outbox: "waiting" });
+			const ackWaitingEcho = echo({ accepted: true, outbox: "waiting" });
+
+			const sequence: LiveBarBridgeInput[] = [
+				mkFrame([tapEcho], prior),
+				mkFrame([waitingEcho], prior),
+				...Array.from({ length: 10 }, () => mkFrame([waitingEcho], prior)),
+				mkFrame([ackWaitingEcho], prior),
+				mkFrame([tapEcho], prior),
+				mkFrame([], [...prior, userRow]),
+				...Array.from({ length: 10 }, () => mkFrame([], [...prior, userRow])),
+			];
+			const committed = renderFrames(sequence, initial);
+			const first = committed[0];
+			if (first === undefined) throw new Error("missing first frame");
+			expect(first.bridge.active).toBe(true);
+			for (const [index, f] of committed.entries()) {
+				expect(f.bridge.active, `frame ${index} bridge active`).toBe(true);
+				// Identical armed bridge reference on EVERY pre-stream frame: not even
+				// a render-phase state transition, let alone a dropout.
+				expect(f.bridge, `frame ${index} reference stability`).toBe(
+					first.bridge,
+				);
+				expect(f.spec, `frame ${index} spec`).toEqual({
+					elapsedS: 0,
+					testID: "live-turn-bar",
+					unanswered: true,
+				});
+				expect(f.tailShown, `frame ${index} tailShown`).toBe(true);
+			}
+			expect(pendingEchoCaption(tapEcho, false)).toBeNull();
+			expect(pendingEchoCaption(waitingEcho, false)).toBeNull();
+			expect(pendingEchoCaption(ackWaitingEcho, false)).toBeNull();
+
+			// Streaming hand-off still hands over cleanly to `streaming`.
+			const streamFrame = mkFrame([], [...prior, userRow], true);
+			const [streamed] = renderFrames(
+				[streamFrame],
+				committed[committed.length - 1]?.bridge,
+			);
+			expect(streamed?.bridge.active).toBe(false);
+			expect(streamed?.spec).not.toBeNull();
+			expect(streamed?.spec).not.toHaveProperty("unanswered");
+			expect(streamed?.tailShown).toBe(true);
+		},
+	);
+
+	it("`outbox: waiting` -> `exhausted` or `discarded` (unprojected) stops `Thinking` and never re-lights even if a stale waiting echo returns", () => {
+		const waiting = echo({ accepted: false, outbox: "waiting" });
+		for (const stop of ["exhausted", "discarded"] as const) {
+			const cold = liveBarFor(initialLiveBarBridge("s1"), {
+				entries: prior,
+				echoes: [echo({ accepted: false, outbox: stop })],
+			});
+			expectBridgeStopped(cold);
+			expect(cold.next.commandId).toBeNull();
+
+			const settled = renderFrames([
+				bridgeInput({ entries: prior, echoes: [waiting] }),
+				bridgeInput({
+					entries: prior,
+					echoes: [echo({ accepted: false, outbox: stop })],
+				}),
+			]);
+			const stopped = settled[1];
+			expect(settled[0]?.bridge.active).toBe(true);
+			if (stopped === undefined) throw new Error("missing stop frame");
+			expect(stopped.bridge.active).toBe(false);
+			expect(stopped.spec).toBeNull();
+			expect(stopped.tailShown).toBe(false);
+
+			const linger = renderFrames(
+				Array.from({ length: 10 }, () =>
+					bridgeInput({
+						entries: prior,
+						echoes: [waiting, echo({ accepted: false, outbox: stop })],
+					}),
+				),
+				stopped.bridge,
+			);
+			for (const f of linger) {
+				expect(f.bridge.active).toBe(false);
+				expect(f.spec).toBeNull();
+				expect(f.tailShown).toBe(false);
+			}
+		}
+	});
+
+	it("`outbox: waiting` WITH `failure: refused` is NOT healthy: no Thinking bar, keeps failure caption, and never re-arms once failed", () => {
+		const failedWaiting = echo({
+			accepted: false,
+			outbox: "waiting",
+			failure: "refused",
+		});
+		expect(pendingEchoCaption(failedWaiting, false)).toBe(
+			"not sent — tap to put back",
+		);
+		const cold = liveBarFor(initialLiveBarBridge("s1"), {
+			entries: prior,
+			echoes: [failedWaiting],
+		});
+		expectBridgeStopped(cold);
+		expect(cold.next.commandId).toBeNull();
+
+		const activeWaiting = echo({ accepted: false, outbox: "waiting" });
+		const frames = [
+			bridgeInput({ entries: prior, echoes: [activeWaiting] }),
+			bridgeInput({ entries: prior, echoes: [failedWaiting] }),
+			...Array.from({ length: 10 }, () =>
+				bridgeInput({ entries: prior, echoes: [failedWaiting] }),
+			),
+			...Array.from({ length: 10 }, () =>
+				bridgeInput({ entries: prior, echoes: [activeWaiting] }),
+			),
+		];
+		const committed = renderFrames(frames);
+		expect(committed[0]?.bridge.active).toBe(true);
+		for (const f of committed.slice(1)) {
+			expect(f.bridge.active).toBe(false);
+			expect(f.spec).toBeNull();
+			expect(f.tailShown).toBe(false);
+		}
 	});
 });

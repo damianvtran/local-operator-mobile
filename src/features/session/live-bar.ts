@@ -167,8 +167,22 @@ const bridgeState = (
 		? prev
 		: next;
 
+/**
+ * Healthy echoes carry `Thinking` liveness (`unanswered`):
+ * - `outbox === undefined`: the composer's own in-flight / ACK'd send.
+ * - `outbox === "waiting"`: the outbox is ACTIVELY retrying the SAME `commandId`
+ *   in the background after an ambiguous/temporary failure. It now renders NO
+ *   `waiting` subtext (that subtext jittered layout), and an ambiguous 504 into
+ *   `waiting` leaves `composer.error` and `retained` null — so `Thinking` must
+ *   stay lit continuously across the hand-off into `waiting` with no dropout.
+ * - `exhausted` (stopped trying, Retry/Discard shown) and `discarded` (reader
+ *   stopped it, put-back on tap) are NEVER healthy: they are not in-progress
+ *   work and must not shimmer `Thinking` over their caption/remedy. Any
+ *   `failure` (`refused`/`unconfirmed`) is likewise never healthy.
+ */
 const isHealthyEcho = (echo: PendingEcho): boolean =>
-	echo.failure === undefined && echo.outbox === undefined;
+	echo.failure === undefined &&
+	(echo.outbox === undefined || echo.outbox === "waiting");
 
 /**
  * Pure, timer-free hand-off state from a healthy send echo to its projected user
@@ -178,7 +192,8 @@ const isHealthyEcho = (echo: PendingEcho): boolean =>
  * withdrawn by an abort or turn end, so an echo's mere presence never bypasses
  * them.
  *
- * 1. Arm on a healthy echo (`failure` and `outbox` undefined) whose `commandId`
+ * 1. Arm on a healthy echo (`isHealthyEcho`: no `failure`, `outbox` undefined
+ *    or actively retrying `"waiting"`) whose `commandId`
  *    is NOT in `handledIds` while idle — the NEWEST (last) such echo, so older
  *    lingering unprojected rows never outrank a newer tap. Snapshot `stop_reason`
  *    so a stale `"aborted"` from the previous turn never cancels a new send. Once

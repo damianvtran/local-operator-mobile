@@ -702,7 +702,9 @@ describe("mounted session bridge host: React render-phase adjustment never re-ar
 
 	const mountFrame = async (input: LiveBarBridgeInput) => {
 		await act(async () =>
-			root?.render(createElement(SessionBridgeHost, { input })),
+			root?.render(
+				createElement(SessionBridgeHost, { key: input.sessionId, input }),
+			),
 		);
 	};
 
@@ -773,6 +775,46 @@ describe("mounted session bridge host: React render-phase adjustment never re-ar
 		// stays false and A's healthy echo is STILL in `echoes`.
 		for (let i = 0; i < 20; i++) {
 			await mountFrame(frame([eA], "end_turn"));
+			expectNoTailBar();
+		}
+	});
+
+	it("mounted host keeps `Thinking` tail bar continuous across outbox `waiting` -> projected row (no subtext gap), never lights for `exhausted`/`discarded`", async () => {
+		const sessionId = "outbox-waiting-mounted";
+		const frame = (
+			echoes: PendingEcho[],
+			entries: TranscriptEntry[],
+		): LiveBarBridgeInput => ({
+			sessionId,
+			echoes,
+			streaming: false,
+			stopReason: "",
+			ended: false,
+			error: false,
+			entries,
+		});
+		const base = mkEcho("cmd-1");
+		const waiting: PendingEcho = { ...base, outbox: "waiting" };
+		const projected = [...settled, row({ id: "cmd-1", kind: "user" })];
+
+		await mountFrame(frame([base], settled));
+		expect(tail()).toMatchObject({ tier: "block" });
+		for (let i = 0; i < 10; i++) {
+			await mountFrame(frame([waiting], settled));
+			expect(tail(), `waiting tick ${i} tail bar`).toMatchObject({
+				tier: "block",
+			});
+		}
+		// User row projects: tail bar stays mounted with zero `null` frames.
+		await mountFrame(frame([], projected));
+		expect(tail()).toMatchObject({ tier: "block" });
+
+		for (const outbox of ["exhausted", "discarded"] as const) {
+			const coldId = `outbox-${outbox}-mounted`;
+			await mountFrame({
+				...frame([{ ...mkEcho("cmd-x"), outbox }], settled),
+				sessionId: coldId,
+			});
 			expectNoTailBar();
 		}
 	});

@@ -133,8 +133,15 @@ const COMMAND_ROW_KINDS: ReadonlySet<TranscriptEntry["kind"]> = new Set([
 	"parent_message",
 ]);
 
-/** The optimistic bubble and the turn's Thinking line already acknowledge a
- *  normal send. Reserve captions for receipts, failures and outbox updates. */
+/** The optimistic bubble and the turn's `Thinking` bar already acknowledge a
+ *  normal send and carry every in-progress phase from tap through wake, ACK,
+ *  stream hand-off AND background outbox retry (`waiting`) as ONE indicator.
+ *  Transient `waiting` and session-surface `sent` captions render `null`: a
+ *  subtext that appears and disappears under the bubble causes layout jitter
+ *  (operator report). Reserve captions for non-transient/actionable states:
+ *  failures (`refused`/`unconfirmed`), outbox `exhausted`/`discarded` (which
+ *  name the Retry/Discard or put-back affordance), steer queue position, and
+ *  `sent` on the new-session startup surface only. */
 export function pendingEchoCaption(
 	echo: PendingEcho,
 	streaming: boolean,
@@ -154,16 +161,19 @@ export function pendingEchoCaption(
 				? "mobile.session.pending_echo.not_confirmed_plain"
 				: "mobile.session.pending_echo.not_confirmed",
 		);
-	/* An outbox retry has already failed once. Keep its status visible even
-	 *  without a receipt. */
+	/* `exhausted`/`discarded` are terminal outbox stops with their own remedy
+	 *  controls: keep their status visible even without a receipt. */
 	if (echo.outbox === "discarded")
 		return t("mobile.session.pending_echo.discarded");
 	if (echo.outbox === "exhausted")
 		return t("mobile.session.pending_echo.exhausted");
-	if (echo.outbox === "waiting")
-		return t("mobile.session.pending_echo.waiting");
+	/* Background outbox retry is in-progress work already carried by the
+	 *  `Thinking` bar; a second subtext below the bubble causes layout jitter
+	 *  (operator request). */
+	if (echo.outbox === "waiting") return null;
 	if (!echo.accepted) return null;
-	if (echo.op !== "steer") return t("mobile.session.pending_echo.sent");
+	if (echo.op !== "steer")
+		return surface === "startup" ? t("mobile.session.pending_echo.sent") : null;
 	return streaming
 		? t("mobile.session.pending_echo.queued_step")
 		: t("mobile.session.pending_echo.queued_next");
@@ -247,8 +257,9 @@ export function markPendingEchoAccepted(
 	if (current.accepted && current.op === nextOp && current.outbox === undefined)
 		return;
 	const next = [...held];
-	/* An outbox retry that lands is accepted like any send: its `waiting` caption
-	 *  must not outlive the acknowledgement. */
+	/* An outbox retry that lands is accepted like any send: its `outbox` retry
+	 *  state must be cleared on the acknowledgement so `Thinking` hands over to
+	 *  the normal send lifecycle. */
 	const { outbox: _settled, ...rest } = current;
 	next[index] = { ...rest, accepted: true, op: nextOp };
 	echoes.set(sessionId, next);

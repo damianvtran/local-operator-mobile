@@ -57,9 +57,9 @@ const PendingEchoRowImpl = ({
 	echo: PendingEcho;
 	streaming: boolean;
 	onPutBack?: (commandId: string) => void;
-	/** The outbox's actions (`outbox.ts`): Retry on a row it stopped trying,
-	 *  Discard on any row it owns. Absent where no outbox runs (the startup
-	 *  home), which then shows the caption alone. */
+	/** The outbox's actions (`outbox.ts`): Retry on `exhausted` (stopped trying),
+	 *  Discard on `waiting`/`exhausted`. Absent where no outbox runs (the startup
+	 *  home); for `waiting` with no outbox handler nothing extra renders. */
 	onOutboxRetry?: (commandId: string) => void;
 	onOutboxDiscard?: (commandId: string) => void;
 	/** The session's image loader, when there is a session. The echo's images
@@ -142,7 +142,9 @@ const PendingEchoRowImpl = ({
 			{/* The caption sits BELOW the box, on canvas (design round 1, D2):
 			 *  `ink-dim` and `danger` are contracted on canvas, and on `user-bubble`
 			 *  they miss 4.5:1 in most light themes (min 4.12 / 3.70). Its own
-			 *  85 % cap and `px-1` keep it under the box's end edge. */}
+			 *  85 % cap and `px-1` keep it under the box's end edge. A null caption
+			 *  unmounts this `Text` with no wrapper or reserved height, which is what
+			 *  keeps in-progress transitions jitter-free. */}
 			{caption === null ? null : (
 				<Text
 					className={cx(
@@ -157,10 +159,11 @@ const PendingEchoRowImpl = ({
 					{caption}
 				</Text>
 			)}
-			{/* The outbox's controls sit under the caption they answer. Quiet and
-			 *  small: a waiting send is not an error, and Discard is the reader's
-			 *  way out of an automatic retry they no longer want. Retry appears
-			 *  only once the outbox stopped trying by itself. */}
+			{/* For `waiting` (caption null) the controls sit directly under the
+			 *  bubble with their existing `pt-0.5` spacing; for `exhausted` they sit
+			 *  under its non-null caption. Quiet and small: a waiting send is not an
+			 *  error, and Discard is the reader's way out of an automatic retry they
+			 *  no longer want. Retry appears only once the outbox stopped trying. */}
 			{/* A `discarded` row has no controls: the tap is already taken (U1),
 			 * and the row itself is the put-back button. */}
 			{(echo.outbox === "waiting" || echo.outbox === "exhausted") &&

@@ -1305,7 +1305,7 @@ describe("policy and copy", () => {
 		expect(isRelayError(error) && outboxVerdict(error)).toBe("refused");
 	});
 
-	it("captions the outbox states, and blocks the composer with its own sentence", () => {
+	it("captions only terminal outbox states (`exhausted`/`discarded`, not `waiting`), and blocks the composer with its own sentence", () => {
 		const base = {
 			commandId: "c",
 			text: "t",
@@ -1313,9 +1313,9 @@ describe("policy and copy", () => {
 			op: "prompt" as const,
 			accepted: false,
 		};
-		expect(pendingEchoCaption({ ...base, outbox: "waiting" }, false)).toBe(
-			"waiting for your computer — still trying",
-		);
+		expect(
+			pendingEchoCaption({ ...base, outbox: "waiting" }, false),
+		).toBeNull();
 		expect(pendingEchoCaption({ ...base, outbox: "exhausted" }, false)).toBe(
 			"couldn’t deliver — stopped trying",
 		);
