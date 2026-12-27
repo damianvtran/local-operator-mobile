@@ -244,3 +244,19 @@ describe("the work list is part of the band, not the composer stack", () => {
 		);
 	});
 });
+
+/* Operator report, 2026-12-26 (second half): the Home composer that ADOPTED a
+ * running session was left frozen mid-screen after the keyboard hid. Home is
+ * the host with NO ceiling bookkeeping — it passes no `onMeasure`, `onLift` or
+ * `limit` (the session route owns that through `heldComposerLimit`), so the
+ * lift's recovery there can only come from the composer's own keyboard state
+ * machine (`keyboard-motion.test.ts`: "a host with no lift bookkeeping ..."). */
+describe("the Home composer host carries no lift bookkeeping", () => {
+	it("passes no onMeasure, onLift or limit, so nothing can be stranded in host state", () => {
+		const tag = composerTag(HOME);
+		expect(tag).toContain("testID={SURFACE.homeComposer}");
+		for (const prop of ["onMeasure=", "onLift=", "limit=", "measureKey="]) {
+			expect(tag).not.toContain(prop);
+		}
+	});
+});

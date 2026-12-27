@@ -268,6 +268,7 @@ describe("the composer's keyboard handlers run on the UI runtime", () => {
 			"rideOffset",
 			"shouldHoldLift",
 			"frameAction",
+			"supersededHiddenFrame",
 			"settleOffset",
 			"settleDecision",
 		];
@@ -294,35 +295,54 @@ describe("the composer's keyboard handlers run on the UI runtime", () => {
 	 * wiring between it and them is a source pin. */
 	const componentText = stripComments(COMPONENT).replace(/\s+/g, " ");
 
-	it("registers the handlers the module builds, with the component's own callbacks", () => {
+	it("builds the worklets once and hands the controller to useKeyboardHandler", () => {
 		expect(componentText).toContain(
-			"useKeyboardHandler( keyboardMotionHandlers({ keyboardOffset, motionActive, interactive, cancelAnimation, runOnJS, holdLift, settleLift, }), [], );",
+			"useKeyboardHandler(keyboardMotion.controller, [keyboardMotion]);",
+		);
+		expect(componentText).toContain(
+			'const keyboardMotion = useMemo( () => keyboardMotionHandlers({ keyboardOffset, motionState, ios: Platform.OS === "ios", reducedMotion, cancelAnimation, withTiming, runOnJS, holdLift, publishSoon, }), [keyboardOffset, motionState, reducedMotion, holdLift, publishSoon], );',
 		);
 	});
 
-	it("keeps the store's timed lift as the fallback, decided by `frameAction`", () => {
-		/* Two writers of one shared value: the handlers while the keyboard moves,
-		 *  the store's `withTiming` otherwise. */
+	it("forwards every store frame to the UI runtime and never writes the lift from JS", () => {
+		/* One writer: the UI runtime. The subscriber only hands the frame over
+		 *  (`applyFrame`), and the seed is the same call — no JS assignment can
+		 *  land after a newer transition (the 2026-12-26 focus-drop race). */
 		expect(componentText).toContain(
-			"const action = frameAction( frame.visible, motionActive.value, interactive.value, );",
+			"const applyFrame = runOnUI(keyboardMotion.applyFrame); const unsubscribe = subscribeKeyboardFrame((frame) => { keyboardDuration.current = frame.duration; applyFrame(frame, false); });",
 		);
 		expect(componentText).toContain(
-			'if (action === "hold") { frameSeenDuringMotion.current = true; return; } if (interactive.value) {',
+			"if (present.visible) applyFrame(present, true);",
 		);
+		expect(componentText).not.toContain("keyboardOffset.value =");
+		expect(componentText).not.toContain("motionActive");
+		expect(componentText).not.toContain("liftTarget");
+	});
+
+	it("marks the frame worklet and its tween as worklets", () => {
+		const motion = stripComments(KEYBOARD_MOTION);
+		for (const worklet of ["const applyFrame =", "const tween ="]) {
+			const at = motion.indexOf(worklet);
+			expect(at).toBeGreaterThan(-1);
+			expect(declaresWorklet(motion.slice(at))).toBe(true);
+		}
+	});
+
+	it("publishes nothing when the host passes no onMeasure (the Home composer)", () => {
+		/* Home renders <Composer> with no `onMeasure`/`onLift`/`limit` (home.tsx);
+		 *  `publishBox` must return before any host state is touched, so a Home
+		 *  composer cannot be held by session-only ceiling bookkeeping. */
 		expect(componentText).toContain(
-			'if (action === "snap") { motionActive.value = false; interactive.value = false; frameSeenDuringMotion.current = false; keyboardOffset.value = 0;',
+			"const publishBox = useCallback(() => { if (!onMeasure) return;",
 		);
 	});
 
-	it("a store frame that ends a finger drag frees both flags before it tweens", () => {
+	it("publishes the settled box against the lift's own state, not a JS copy", () => {
 		expect(componentText).toContain(
-			"if (interactive.value) { interactive.value = false; motionActive.value = false; } keyboardOffset.value = withTiming(",
+			"if (keyboardOverlap !== Math.round(motionState.value.overlap)) return;",
 		);
-	});
-
-	it("settles on the frame held during the motion and clears it", () => {
 		expect(componentText).toContain(
-			"frameSeenDuringMotion: frameSeenDuringMotion.current, }); frameSeenDuringMotion.current = false;",
+			"if (motionState.value.revision === revision) publishBoxRef.current();",
 		);
 	});
 });
