@@ -2,8 +2,9 @@
 version: 0.3.11
 ---
 
-This update makes chats, typing, and model switching more reliable, with clear status whenever the app is updating or confirming a change.
+This update adds Places cards and foreground location sharing, and makes chats, typing, and model switching clearer and more reliable.
 
+- Places and location: Chats can show Google Maps places cards and share your foreground location on request, with per-device consent controls in Settings.
 - Clear chat updating status: A spinner and an updating message show while chats load or refresh (including pull-to-refresh), replacing a static timestamp.
 - Steadier keyboard lift: Typing on a busy or streaming conversation keeps the composer above the keyboard and resets its lift cleanly when the keyboard hides.
 - Ordered model switches: Sending a message and then switching models now dispatches the switch after the send settles, so the two requests do not cross and fail.
