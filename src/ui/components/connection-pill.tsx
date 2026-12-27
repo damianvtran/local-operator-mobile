@@ -1,4 +1,4 @@
-import { Text, View } from "react-native";
+import { ActivityIndicator, Platform, Text, View } from "react-native";
 
 import { ROLE, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -47,8 +47,19 @@ export type ConnectionPillProps = {
 	/** Settings reads the pill as a value: measure the label before shrinking
 	 *  it, and let it wrap rather than hide part of the value. */
 	fitLabel?: boolean;
+	/** Replaces the status dot with a small spinning indicator while work is
+	 *  actively in flight (e.g. the drawer's `Updating…` or `Reconnecting…`).
+	 *  Off by default so static pills (Settings, refusals) keep their dot. */
+	spinner?: boolean;
 	testID?: string;
 };
+
+/** The fixed slot the pill's 6 pt dot or spinner occupies when spinning (`h-3 w-3`).
+ *  At 12 pt it stays below the 16.8 pt `text-meta` line box, so the spinner never
+ *  adds pill height; chrome width grows only by the 6 pt difference over the dot. */
+const SPINNER_SLOT_PT = 12;
+/** `ActivityIndicator size="small"`'s intrinsic box on iOS (`list-row.tsx`'s rule). */
+const SPINNER_INTRINSIC_PT = 20;
 
 /** The copy each state carries. Kept here so two screens cannot say the same
  *  state two ways. */
@@ -102,6 +113,7 @@ export const ConnectionPill = ({
 	message,
 	singleLine = false,
 	fitLabel = false,
+	spinner = false,
 	testID = SURFACE.connectionPill,
 }: ConnectionPillProps) => {
 	const dotColor = useTokenColor(DOT_ROLE[state]);
@@ -129,20 +141,52 @@ export const ConnectionPill = ({
 			accessibilityLiveRegion="polite"
 			testID={testID}
 		>
-			{/* Decoration, hidden from assistive technology: the sentence beside it is
-			 *  what carries the state. The audit's U-03 refuses a semantic colour with no
-			 *  word, glyph or accessible name, and it is right to: to a reader who cannot
-			 *  see it, this box says nothing — including when it is the only mark. */}
-			<View
-				className="h-1.5 w-1.5 shrink-0 rounded-full"
-				style={{ backgroundColor: dotColor }}
-				/* Named, not hidden. U-03 refuses a semantic colour with no word,
-				 *  glyph or accessible name, and hiding the mark only moved the problem:
-				 *  the audit measures the DOM, where a hidden coloured box is still a
-				 *  coloured box. Naming it satisfies the rule honestly — the state IS
-				 *  what this mark carries. */
-				accessibilityLabel={`Connection: ${text}`}
-			/>
+			{spinner ? (
+				/* Live activity replaces the static dot ONLY while work is in flight:
+				 *  a turning mark is what distinguishes "fetching now" from "showing
+				 *  an old snapshot". Fixed `h-3 w-3 shrink-0` slot keeps the pill's
+				 *  height at its text line box and caps the mark's layout footprint.
+				 *
+				 *  WHY THE SCALE WRAPPER ON iOS: iOS's view manager accepts only the
+				 *  `small`/`large` enum and lays `ActivityIndicator` out at its
+				 *  intrinsic 20 pt box even when a numeric `size` is passed, so a
+				 *  bare 12 pt `size` would still claim 20 pt and overflow a 12 pt
+				 *  slot. Scaling the paint by `12 / 20` inside the fixed 12 pt slot
+				 *  (the exact pattern `list-row.tsx`'s `Spinner` uses) paints a 12 pt
+				 *  wheel with no layout overflow; Android/web honour numeric `size`.
+				 *  The named wrapper keeps U-03 satisfied (`dotColor` is semantic). */
+				<View
+					className="h-3 w-3 shrink-0 items-center justify-center"
+					accessibilityLabel={`Connection: ${text}`}
+				>
+					{Platform.OS === "ios" ? (
+						<View
+							style={{
+								transform: [{ scale: SPINNER_SLOT_PT / SPINNER_INTRINSIC_PT }],
+							}}
+						>
+							<ActivityIndicator size="small" color={dotColor} />
+						</View>
+					) : (
+						<ActivityIndicator size={SPINNER_SLOT_PT} color={dotColor} />
+					)}
+				</View>
+			) : (
+				/* Decoration, hidden from assistive technology: the sentence beside it is
+				 *  what carries the state. The audit's U-03 refuses a semantic colour with no
+				 *  word, glyph or accessible name, and it is right to: to a reader who cannot
+				 *  see it, this box says nothing — including when it is the only mark. */
+				<View
+					className="h-1.5 w-1.5 shrink-0 rounded-full"
+					style={{ backgroundColor: dotColor }}
+					/* Named, not hidden. U-03 refuses a semantic colour with no word,
+					 *  glyph or accessible name, and hiding the mark only moved the problem:
+					 *  the audit measures the DOM, where a hidden coloured box is still a
+					 *  coloured box. Naming it satisfies the rule honestly — the state IS
+					 *  what this mark carries. */
+					accessibilityLabel={`Connection: ${text}`}
+				/>
+			)}
 			{text.length > 0 ? (
 				<Text
 					/* The flex constraints, in an inline style as well as the class list:

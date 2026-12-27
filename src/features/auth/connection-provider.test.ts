@@ -5904,3 +5904,180 @@ describe("PR #261 round-2 remediation: the provider's side", () => {
 		expect(latest.mfaRequirement).toBeNull();
 	});
 });
+
+describe("manual list refresh indicator (refreshingList)", () => {
+	const listReads = (events: string[]) =>
+		events.filter((event) => event === "GET /api/sessions").length;
+
+	const totalListReads = () =>
+		wire.filter(
+			(entry) => entry.method === "GET" && entry.path === "/api/sessions",
+		).length;
+
+	const connectAndSettle = async (origin: string) => {
+		transport();
+		await mount();
+		await act(async () => {
+			await latest.connectCustom({
+				url: origin,
+				password: "test-only",
+				allowInsecure: true,
+			});
+		});
+		await until(() => connectionStore.getState().phase === "live");
+		await until(() => latest.streamHealth === "live");
+		// Let any one-off startup REST list read finish BEFORE arming
+		// `holdNextSessions()`. `client.sessions` coalesces concurrent GETs by URL,
+		// so without a quiet window a refresh can coalesce onto an unheld startup
+		// read and finish without ever touching `holdNextSessions`.
+		for (let i = 0; i < 20; i++) {
+			const before = totalListReads();
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			});
+			if (totalListReads() === before) return;
+		}
+	};
+
+	it("is false initially and goes true while pending, then false once settled (and a later refresh still cycles)", async () => {
+		const mock = await relay();
+		await connectAndSettle(mock.origin);
+		expect(latest.refreshingList).toBe(false);
+
+		const held = mock.holdNextSessions();
+		const before = listReads(mock.events);
+		let attempt: Promise<void> = Promise.resolve();
+		await act(async () => {
+			attempt = latest.refreshList();
+		});
+		// Wait until THIS refresh's GET actually reached the server and is held,
+		// not merely that React flushed `refreshingList: true`.
+		await until(
+			() => listReads(mock.events) > before && latest.refreshingList === true,
+		);
+
+		// A second refresh overlapping the held one: HTTP may coalesce them onto
+		// one shared GET, so do not await it before releasing `held` — both are
+		// in flight together, and `refreshingList` must stay true while held.
+		let overlap: Promise<void> = Promise.resolve();
+		await act(async () => {
+			overlap = latest.refreshList();
+		});
+		expect(latest.refreshingList).toBe(true);
+
+		await act(async () => {
+			held.resolve();
+			await Promise.all([attempt, overlap]);
+		});
+		expect(latest.refreshingList).toBe(false);
+		expect(latest.busy).toBe(false);
+
+		// Tokens neither leaked nor went negative: a subsequent refresh cycles cleanly.
+		await act(async () => {
+			await latest.refreshList();
+		});
+		expect(latest.refreshingList).toBe(false);
+	}, 20_000);
+
+	it("clears refreshingList when a manual refresh fails (503 RelayError) after showing it in flight", async () => {
+		const mock = await relay({ sessionsFailure: true });
+		await connectAndSettle(mock.origin);
+		expect(latest.refreshingList).toBe(false);
+
+		const held = mock.holdNextSessions();
+		const before = listReads(mock.events);
+		let attempt: Promise<void> = Promise.resolve();
+		await act(async () => {
+			attempt = latest.refreshList();
+		});
+		await until(() => latest.refreshingList && listReads(mock.events) > before);
+		expect(latest.refreshingList).toBe(true);
+
+		await act(async () => {
+			held.resolve();
+			await attempt;
+		});
+		expect(latest.refreshingList).toBe(false);
+		// The failure path ran (action diagnostic recorded), not a no-op.
+		expect(latest.diagnosticError?.source).toBe("action");
+	}, 20_000);
+
+	it("clears refreshingList on sign-out while a refresh is pending, and the late settle leaves it false", async () => {
+		const mock = await relay();
+		await connectAndSettle(mock.origin);
+
+		const held = mock.holdNextSessions();
+		let attempt: Promise<void> = Promise.resolve();
+		await act(async () => {
+			attempt = latest.refreshList();
+		});
+		await until(() => latest.refreshingList);
+		expect(latest.refreshingList).toBe(true);
+
+		await act(async () => {
+			expect(await latest.signOut()).toBe(true);
+		});
+		expect(latest.refreshingList).toBe(false);
+
+		await act(async () => {
+			held.resolve();
+			await attempt;
+		});
+		expect(latest.refreshingList).toBe(false);
+	}, 20_000);
+
+	it("clears refreshingList on a route switch, and an old route's late settle cannot clear the NEW route's refresh or leak its refusal", async () => {
+		const mock = await relay();
+		await connectAndSettle(mock.origin);
+
+		const oldHeld = mock.holdNextSessions();
+		const beforeOld = listReads(mock.events);
+		let oldRefresh: Promise<void> = Promise.resolve();
+		await act(async () => {
+			oldRefresh = latest.refreshList();
+		});
+		await until(
+			() => latest.refreshingList && listReads(mock.events) > beforeOld,
+		);
+
+		const replacement = await relay();
+		await act(async () => {
+			await latest.connectCustom({
+				url: replacement.origin,
+				password: "test-only",
+				allowInsecure: true,
+			});
+		});
+		await until(() => connectionStore.getState().phase === "live");
+		await until(() => latest.streamHealth === "live");
+		expect(latest.refreshingList).toBe(false);
+
+		// New route starts its own manual refresh; now the OLD route's read
+		// settles late (refused 401). Neither its finally nor its refusal may
+		// disturb the new route's refreshingList or error surface.
+		const newHeld = replacement.holdNextSessions();
+		const beforeNew = listReads(replacement.events);
+		let newRefresh: Promise<void> = Promise.resolve();
+		await act(async () => {
+			newRefresh = latest.refreshList();
+		});
+		await until(
+			() => latest.refreshingList && listReads(replacement.events) > beforeNew,
+		);
+
+		mock.refuseRelay(true);
+		await act(async () => {
+			oldHeld.resolve();
+			await oldRefresh;
+		});
+		expect(latest.refreshingList).toBe(true);
+		expect(latest.lastError).toBeNull();
+		expect(connectionStore.getState().surface).toBeNull();
+
+		await act(async () => {
+			newHeld.resolve();
+			await newRefresh;
+		});
+		expect(latest.refreshingList).toBe(false);
+	}, 20_000);
+});

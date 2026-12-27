@@ -34,6 +34,7 @@
 	"mobile.sidebar.empty_by_view.headline": "आपके दृश्य विकल्प सभी बातचीत छिपा रहे हैं।",
 	"mobile.sidebar.empty_by_view.next": "खंड या समाप्त सत्र फिर से चालू करें, या दृश्य रीसेट करें।",
 	"mobile.sidebar.empty_by_view.reset": "दृश्य रीसेट करें",
+	"mobile.sidebar.updating": "अपडेट जारी…",
 	"mobile.sidebar.outbox_sending": "संदेश भेजा जा रहा है…",
 	"mobile.sidebar.outbox_failed": "संदेश भेजना रुक गया",
 	"mobile.sidebar.tags.remove_all": "सभी टैग हटाएँ",

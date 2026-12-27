@@ -65,11 +65,7 @@ import {
 	type PaneLoadingVariant,
 	paneLoadingVariant,
 } from "@/features/sessions/pane-loading";
-import {
-	pillCarriesStaleNote,
-	pillState,
-	showInListStale,
-} from "@/features/sessions/pill-state";
+import { drawerListPill } from "@/features/sessions/pill-state";
 import { prewarmSessionFromWarmCache } from "@/features/sessions/prewarm-session";
 import {
 	type RowMenuActionKey,
@@ -647,7 +643,8 @@ export const ConversationsPane = ({
 	surfaceClassName,
 }: ConversationsPaneProps) => {
 	const openTopLevel = useOpenTopLevel();
-	const { refreshList, relay, busy, streamHealth, lastError } = useConnection();
+	const { refreshList, refreshingList, relay, busy, streamHealth, lastError } =
+		useConnection();
 	const showToast = useUiStore((state) => state.showToast);
 	/* The New chat row's glyph, in the same ink as every other quiet control in
 	 *  the panel — the icon ramp's `ink-muted`, not a decorative accent. */
@@ -674,6 +671,11 @@ export const ConversationsPane = ({
 	const lastFrameAt = useListState((state) =>
 		state.stale ? state.lastFrameAt : null,
 	);
+	/* Boolean selector, never `liveFrameAt` itself (P11): the timestamp moves on
+	 *  every live frame, while "has ANY live frame landed yet" flips at most once
+	 *  per route. The drawer uses it to tell a cached paint that is still awaiting
+	 *  its first live seed apart from a confirmed-live list. */
+	const hasLiveFrame = useListState((state) => state.liveFrameAt !== null);
 	const capabilities = useListState((state) => state.capabilities);
 	const route = useConnectionState((state) => state.route);
 	/* The resolved language, subscribed so a config frame re-renders this pane;
@@ -860,16 +862,29 @@ export const ConversationsPane = ({
 	const degradedMessage = degradedNote(degraded);
 	const staleMessage = staleNote({ stale, lastFrameAt });
 	const staleShortMessage = staleShortNote({ stale, lastFrameAt });
-	/* One pill decision for the row and the in-list line below it. A stopped
-	 *  loop (`lastError`) lets `offline` outrank `stale` (PR #301 D1), and the
-	 *  in-list stale line yields to a pill already saying it (D2). */
-	const pill = pillState(streamHealth, stale, lastError !== null);
-	const pillCarriesStale = routed && pillCarriesStaleNote(pill, stale);
-	const inListStale = showInListStale({
-		hasStaleMessage: staleMessage !== null,
-		pillCarriesStale,
+	/* One pill decision for the row and the in-list line below it (`pill-state.ts`):
+	 *  active fetching (manual `refreshList`, or connecting / awaiting the list
+	 *  seed with an unconfirmed list) shows a spinner + `Updating…`; a stalled
+	 *  stale stream keeps its static age sentence; a stopped loop's `offline`
+	 *  still outranks `stale` (PR #301 D1/D2). */
+	const listPill = drawerListPill({
+		routed,
+		health: streamHealth,
+		stale,
+		hasLiveFrame,
+		stopped: lastError !== null,
+		refreshing: refreshingList,
 		largeText,
+		hasStaleMessage: staleMessage !== null,
 	});
+	const inListStale = listPill.inListStale;
+	// `t()` reads the locale live; `language` above keeps this render subscribed.
+	const pillMessage =
+		listPill.message === "updating"
+			? t("mobile.sidebar.updating")
+			: listPill.message === "stale"
+				? (staleMessage ?? undefined)
+				: undefined;
 	const waiting = !anyFrame && !loadFailed(streamHealth);
 	const hasRoute = sessions.length > 0 || anyFrame;
 	/* The header's New chat row yields while the empty state owns the screen
@@ -1131,7 +1146,7 @@ export const ConversationsPane = ({
 			 *  button). As a sibling of the list and the footer the three cannot
 			 *  overlap by construction. It appears only when it has something to
 			 *  say: a permanent "Connected" dot is furniture the eye skips. */}
-			{routed && pill !== "connected" ? (
+			{listPill.state !== null ? (
 				/* `min-w-0` + `singleLine`: on an iPhone the pill ran past the drawer's
 				 *  right edge ("Not answering", Sherman's report via Aida). One
 				 *  tail-truncated line, capped at this line by the pill's own
@@ -1140,8 +1155,9 @@ export const ConversationsPane = ({
 				 *  rule, `status-pill-layout.test.ts` checks it at 320 pt / 200 %. */
 				<View className={DRAWER_PILL_ROW_CLASS}>
 					<ConnectionPill
-						state={pill}
-						message={pillCarriesStale ? (staleMessage ?? undefined) : undefined}
+						state={listPill.state}
+						message={pillMessage}
+						spinner={listPill.spinner}
 						singleLine
 					/>
 				</View>
@@ -1196,11 +1212,15 @@ export const ConversationsPane = ({
 				refreshControl={
 					<RefreshControl
 						/* Not `busy` alone: a live route can still be awaiting startup
-						 *  admission (`list-refreshing.ts`, PR #327 review m1). */
-						refreshing={listRefreshing({
-							busy,
-							connected: routed && relay() !== null,
-						})}
+						 *  admission (`list-refreshing.ts`, PR #327 review m1). `refreshingList`
+						 *  adds the case `busy && !connected` hides: a manual refresh on an
+						 *  already-connected route must still turn the pull spinner. */
+						refreshing={
+							listRefreshing({
+								busy,
+								connected: routed && relay() !== null,
+							}) || refreshingList
+						}
 						onRefresh={onRefresh}
 					/>
 				}

@@ -1655,6 +1655,7 @@ export type CatalogueKey =
 	| "mobile.sidebar.tags.remove_all_title"
 	| "mobile.sidebar.tags.saving"
 	| "mobile.sidebar.time_basis"
+	| "mobile.sidebar.updating"
 	| "mobile.sidebar.view_options"
 	| "mobile.signin.failed"
 	| "mobile.signin.hide_diagnostics"
@@ -3486,6 +3487,7 @@ export type NoParamKey =
 	| "mobile.sidebar.tags.remove_all_title"
 	| "mobile.sidebar.tags.saving"
 	| "mobile.sidebar.time_basis"
+	| "mobile.sidebar.updating"
 	| "mobile.sidebar.view_options"
 	| "mobile.signin.failed"
 	| "mobile.signin.hide_diagnostics"
@@ -5479,6 +5481,7 @@ export type MessageParams = {
 	"mobile.sidebar.tags.remove_all_title": NoParams;
 	"mobile.sidebar.tags.saving": NoParams;
 	"mobile.sidebar.time_basis": NoParams;
+	"mobile.sidebar.updating": NoParams;
 	"mobile.sidebar.view_options": NoParams;
 	"mobile.signin.failed": NoParams;
 	"mobile.signin.hide_diagnostics": NoParams;
@@ -7612,6 +7615,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.sidebar.tags.remove_all_title": "Remove all tags?",
 	"mobile.sidebar.tags.saving": "Saving…",
 	"mobile.sidebar.time_basis": "Time basis",
+	"mobile.sidebar.updating": "Updating…",
 	"mobile.sidebar.view_options": "View options",
 	"mobile.signin.failed": "We could not finish signing in.",
 	"mobile.signin.hide_diagnostics": "Hide sign-in details",
@@ -9730,6 +9734,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.sidebar.tags.remove_all_title": { role: "heading", note: "Title of the confirm dialog opened by Remove all tags. Question, keep under ~28 characters. No placeholders." },
 	"mobile.sidebar.tags.saving": { role: "status", note: "Muted progress word shown beside a tag row (and under Remove all tags) while the write is in flight. Keep the single ellipsis character. Keep under ~12 characters. No placeholders." },
 	"mobile.sidebar.time_basis": { role: "heading", note: "Label of the choice of which clock the sections, the row times and the order read. Desktop: ui.chat.sidebar_view.time_basis." },
+	"mobile.sidebar.updating": { role: "status", note: "Status pill in the Agents drawer while the app is actively fetching the latest conversation list (initial load over cached chats, reconnecting the list, or pull-to-refresh). A small spinning indicator sits beside this text in place of the status dot. Short progressive status phrase ending with one ellipsis character (…), no full stop. Keep it short enough to fit a narrow drawer pill on one line." },
 	"mobile.sidebar.view_options": { role: "button", note: "Accessible name of the small sliders icon beside the drawer's search pill, and the title of the compact sheet it opens. Mirrors the desktop's 'View options' (ui.chat.sidebar.header.view_options)." },
 	"mobile.signin.failed": { role: "status", note: "Unexpected sign-in or credential persistence failure; never show runtime messages or credentials." },
 	"mobile.signin.hide_diagnostics": { role: "button", note: "Sign-in support disclosure. Human-readable stage or show/hide control; no credential, URL, token, code or state value." },
@@ -11862,6 +11867,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "إزالة كل الوسوم؟",
 		"mobile.sidebar.tags.saving": "جارٍ الحفظ…",
 		"mobile.sidebar.time_basis": "أساس الوقت",
+		"mobile.sidebar.updating": "تحديث…",
 		"mobile.sidebar.view_options": "خيارات العرض",
 		"mobile.signin.failed": "تعذّر إكمال تسجيل الدخول.",
 		"mobile.signin.hide_diagnostics": "إخفاء تفاصيل تسجيل الدخول",
@@ -13978,6 +13984,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "¿Quitar todas las etiquetas?",
 		"mobile.sidebar.tags.saving": "Guardando…",
 		"mobile.sidebar.time_basis": "Base temporal",
+		"mobile.sidebar.updating": "Actualizando…",
 		"mobile.sidebar.view_options": "Opciones de vista",
 		"mobile.signin.failed": "No pudimos iniciar sesión.",
 		"mobile.signin.hide_diagnostics": "Ocultar detalles del inicio de sesión",
@@ -16094,6 +16101,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "Retirer tous les tags ?",
 		"mobile.sidebar.tags.saving": "Enregistrement…",
 		"mobile.sidebar.time_basis": "Base temporelle",
+		"mobile.sidebar.updating": "Mise à jour…",
 		"mobile.sidebar.view_options": "Options d’affichage",
 		"mobile.signin.failed": "Nous n’avons pas pu terminer la connexion.",
 		"mobile.signin.hide_diagnostics": "Masquer les détails de connexion",
@@ -18210,6 +18218,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "सभी टैग हटाएँ?",
 		"mobile.sidebar.tags.saving": "सहेजा जा रहा है…",
 		"mobile.sidebar.time_basis": "समय का आधार",
+		"mobile.sidebar.updating": "अपडेट जारी…",
 		"mobile.sidebar.view_options": "दृश्य विकल्प",
 		"mobile.signin.failed": "हम साइन-इन पूरा नहीं कर सके।",
 		"mobile.signin.hide_diagnostics": "साइन-इन का विवरण छिपाएँ",
@@ -20326,6 +20335,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "태그를 모두 제거할까요?",
 		"mobile.sidebar.tags.saving": "저장 중…",
 		"mobile.sidebar.time_basis": "시간 기준",
+		"mobile.sidebar.updating": "업데이트 중…",
 		"mobile.sidebar.view_options": "보기 옵션",
 		"mobile.signin.failed": "로그인을 완료하지 못했어요.",
 		"mobile.signin.hide_diagnostics": "로그인 세부 정보 숨기기",
@@ -22442,6 +22452,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "Remover todas as tags?",
 		"mobile.sidebar.tags.saving": "Salvando…",
 		"mobile.sidebar.time_basis": "Data de referência",
+		"mobile.sidebar.updating": "Atualizando…",
 		"mobile.sidebar.view_options": "Opções de visualização",
 		"mobile.signin.failed": "Não foi possível concluir o login.",
 		"mobile.signin.hide_diagnostics": "Ocultar detalhes do login",
@@ -24558,6 +24569,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "Снять все теги?",
 		"mobile.sidebar.tags.saving": "Сохранение…",
 		"mobile.sidebar.time_basis": "Отсчёт времени",
+		"mobile.sidebar.updating": "Обновление…",
 		"mobile.sidebar.view_options": "Параметры вида",
 		"mobile.signin.failed": "Не удалось завершить вход.",
 		"mobile.signin.hide_diagnostics": "Скрыть сведения о входе",
@@ -26674,6 +26686,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "Прибрати всі теги?",
 		"mobile.sidebar.tags.saving": "Збереження…",
 		"mobile.sidebar.time_basis": "Часовий критерій",
+		"mobile.sidebar.updating": "Оновлення…",
 		"mobile.sidebar.view_options": "Параметри перегляду",
 		"mobile.signin.failed": "Не вдалося завершити вхід.",
 		"mobile.signin.hide_diagnostics": "Сховати відомості про вхід",
@@ -28790,6 +28803,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "تمام ٹیگز ہٹائیں؟",
 		"mobile.sidebar.tags.saving": "محفوظ ہو رہا ہے…",
 		"mobile.sidebar.time_basis": "وقت کی بنیاد",
+		"mobile.sidebar.updating": "اپ ڈیٹ جاری…",
 		"mobile.sidebar.view_options": "دیکھنے کے اختیارات",
 		"mobile.signin.failed": "ہم سائن ان مکمل نہیں کر سکے۔",
 		"mobile.signin.hide_diagnostics": "سائن ان کی تفصیلات چھپائیں",
@@ -30906,6 +30920,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "Bỏ tất cả nhãn?",
 		"mobile.sidebar.tags.saving": "Đang lưu…",
 		"mobile.sidebar.time_basis": "Mốc thời gian",
+		"mobile.sidebar.updating": "Đang cập nhật…",
 		"mobile.sidebar.view_options": "Tùy chọn hiển thị",
 		"mobile.signin.failed": "Không thể hoàn tất đăng nhập.",
 		"mobile.signin.hide_diagnostics": "Ẩn chi tiết đăng nhập",
@@ -33022,6 +33037,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.tags.remove_all_title": "要移除所有标签吗？",
 		"mobile.sidebar.tags.saving": "正在保存…",
 		"mobile.sidebar.time_basis": "时间依据",
+		"mobile.sidebar.updating": "正在更新…",
 		"mobile.sidebar.view_options": "视图选项",
 		"mobile.signin.failed": "无法完成登录。",
 		"mobile.signin.hide_diagnostics": "隐藏登录详情",

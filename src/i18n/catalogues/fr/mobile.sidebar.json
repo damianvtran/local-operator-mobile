@@ -34,6 +34,7 @@
 	"mobile.sidebar.empty_by_view.headline": "Vos options d’affichage masquent toutes les conversations.",
 	"mobile.sidebar.empty_by_view.next": "Réactivez des sections ou les sessions terminées, ou réinitialisez l’affichage.",
 	"mobile.sidebar.empty_by_view.reset": "Réinitialiser l’affichage",
+	"mobile.sidebar.updating": "Mise à jour…",
 	"mobile.sidebar.outbox_sending": "Envoi d’un message…",
 	"mobile.sidebar.outbox_failed": "Envoi du message arrêté",
 	"mobile.sidebar.tags.remove_all": "Retirer tous les tags",

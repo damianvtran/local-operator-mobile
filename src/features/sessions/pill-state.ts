@@ -58,3 +58,97 @@ export function showInListStale(input: {
 	if (!input.hasStaleMessage) return false;
 	return input.largeText || !input.pillCarriesStale;
 }
+
+export type DrawerListPill = {
+	/** `null` renders no pill (healthy live, or no route). */
+	state: "reconnecting" | "offline" | "degraded" | null;
+	/** Which copy the caller puts in the pill: the localised updating phrase,
+	 *  the existing stale sentence, or `ConnectionPill`'s own default. */
+	message: "updating" | "stale" | "default";
+	spinner: boolean;
+	inListStale: boolean;
+};
+
+/**
+ * The Agents drawer's single pill decision, combining transport state with
+ * whether the list on screen is actively being fetched.
+ *
+ * WHY UPDATING IS SEPARATE FROM `stale`. A warm-cache paint clears `stale` and
+ * keeps `lastFrameAt` at the cache's age, then the stale grace timer marks it
+ * stale again while the stream is still `connecting`, or `live` and awaiting the
+ * list seed. During that whole window the app IS fetching the latest chats, so
+ * a static "Last updated 6h ago." misleads the reader into thinking nothing is
+ * happening. Conversely, a stalled/backing-off stream (`degraded`, or a retrying
+ * `offline`) is NOT fetching promptly: it keeps the honest static stale note
+ * rather than a spinner that would turn forever.
+ *
+ * `drawerListPill` is pure and free of `react-native` (and of `t()` — callers
+ * render `message` with `t`), so Node tests pin every branch directly.
+ */
+export function drawerListPill(input: {
+	routed: boolean;
+	health: StreamHealth;
+	stale: boolean;
+	/** `liveFrameAt !== null` (a live list frame, not a disk cache, has arrived). */
+	hasLiveFrame: boolean;
+	/** The list loop ended on a refusal (`lastError !== null`). */
+	stopped: boolean;
+	/** A manual `refreshList()` is in flight (`Connection.refreshingList`). */
+	refreshing: boolean;
+	largeText: boolean;
+	hasStaleMessage: boolean;
+}): DrawerListPill {
+	const { largeText, hasStaleMessage } = input;
+	if (!input.routed) {
+		return {
+			state: null,
+			message: "default",
+			spinner: false,
+			inListStale: showInListStale({
+				hasStaleMessage,
+				pillCarriesStale: false,
+				largeText,
+			}),
+		};
+	}
+
+	const awaitingListSeed =
+		(input.health === "idle" ||
+			input.health === "connecting" ||
+			input.health === "live") &&
+		(input.stale || !input.hasLiveFrame);
+	// Manual pull-to-refresh updates even a confirmed-live list, so it wins over
+	// both `base === "connected"` and a non-stream `lastError`; the fetching case
+	// must not mask a stopped refusal loop.
+	if (input.refreshing || (!input.stopped && awaitingListSeed)) {
+		return {
+			// `degraded` keeps the calm info-blue wash rather than warning amber on
+			// an ordinary cold open or pull-to-refresh; the spinner says "working".
+			state: "degraded",
+			message: "updating",
+			spinner: true,
+			// The pill owns the status line at normal text (no duplicate `Last
+			// updated …` beneath it); at large text `showInListStale` keeps the
+			// short age line (`staleShortNote`) because the pill tail-truncates.
+			inListStale: showInListStale({
+				hasStaleMessage,
+				pillCarriesStale: true,
+				largeText,
+			}),
+		};
+	}
+
+	const base = pillState(input.health, input.stale, input.stopped);
+	const carriesStale = pillCarriesStaleNote(base, input.stale);
+	return {
+		state: base === "connected" ? null : base,
+		message: carriesStale ? "stale" : "default",
+		// A `Reconnecting…` pill with confirmed-live rows is also active work.
+		spinner: base === "reconnecting",
+		inListStale: showInListStale({
+			hasStaleMessage,
+			pillCarriesStale: carriesStale,
+			largeText,
+		}),
+	};
+}
