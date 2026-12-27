@@ -1,8 +1,12 @@
 ---
-version: 0.3.10
+version: 0.3.11
 ---
 
-Your conversation name now shows at the top of Home as soon as your new chat is named, and built-in agent roles appear in your chosen language.
+This update adds Places cards and foreground location sharing, and makes chats, typing, and model switching clearer and more reliable.
 
-- Session name and live status: Once your conversation has a name, the device dropdown at the top of Home switches to the session name and its status, such as Working, Idle, or Waiting for you. Tap it to see session health, and switch computers from the side menu.
-- Agent roles in your language: Built-in agent role names in the subagent list, agent screen, and activity rows now appear in the app's language instead of English names. Custom role names stay as written.
+- Places and location: Chats can show Google Maps places cards and share your foreground location on request, with per-device consent controls in Settings.
+- Clear chat updating status: A spinner and an updating message show while chats load or refresh (including pull-to-refresh), replacing a static timestamp.
+- Steadier keyboard lift: Typing on a busy or streaming conversation keeps the composer above the keyboard and resets its lift cleanly when the keyboard hides.
+- Ordered model switches: Sending a message and then switching models now dispatches the switch after the send settles, so the two requests do not cross and fail.
+- Clear model pick feedback: Model and effort rows show a pending indicator and only confirm once applied, with clear feedback on refusal or when disconnected.
+- Honest stale status: A chat list that is stale but not actively fetching still shows its last-updated age, and connection refusals still show Offline.
