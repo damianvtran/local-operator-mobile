@@ -1,12 +1,9 @@
 ---
-version: 0.3.11
+version: 0.3.12
 ---
 
-This update adds Places cards and foreground location sharing, and makes chats, typing, and model switching clearer and more reliable.
+Answers to your computer's questions from a paired phone now carry a secure signature on the phone so your computer can verify who approved an action, with clear feedback when an answer cannot count as approval.
 
-- Places and location: Chats can show Google Maps places cards and share your foreground location on request, with per-device consent controls in Settings.
-- Clear chat updating status: A spinner and an updating message show while chats load or refresh (including pull-to-refresh), replacing a static timestamp.
-- Steadier keyboard lift: Typing on a busy or streaming conversation keeps the composer above the keyboard and resets its lift cleanly when the keyboard hides.
-- Ordered model switches: Sending a message and then switching models now dispatches the switch after the send settles, so the two requests do not cross and fail.
-- Clear model pick feedback: Model and effort rows show a pending indicator and only confirm once applied, with clear feedback on refusal or when disconnected.
-- Honest stale status: A chat list that is stale but not actively fetching still shows its last-updated age, and connection refusals still show Offline.
+- Verified phone approvals: On phones paired with their computer using the app's operator pairing, answers to queued questions are signed with the phone's secure hardware key so guarded actions on supported computers can verify operator approval.
+- Works across conversations: The all-questions list and notification views check each question's own computer and session so paired phone answers can count whether you answer from a chat, notifications, or the questions list.
+- Honest fallback and pairing: When a computer or session cannot verify phone signatures, or the phone is not paired yet, the answer still reaches the agent and the app clearly explains that it did not count as approval, with a shortcut to pair.
