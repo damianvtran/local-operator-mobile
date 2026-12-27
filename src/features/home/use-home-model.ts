@@ -3,11 +3,13 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getStartupAuthorization } from "@/connection/startup-authorization";
 import type { ModelEntry } from "@/contracts";
 import { routeHomeModel } from "@/features/home/home-model-command";
+import { modelLabel } from "@/features/home/picker-model";
 import {
 	type LiveSettingsProjection,
 	type SettingsOutcome,
 	useLiveSettingsSwitch,
 } from "@/features/session/live-settings";
+import { t } from "@/i18n";
 import {
 	type CommandBody,
 	enqueueSessionCommand,
@@ -39,7 +41,8 @@ type Feedback = { owner: Owner; text: string };
  * Only a REFUSAL or failure is stored (with its owner) on the composer error
  * line, so editing the draft or closing the sheet cannot hide it and it can
  * never appear in another chat. A confirmed switch paints no green banner — the
- * model chip, ✓ and the tap's haptic already acknowledge it.
+ * run-settings label and ✓ carry it on screen, and screen readers hear the
+ * confirmed model label (spoken only, never drawn).
  */
 export function useHomeModel(input: {
 	coordinator: object | null;
@@ -124,7 +127,16 @@ export function useHomeModel(input: {
 		if (outcome.kind !== "model") return;
 		if (outcome.ok) {
 			/* A confirmed switch is silent on screen — no green banner — because
-			 * the optimistic chip, the ✓ and the pending marks already carry it. */
+			 * the optimistic chip, the ✓ and the pending marks already carry it.
+			 * Screen readers still hear the confirmed model just as they hear a
+			 * refusal (review round 1 D2); existing spoken label key, no new copy. */
+			if (outcome.model !== null) {
+				announce(
+					t("mobile.session.chip.model_label", {
+						model: modelLabel(outcome.model),
+					}),
+				);
+			}
 			return;
 		}
 		const text = outcome.message ?? unavailable;

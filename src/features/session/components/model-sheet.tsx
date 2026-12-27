@@ -36,7 +36,6 @@ import {
 	useModelRecents,
 } from "@/features/session/model-recents";
 import { t } from "@/i18n";
-import { haptic } from "@/lib/haptics";
 import {
 	CONTROL,
 	effortRungId,
@@ -832,12 +831,11 @@ export const ModelSheet = memo(function ModelSheet({
 	 *  stay stable. Refusals reach the host's composer error line. */
 	const pick = useCallback(
 		(model: ModelEntry) => {
-			/* Touch feedback belongs to the press itself, not to a banner after
-			 * the relay answers. Every model row in the app renders through this
-			 * `ModelSheet` (Home/new-chat, session and subagent), so one selection
-			 * tick covers them all. Disconnected rows are inert (`disabled` on the
-			 * Pressable); the guard keeps a synthetic call from ticking for one. */
-			if (model.connected !== false) haptic("selection");
+			/* Touch feedback comes from `Sheet`'s close transition
+			 * (`sheetTransitionTick`), which delivers ONE `selection` tick on this
+			 * close in the same press. Calling `haptic` here as well fired two
+			 * overlapping ticks (review round 1 D1); effort rungs use that one
+			 * tick too. Disconnected rows are inert (`disabled` on Pressable). */
 			close();
 			onPickRef.current(model);
 		},

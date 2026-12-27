@@ -468,8 +468,11 @@ States to specify for every element below: **loading** (history fetch),
    same pending word in the row's and rung's accessible names (`busy` plus
    `aria-busy` on web). The runtime confirms it (`settings_results` for the
    pick, or the projection showing the requested value). A model row tap gives a
-   `selection` haptic as touch feedback; once confirmed the pending marks clear
-   and the model chip and ✓ show the new model with no success banner. A refusal
+   `selection` haptic from `Sheet`'s close transition as touch feedback (one tick,
+   with no duplicate on the row itself); once confirmed the pending marks clear
+   and the run-settings control's label/summary and the row's ✓ reflect the new
+   model with no success banner (a confirmed live Home switch also speaks the
+   confirmed model label to screen readers, never drawn). A refusal
    reverts the optimistic value and shows the runtime's sentence on the composer
    error line. Disconnected rows are inert, disabled and labelled
    "not connected"; a pick is never dropped silently. A switch made after Send

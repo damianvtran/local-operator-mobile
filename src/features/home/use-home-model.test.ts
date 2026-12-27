@@ -162,7 +162,8 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		expect(model.error).toBeNull();
 		expect("notice" in model).toBe(false);
 		expect(model.error).toBeNull();
-		expect(spoken).toEqual([]);
+		// Spoken confirmation only (screen reader), never a drawn success banner.
+		expect(spoken).toEqual(["Model, One"]);
 	});
 
 	it("reports the runtime's sentence on ok:false, with no green notice", async () => {

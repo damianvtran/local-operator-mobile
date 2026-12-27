@@ -441,8 +441,8 @@ export function useStoredModel(input: {
 		onOutcome: (outcome) => {
 			if (!mounted.current || currentOwner.current !== owner) return;
 			setSettingsErrorText(outcome.ok ? null : outcome.message);
-			/* A confirmed switch shows in the model chip and ✓ (plus the tap's
-			 * haptic); it never paints a green notice line. Refusals still land on
+			/* A confirmed switch shows in the run-settings label and ✓ (plus the
+			 * sheet's close tick); it never paints a green notice line. Refusals land on
 			 * the composer's error line. */
 			setSettingsError(outcome.ok ? null : outcome.kind);
 		},

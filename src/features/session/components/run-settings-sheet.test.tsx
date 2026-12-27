@@ -657,22 +657,25 @@ describe("ModelOptionRow labels and route subtitle", () => {
 });
 
 describe("touch feedback on a model row tap", () => {
-	it("gives one selection haptic on the session sheet's model pick alongside close and commit", () => {
+	it("leaves touch feedback to Sheet's single close tick (no duplicate haptic in ModelSheet)", () => {
 		presses.clear();
 		const onClose = vi.fn();
 		const onPickModel = vi.fn();
 		const onPickEffort = vi.fn();
 		draw({ onClose, onPickModel, onPickEffort });
 
+		/* ModelSheet closes synchronously on pick; `Sheet`'s close transition then
+		 * emits the ONE `selection` tick (see `src/ui/modal-exit.test.ts`). A direct
+		 * haptic here would fire a second overlapping tick (review round 1 D1). */
 		presses.get(modelOptionId("claude-haiku-4-5"))?.();
-		expect(haptics.calls).toEqual(["selection"]);
+		expect(haptics.calls).toEqual([]);
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(onPickModel).toHaveBeenCalledTimes(1);
 		expect(onPickModel).toHaveBeenCalledWith(MODELS[1]);
 		expect(onPickEffort).not.toHaveBeenCalled();
 	});
 
-	it("gives the same selection haptic on the standalone ModelSheet used by Home and New chat", () => {
+	it("closes and commits on the standalone ModelSheet (Home/New chat) without its own haptic", () => {
 		presses.clear();
 		const onClose = vi.fn();
 		const onPickModel = vi.fn();
@@ -690,12 +693,12 @@ describe("touch feedback on a model row tap", () => {
 			}),
 		);
 		presses.get(modelOptionId("claude-haiku-4-5"))?.();
-		expect(haptics.calls).toEqual(["selection"]);
+		expect(haptics.calls).toEqual([]);
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(onPickModel).toHaveBeenCalledWith(MODELS[1]);
 	});
 
-	it("never ticks for a disconnected model row or an effort rung", () => {
+	it("keeps disconnected model rows inert and never dispatches a haptic from ModelSheet", () => {
 		presses.clear();
 		const offline: ModelEntry = {
 			...model("claude-haiku-4-5", "Haiku 4.5"),
@@ -705,8 +708,6 @@ describe("touch feedback on a model row tap", () => {
 		const html = draw({ models: [opus, offline] });
 		expect(optionRowMarkup(html, "claude-haiku-4-5")).toContain("disabled");
 
-		/* Synthetic calls bypass Pressable's native `disabled` gate; neither a
-		 * disconnected model nor an effort rung may fire the model haptic. */
 		presses.get(modelOptionId("claude-haiku-4-5"))?.();
 		expect(haptics.calls).toEqual([]);
 

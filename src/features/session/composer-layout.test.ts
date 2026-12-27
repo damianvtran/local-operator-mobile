@@ -1098,11 +1098,15 @@ describe("a model/effort switch in flight shows where the reader is looking (des
 		expect(flows).not.toContain("Switched to {model}");
 	});
 
-	it("acknowledges a model pick with a selection haptic and the model chip, never a green success banner", () => {
-		/* Touch feedback on the row press, shared by every ModelSheet host, with
-		 * disconnected rows excluded. */
-		expect(squeeze(MODEL_SHEET)).toContain(
-			'if(model.connected!==false)haptic("selection");',
+	it("confirms a model pick on the run-settings label and ✓ with one Sheet close tick, never a green banner", () => {
+		/* Touch feedback is `Sheet`'s ONE close-transition `selection` tick on
+		 * `visible` true→false (pinned in `src/ui/modal-exit.test.ts`), never a
+		 * second direct haptic from `ModelSheet` on top of it (review r1 D1). */
+		const SHEET = read("src/ui/components/sheet.tsx");
+		expect(MODEL_SHEET).not.toContain("lib/haptics");
+		expect(MODEL_SHEET).not.toContain("haptic(");
+		expect(squeeze(SHEET)).toContain(
+			"if(wasVisible.current!==visible){sheetTransitionTick();",
 		);
 
 		/* Session screen: no model-switch notice state, and only the composer's
@@ -1123,6 +1127,7 @@ describe("a model/effort switch in flight shows where the reader is looking (des
 		/* Home (live pick and typed `/model`) and slash sends never report a
 		 * model success notice either; refusals still report on `setError`. */
 		expect(HOME_MODEL).not.toContain("model_switched");
+		expect(HOME_MODEL).toContain("mobile.session.chip.model_label");
 		expect(HOME_MODEL).not.toContain('report("notice"');
 		expect(HOME_MODEL).not.toContain("notice:");
 		expect(HOME).toContain("notice={null}");
