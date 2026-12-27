@@ -5,9 +5,11 @@ import type { ModelEntry, SessionProjection } from "@/contracts";
 import {
 	effortAfterModelChange,
 	effortOffer,
+	modelLabel,
 } from "@/features/home/picker-model";
 import { useLiveSettingsSwitch } from "@/features/session/live-settings";
 import { OUTBOX_POLICY } from "@/features/session/outbox";
+import { t } from "@/i18n";
 import {
 	type CommandBody,
 	enqueueSessionCommand,
@@ -180,6 +182,14 @@ export function useStoredModel(input: {
 	const [settingsErrorText, setSettingsErrorText] = useState<string | null>(
 		null,
 	);
+	/* The visible success acknowledgement of a live model switch the runtime
+	 * CONFIRMED (design D3): one status sentence from `mobile.session.chip.
+	 * model_switched`, the same the Home composer shows, never the chip's spoken
+	 * label. Owned per chat; cleared by the next pick, a refusal, or a send. */
+	const [settingsNotice, setSettingsNotice] = useState<{
+		owner: object;
+		text: string;
+	} | null>(null);
 	// Retain revoked intent as a refusal rather than silently sending with a
 	// different model. The screen hides it, but Send must still explain failure.
 	const choiceRef = useRef(choice);
@@ -305,6 +315,9 @@ export function useStoredModel(input: {
 	const prepare = useCallback(
 		async (ready?: Promise<boolean>) => {
 			const endpoints = assertOwner();
+			/* A send retires the model-switch acknowledgement: it described the
+			 * state before this turn (design D3). */
+			setSettingsNotice(null);
 			// The gesture has acquired this exact settings transaction. A screen
 			// unmount may not cancel it, nor can a new owner or login inherit it.
 			const auth = getStartupAuthorization();
@@ -395,6 +408,7 @@ export function useStoredModel(input: {
 		async (kind: "model" | "effort", run: () => Promise<void>) => {
 			setSettingsError(null);
 			setSettingsErrorText(null);
+			setSettingsNotice(null);
 			try {
 				await run();
 			} catch (error) {
@@ -441,8 +455,22 @@ export function useStoredModel(input: {
 		onOutcome: (outcome) => {
 			if (!mounted.current || currentOwner.current !== owner) return;
 			setSettingsErrorText(outcome.ok ? null : outcome.message);
-			if (outcome.ok) setSettingsError(null);
-			else setSettingsError(outcome.kind);
+			if (outcome.ok) {
+				setSettingsError(null);
+				setSettingsNotice(
+					outcome.kind === "model" && outcome.model !== null
+						? {
+								owner,
+								text: t("mobile.session.chip.model_switched", {
+									model: modelLabel(outcome.model),
+								}),
+							}
+						: null,
+				);
+			} else {
+				setSettingsError(outcome.kind);
+				setSettingsNotice(null);
+			}
 		},
 	});
 
@@ -553,6 +581,11 @@ export function useStoredModel(input: {
 		settingsError,
 		/** The runtime's sentence for `settingsError`, when it sent one. */
 		settingsErrorText,
+		/** The confirmed model-switch acknowledgement for this chat, or `null`:
+		 *  the screen paints it on the composer's success notice line. */
+		settingsNotice:
+			settingsNotice?.owner === owner ? settingsNotice.text : null,
+		clearSettingsNotice: () => setSettingsNotice(null),
 		clearSettingsError: () => {
 			setSettingsError(null);
 			setSettingsErrorText(null);

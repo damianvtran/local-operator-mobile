@@ -1427,6 +1427,10 @@ export const SURFACE = {
 	 *  group: both lead the sheet, so effort is visible when it opens (design
 	 *  round 1, D1). */
 	runSettingsSummary: "run-settings-summary",
+	/** The quiet pending line under the summary (spinner + `Switching…`) shown
+	 *  while a staged live switch the summary already paints has not been
+	 *  confirmed or refused yet (design D5). */
+	runSettingsPending: "run-settings-pending",
 	/** The scrolling header block inside the list body (summary, error, preface,
 	 *  effort section and model heading): padded below the pinned search hairline
 	 *  and scrolled with the rows. */

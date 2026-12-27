@@ -303,7 +303,7 @@ describe("a pick moves the label at once; only the runtime's verdict settles it"
 		// (the TUI-hosted fallback) and clears the pending mark.
 		await show(chatA, proj("test/beta", {}));
 		expect(model.modelPending).toBe(false);
-		expect(model.notice).toBe("Model, QA Beta");
+		expect(model.notice).toBe("Switched to QA Beta");
 		expect(shown(settings)).toEqual(BETA);
 		expect(requestId).not.toBe("");
 	});
@@ -358,7 +358,7 @@ describe("a pick moves the label at once; only the runtime's verdict settles it"
 				settings_results: { model: { request_id: requestId, ok: true } },
 			}),
 		);
-		expect(model.notice).toBe("Model, QA Beta");
+		expect(model.notice).toBe("Switched to QA Beta");
 		expect(model.error).toBeNull();
 		expect(model.modelPending).toBe(false);
 		expect(shown(settings)).toEqual(BETA);

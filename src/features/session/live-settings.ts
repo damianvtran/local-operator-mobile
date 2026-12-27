@@ -312,6 +312,26 @@ export function useLiveSettingsSwitch(input: {
 		live.current.onOutcome?.(outcome);
 	}, []);
 
+	/* Whether `token` is STILL the staged pick of this owner. The reconciliation
+	 * effect drops the token the moment a projection frame settles it, and a
+	 * newer pick overwrites it; an ack that lands afterwards must neither
+	 * re-emit a verdict the lane already reported (one `onOutcome` per pick —
+	 * the TUI-hosted owner publishes the projection before its reply, so the
+	 * frame can win the race) nor paint a superseded pick's result or failure
+	 * over the pick that now owns the state. */
+	const ownsModelToken = useCallback((forOwner: object, token: number) => {
+		if (ownerRef.current !== forOwner) return false;
+		const cur = stateRef.current;
+		const value = cur.owner === forOwner ? cur.value : EMPTY_OPTIMISTIC;
+		return value.model !== null && value.modelToken === token;
+	}, []);
+	const ownsEffortToken = useCallback((forOwner: object, token: number) => {
+		if (ownerRef.current !== forOwner) return false;
+		const cur = stateRef.current;
+		const value = cur.owner === forOwner ? cur.value : EMPTY_OPTIMISTIC;
+		return value.effort !== null && value.effortToken === token;
+	}, []);
+
 	const armModelTimer = useCallback(
 		(forOwner: object, token: number, requestId: string) => {
 			clearTimer("model");
@@ -565,7 +585,10 @@ export function useLiveSettingsSwitch(input: {
 					defer_ok: true,
 					request_id: requestId,
 				});
-				if (ownerRef.current !== forOwner) return;
+				/* The verdict belongs to the pick that is still staged: a projection
+				 * frame may have settled this token while the POST was in flight
+				 * (its outcome was emitted then), or a newer pick replaced it. */
+				if (!ownsModelToken(forOwner, token)) return;
 				const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
 				const outcome = matchingResult(
 					projectionRef.current,
@@ -618,6 +641,11 @@ export function useLiveSettingsSwitch(input: {
 				// projection frame to show it — bound that wait.
 				if (!queued) armModelTimer(forOwner, token, requestId);
 			} catch (error) {
+				/* A superseded pick's failure (or one whose switch already landed via
+				 * the projection) owns nothing here: clearing the shared timer would
+				 * disarm the pick that does, and a refusal would speak for a pick the
+				 * reader has moved past. */
+				if (!ownsModelToken(forOwner, token)) return;
 				clearTimer("model");
 				apply(forOwner, (cur) => dropModel(cur, token));
 				emit(forOwner, {
@@ -635,7 +663,7 @@ export function useLiveSettingsSwitch(input: {
 				throw error;
 			}
 		},
-		[apply, armModelTimer, clearTimer, emit, owner],
+		[apply, armModelTimer, clearTimer, emit, ownsModelToken, owner],
 	);
 
 	const sendEffort = useCallback(
@@ -672,7 +700,7 @@ export function useLiveSettingsSwitch(input: {
 					defer_ok: true,
 					request_id: requestId,
 				});
-				if (ownerRef.current !== forOwner) return;
+				if (!ownsEffortToken(forOwner, token)) return;
 				const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
 				const outcome = matchingResult(
 					projectionRef.current,
@@ -705,6 +733,7 @@ export function useLiveSettingsSwitch(input: {
 				);
 				if (!queued) armEffortTimer(forOwner, token, requestId);
 			} catch (error) {
+				if (!ownsEffortToken(forOwner, token)) return;
 				clearTimer("effort");
 				apply(forOwner, (cur) => dropEffort(cur, token));
 				emit(forOwner, {
@@ -722,7 +751,7 @@ export function useLiveSettingsSwitch(input: {
 				throw error;
 			}
 		},
-		[apply, armEffortTimer, clearTimer, emit, owner],
+		[apply, armEffortTimer, clearTimer, emit, ownsEffortToken, owner],
 	);
 
 	return {

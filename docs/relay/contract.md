@@ -765,6 +765,18 @@ answers synchronously with the old receipt.
   one per-session command chain, `src/relay/session-command-chain.ts`), so a
   switch made after Send is dispatched only once the prompt/steer reply has
   settled. The runtime still applies a switch at the next provider call.
+  **Residual window (mobile).** The mobile chain is entered when a send reaches
+  the wire (`sendPersistedCommand`, after its durable hold), not at the
+  reader's press. A message still queued *on the phone* behind an in-flight
+  send (the outbox / startup queue keeps its own durable envelope and retry
+  timing) therefore joins the chain only once the earlier send has settled, so
+  a switch picked while that message waits can be dispatched ahead of it: wire
+  order `prompt#1, set_model, prompt#2`. The switch still never interleaves
+  with the in-flight send, and the queued message is dispatched only after the
+  switch's reply has settled. Closing the window would mean reserving a chain
+  slot when the reader presses Send, which couples the durable queue/retry path
+  to the transport chain; that is deliberately not done here (PR #586 review
+  m2).
 
 ### 4.3 Shape validation, per op
 

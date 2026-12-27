@@ -1,0 +1,263 @@
+/**
+ * The shared live settings lane (`useLiveSettingsSwitch`) against the races a
+ * real relay creates: one verdict per pick, never a duplicate and never a
+ * superseded pick's outcome.
+ *
+ * The TUI-hosted owner publishes the projection BEFORE it writes its reply, so
+ * the SSE frame confirming a switch can reach the phone while the `set_model`
+ * POST is still in flight. The reconciliation effect settles the pick then;
+ * when the ack resolves it is a late ack for a token that no longer exists and
+ * must stay silent (the ledger's m1: one pick, one `onOutcome`). The same rule
+ * covers a pick the reader replaced with a newer one before its ack or failure
+ * arrived.
+ */
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type { ModelEntry } from "@/contracts";
+import {
+	type LiveSettingsProjection,
+	type SettingsOutcome,
+	useLiveSettingsSwitch,
+} from "@/features/session/live-settings";
+import { RelayError } from "@/relay";
+import { type DomShim, installDomShim } from "@/testing/dom-shim";
+
+type HookInput = Parameters<typeof useLiveSettingsSwitch>[0];
+type Sent = {
+	body: Record<string, unknown>;
+	resolve: (value: unknown) => void;
+	reject: (error: unknown) => void;
+};
+
+let dom: DomShim;
+let root: ReturnType<typeof createRoot>;
+let props: HookInput;
+let sent: Sent[];
+let outcomes: SettingsOutcome[];
+let hook: ReturnType<typeof useLiveSettingsSwitch>;
+
+function Host(input: HookInput) {
+	hook = useLiveSettingsSwitch(input);
+	return null;
+}
+
+const render = (over: Partial<HookInput> = {}) => {
+	props = { ...props, ...over };
+	return act(async () => root.render(createElement(Host, props)));
+};
+/** Run `run` (a resolve/reject of a deferred dispatch) and let the hook's
+ *  continuation and its state updates settle inside one `act`. Mirrors
+ *  `use-home-model.test.ts`'s `finish`. */
+const finish = async (run: () => void) => {
+	await act(async () => {
+		run();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+};
+const wait = async (ms: number) => {
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, ms));
+	});
+};
+
+const entry = (model_id: string, label: string): ModelEntry => ({
+	selector: `test/${model_id}`,
+	provider: "test",
+	model_id,
+	name: label,
+	label,
+	connected: true,
+});
+const modelOne = entry("one", "One");
+const modelTwo = entry("two", "Two");
+const proj = (
+	selector: string,
+	extra: Partial<LiveSettingsProjection> = {},
+): LiveSettingsProjection => ({
+	model_selector: selector,
+	model_label: selector,
+	effort: "",
+	...extra,
+});
+const requestIdOf = (index: number) => String(sent[index]?.body.request_id);
+const kinds = () =>
+	outcomes.map((outcome) => `${outcome.kind}:${outcome.via}:${outcome.ok}`);
+
+/** Fire a pick and let its microtasks reach the dispatch. The hook's own
+ *  promise is intentionally not awaited: it settles only when the test answers
+ *  the request. */
+const pickModel = async (model: ModelEntry) => {
+	await act(async () => {
+		void hook.switchModel(model).catch(() => {});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+};
+const pickEffort = async (effort: string) => {
+	await act(async () => {
+		void hook.switchEffort(effort).catch(() => {});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+};
+
+beforeEach(() => {
+	sent = [];
+	outcomes = [];
+	dom = installDomShim();
+	root = createRoot(dom.container as Element);
+	props = {
+		owner: {},
+		projection: proj("test/zero"),
+		dispatch: (body) =>
+			new Promise((resolve, reject) => {
+				sent.push({ body, resolve, reject });
+			}),
+		onOutcome: (outcome) => {
+			outcomes.push(outcome);
+		},
+		confirmWindowMs: 40,
+	};
+});
+
+afterEach(async () => {
+	for (const request of sent.splice(0))
+		request.resolve({ ok: true, detail: "queued" });
+	await act(async () => root.unmount());
+	dom.dispose();
+});
+
+describe("one outcome per pick (m1)", () => {
+	it("a projection frame that confirms the pick before the ack resolves still emits ONE outcome", async () => {
+		await render();
+		await pickModel(modelOne);
+		expect(sent).toHaveLength(1);
+		// TUI-hosted owner: the projection moves BEFORE its reply is written.
+		await render({ projection: proj("test/one") });
+		expect(kinds()).toEqual(["model:projection:true"]);
+		expect(hook.optimisticModel).toBeNull();
+		// The ack lands afterwards: a late ack for a token the lane already
+		// settled must not emit the same verdict a second time.
+		await finish(() => sent[0]?.resolve({ ok: true, detail: "model: one" }));
+		expect(kinds()).toEqual(["model:projection:true"]);
+	});
+
+	it("an identified settings_results frame that settles the pick before the ack still emits ONE outcome", async () => {
+		await render();
+		await pickModel(modelOne);
+		await render({
+			projection: proj("test/zero", {
+				settings_results: { model: { request_id: requestIdOf(0), ok: true } },
+			}),
+		});
+		expect(kinds()).toEqual(["model:result:true"]);
+		await finish(() => sent[0]?.resolve({ ok: true, detail: "queued" }));
+		expect(kinds()).toEqual(["model:result:true"]);
+	});
+
+	it("a superseded pick's late identified result is NOT emitted while the newer pick is pending", async () => {
+		await render();
+		await pickModel(modelOne);
+		await pickModel(modelTwo);
+		expect(sent).toHaveLength(2);
+		expect(hook.optimisticModel).toEqual(modelTwo);
+		// The runtime's result for the OLD request arrives while the new pick
+		// owns the staged state: it belongs to a pick the reader moved past.
+		await render({
+			projection: proj("test/zero", {
+				settings_results: { model: { request_id: requestIdOf(0), ok: true } },
+			}),
+		});
+		await finish(() => sent[0]?.resolve({ ok: true, detail: "queued" }));
+		expect(kinds()).toEqual([]);
+		expect(hook.optimisticModel).toEqual(modelTwo);
+		// The newer pick's own verdict is the only one reported.
+		await finish(() => sent[1]?.resolve({ ok: true, detail: "queued" }));
+		await render({
+			projection: proj("test/two", {
+				settings_results: { model: { request_id: requestIdOf(1), ok: true } },
+			}),
+		});
+		expect(kinds()).toEqual(["model:result:true"]);
+		expect(outcomes[0]?.model).toEqual(modelTwo);
+		expect(hook.optimisticModel).toBeNull();
+	});
+
+	it("a superseded pick's HTTP failure is silent and leaves the newer pick's confirmation window armed", async () => {
+		await render();
+		await pickModel(modelOne);
+		await pickModel(modelTwo);
+		// The newer pick gets a synchronous ack: it waits on its 40 ms window.
+		await finish(() => sent[1]?.resolve({ ok: true, detail: "model: two" }));
+		// The old pick's request fails after it was superseded: no refusal is
+		// spoken for a pick the reader moved past, and the shared timer is not
+		// cleared out from under the pick that owns it.
+		await finish(() =>
+			sent[0]?.reject(
+				new RelayError("rejected", "not connected", { status: 422 }),
+			),
+		);
+		expect(kinds()).toEqual([]);
+		expect(hook.optimisticModel).toEqual(modelTwo);
+		// The projection confirms the newer pick inside its window — a timer the
+		// old failure would otherwise have cleared had it run unguarded.
+		await render({ projection: proj("test/two") });
+		expect(kinds()).toEqual(["model:projection:true"]);
+		expect(outcomes[0]?.model).toEqual(modelTwo);
+	});
+
+	it("a superseded pick's failure after the window would have expired still leaves the newer pick intact", async () => {
+		await render();
+		await pickModel(modelOne);
+		await pickModel(modelTwo);
+		await finish(() =>
+			sent[0]?.reject(new RelayError("transport", "fetch failed")),
+		);
+		expect(kinds()).toEqual([]);
+		expect(hook.optimisticModel).toEqual(modelTwo);
+		// The newer pick is still in flight (no timer armed for it yet): an
+		// unrelated frame must not settle it and its own ack still lands.
+		await render({ projection: proj("test/zero") });
+		expect(kinds()).toEqual([]);
+		await finish(() => sent[1]?.resolve({ ok: true, detail: "queued" }));
+		await render({ projection: proj("test/two") });
+		expect(kinds()).toEqual(["model:projection:true"]);
+	});
+
+	it("a superseded effort pick's result is not emitted", async () => {
+		await render({ projection: { ...proj("test/one"), effort: "low" } });
+		await pickEffort("high");
+		await pickEffort("max");
+		await render({
+			projection: {
+				...proj("test/one"),
+				effort: "low",
+				settings_results: { effort: { request_id: requestIdOf(0), ok: true } },
+			},
+		});
+		await finish(() => sent[0]?.resolve({ ok: true, detail: "queued" }));
+		expect(kinds()).toEqual([]);
+		expect(hook.optimisticEffort).toBe("max");
+		await finish(() => sent[1]?.resolve({ ok: true, detail: "queued" }));
+		await render({
+			projection: {
+				...proj("test/one"),
+				effort: "max",
+				settings_results: { effort: { request_id: requestIdOf(1), ok: true } },
+			},
+		});
+		expect(kinds()).toEqual(["effort:result:true"]);
+		expect(outcomes[0]?.effort).toBe("max");
+	});
+
+	it("an effort projection frame that confirms the pick before the ack resolves still emits ONE outcome", async () => {
+		await render({ projection: { ...proj("test/one"), effort: "low" } });
+		await pickEffort("high");
+		await render({ projection: { ...proj("test/one"), effort: "high" } });
+		expect(kinds()).toEqual(["effort:projection:true"]);
+		await finish(() => sent[0]?.resolve({ ok: true, detail: "effort: high" }));
+		expect(kinds()).toEqual(["effort:projection:true"]);
+		await wait(60);
+		expect(kinds()).toEqual(["effort:projection:true"]);
+	});
+});

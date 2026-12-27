@@ -67,11 +67,13 @@ vi.mock("react-native", () => ({
 				type: "button",
 				"data-testid": props.testID as string | undefined,
 				"aria-label": props.accessibilityLabel as string | undefined,
+				"aria-busy": props["aria-busy"] === true ? "true" : undefined,
 				disabled: props.disabled as boolean | undefined,
 			},
 			kids(props),
 		);
 	},
+	ActivityIndicator: () => null,
 	ScrollView: (props: Props) => createElement("div", null, kids(props)),
 	SectionList: (props: Props) => {
 		const sections =
@@ -482,7 +484,7 @@ const haiku: ModelEntry = {
 };
 
 describe("the home model sheet shows a live switch pending and never hides a dead row (issue #590)", () => {
-	it("moves the ✓ optimistically and marks the picked row pending (… , not ✓) until confirmed", () => {
+	it("moves the ✓ optimistically, marks the picked row pending (accent spinner + busy) and speaks the pending word", () => {
 		const html = runSettings({
 			model: {
 				models: [opus, haiku],
@@ -500,9 +502,14 @@ describe("the home model sheet shows a live switch pending and never hides a dea
 			},
 		});
 		const pending = homeRowMarkup(html, "claude-haiku-4-5");
-		expect(pending).toContain("…");
+		expect(pending).toContain('aria-busy="true"');
+		expect(pending).toContain("Switching…");
 		expect(pending).not.toContain("✓");
-		expect(homeRowMarkup(html, "claude-opus-5")).not.toContain("…");
+		expect(homeRowMarkup(html, "claude-opus-5")).not.toContain(
+			'aria-busy="true"',
+		);
+		// The sheet summary carries the quiet pending line while the switch waits.
+		expect(html).toContain(`data-testid="${SURFACE.runSettingsPending}"`);
 		const settled = runSettings({
 			model: {
 				models: [opus, haiku],
@@ -519,6 +526,9 @@ describe("the home model sheet shows a live switch pending and never hides a dea
 			},
 		});
 		expect(homeRowMarkup(settled, "claude-haiku-4-5")).toContain("✓");
+		expect(settled).not.toContain(
+			`data-testid="${SURFACE.runSettingsPending}"`,
+		);
 	});
 
 	it("renders disconnected and read-only rows disabled, with the reason on the row", () => {

@@ -161,9 +161,9 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		);
 		expect(model.optimisticModel).toBeNull();
 		expect(model.modelPending).toBe(false);
-		expect(model.notice).toBe("Model, One");
+		expect(model.notice).toBe("Switched to One");
 		expect(model.error).toBeNull();
-		expect(spoken).toEqual(["Model, One"]);
+		expect(spoken).toEqual(["Switched to One"]);
 	});
 
 	it("reports the runtime's sentence on ok:false, with no green notice", async () => {
@@ -243,7 +243,7 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		// The projection moves to the requested selector → confirmed.
 		await showProjection(proj("test/one", {}));
 		expect(model.optimisticModel).toBeNull();
-		expect(model.notice).toBe("Model, One");
+		expect(model.notice).toBe("Switched to One");
 		expect(model.error).toBeNull();
 	});
 
@@ -266,7 +266,7 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		expect(model.modelPending).toBe(true);
 		await showProjection(proj("test/two", {}));
 		expect(model.modelPending).toBe(false);
-		expect(model.notice).toBe("Model, Two");
+		expect(model.notice).toBe("Switched to Two");
 	});
 });
 
@@ -360,7 +360,7 @@ describe("a late reply never touches a newer pick or a reopened sheet", () => {
 				},
 			}),
 		);
-		expect(model.notice).toBe("Model, Two");
+		expect(model.notice).toBe("Switched to Two");
 	});
 });
 

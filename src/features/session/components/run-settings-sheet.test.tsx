@@ -57,11 +57,13 @@ vi.mock("react-native", () => ({
 				type: "button",
 				"data-testid": props.testID as string | undefined,
 				"aria-label": props.accessibilityLabel as string | undefined,
+				"aria-busy": props["aria-busy"] === true ? "true" : undefined,
 				disabled: props.disabled as boolean | undefined,
 			},
 			kids(props),
 		);
 	},
+	ActivityIndicator: () => null,
 	ScrollView: (props: Props) => createElement("div", null, kids(props)),
 	SectionList: (props: Props) => {
 		const sections =
@@ -126,6 +128,7 @@ const sheet = (props: Props) =>
 		kids(props),
 	);
 vi.mock("@/ui/components", () => ({ Sheet: sheet }));
+vi.mock("@/ui/appearance", () => ({ useTokenColor: () => "#000000" }));
 vi.mock("@/ui/components/sheet", () => ({ Sheet: sheet }));
 vi.mock("@/ui/components/badge", () => ({
 	Badge: (props: Props) => createElement("i", null, props.label as string),
@@ -411,29 +414,56 @@ const rungRowMarkup = (html: string, rung: string): string => {
 };
 
 describe("a staged live switch is visibly pending (issue #590)", () => {
-	it("marks the picked model row pending (… , not ✓) until the runtime confirms it", () => {
+	it("marks the picked model row pending (accent spinner + busy, not ✓) and speaks the pending word", () => {
 		const pending = draw({
 			selectedModel: "anthropic/claude-haiku-4-5",
 			pendingModel: "anthropic/claude-haiku-4-5",
 		});
 		const row = optionRowMarkup(pending, "claude-haiku-4-5");
-		expect(row).toContain("…");
+		/* Design D2/D4: the ✓ slot holds a spinner (aria-busy) rather than a static
+		 *  ellipsis, and the accessible name carries the pending word. */
+		expect(row).toContain('aria-busy="true"');
+		expect(row).toContain(`aria-label="claude-haiku-4-5, Switching…"`);
 		expect(row).not.toContain("✓");
-		expect(optionRowMarkup(pending, "claude-opus-5")).not.toContain("…");
+		const other = optionRowMarkup(pending, "claude-opus-5");
+		expect(other).not.toContain('aria-busy="true"');
+		expect(other).not.toContain("Switching");
 		const settled = draw({ selectedModel: "anthropic/claude-haiku-4-5" });
-		expect(optionRowMarkup(settled, "claude-haiku-4-5")).toContain("✓");
-		expect(optionRowMarkup(settled, "claude-haiku-4-5")).not.toContain("…");
+		const rowSettled = optionRowMarkup(settled, "claude-haiku-4-5");
+		expect(rowSettled).toContain("✓");
+		expect(rowSettled).not.toContain('aria-busy="true"');
+		expect(rowSettled).not.toContain("Switching");
 	});
 
-	it("marks the picked effort rung pending until confirmed", () => {
+	it("marks the picked effort rung pending (busy + pending word) until confirmed", () => {
 		const pending = draw({
 			selectedEffort: "medium",
 			pendingEffort: "medium",
 		});
-		expect(rungRowMarkup(pending, "medium")).toContain("…");
-		expect(rungRowMarkup(pending, "high")).not.toContain("…");
+		const rung = rungRowMarkup(pending, "medium");
+		expect(rung).toContain('aria-busy="true"');
+		expect(rung).toContain("Switching…");
+		expect(rungRowMarkup(pending, "high")).not.toContain('aria-busy="true"');
 		const settled = draw({ selectedEffort: "medium" });
-		expect(rungRowMarkup(settled, "medium")).not.toContain("…");
+		expect(rungRowMarkup(settled, "medium")).not.toContain('aria-busy="true"');
+	});
+
+	it("marks the sheet summary pending with a quiet Switching… line (design D5) that clears on confirmation", () => {
+		const pending = draw({
+			selectedModel: "anthropic/claude-haiku-4-5",
+			pendingModel: "anthropic/claude-haiku-4-5",
+		});
+		expect(pending).toContain(`data-testid="${SURFACE.runSettingsPending}"`);
+		expect(pending).toContain("Switching…");
+		const settled = draw({ selectedModel: "anthropic/claude-haiku-4-5" });
+		expect(settled).not.toContain(
+			`data-testid="${SURFACE.runSettingsPending}"`,
+		);
+		// An effort-only pending switch marks the summary too.
+		const effortPending = draw({ pendingEffort: "medium" });
+		expect(effortPending).toContain(
+			`data-testid="${SURFACE.runSettingsPending}"`,
+		);
 	});
 
 	it("keeps a disconnected model row inert, disabled and labelled 'not connected'", () => {

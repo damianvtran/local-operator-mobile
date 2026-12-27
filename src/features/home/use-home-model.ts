@@ -124,9 +124,11 @@ export function useHomeModel(input: {
 	const settleLiveSwitch = (outcome: SettingsOutcome) => {
 		if (outcome.kind !== "model") return;
 		const name = outcome.model !== null ? modelLabel(outcome.model) : null;
+		/* The visible status sentence, NOT the chip's spoken label ("Model,
+		 *  {model}"): a green notice is prose in every shipped locale (design D3). */
 		const confirmed =
 			name !== null
-				? t("mobile.session.chip.model_label", { model: name })
+				? t("mobile.session.chip.model_switched", { model: name })
 				: null;
 		if (outcome.ok) {
 			/* Success is said ONLY here — after the runtime's own verdict (a

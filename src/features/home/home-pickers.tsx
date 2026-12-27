@@ -667,6 +667,7 @@ export const RunSettingsPicker = ({
 			modelLead={modelLead}
 			models={model.models}
 			rowStates={rowStates}
+			summaryPending={model.pendingSelector != null}
 			onPickModel={pickModel}
 			loading={model.loading}
 			failed={model.failure !== null}

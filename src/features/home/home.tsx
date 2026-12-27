@@ -1180,6 +1180,15 @@ export default function Home({
 	);
 	const { chips } = runSettings;
 
+	/* The one error line the Home composer paints (a `/model` outcome leads; then a
+	 * failed team switch; then the startup / send error). The success notice yields
+	 * to it — never a green wash over a red line (design D3). */
+	const homeErrorLine =
+		modelSwitch.error ??
+		liveTeamPicker.error ??
+		(unconfirmed ? composerError : (startup.snapshot.error ?? composerError));
+	const homeNotice = homeErrorLine === null ? modelSwitch.notice : null;
+
 	/* One commit path for all three pickers: the picker's own state moves, and the
 	 *  coordinator's record is rewritten through `homeStartSelection` — the SAME
 	 *  writer as the live body, so the record cannot hold a field (an uncapable
@@ -1678,17 +1687,11 @@ export default function Home({
 							? "Your queued message is retained."
 							: null
 					}
-					notice={modelSwitch.notice}
+					notice={homeNotice}
 					onRetry={startup.retry}
 					/* A `/model` outcome answers the reader's latest act, so it leads; its
 					 *  Dismiss uncovers whatever it stood over. */
-					error={
-						modelSwitch.error ??
-						liveTeamPicker.error ??
-						(unconfirmed
-							? composerError
-							: (startup.snapshot.error ?? composerError))
-					}
+					error={homeErrorLine}
 					/* The attach/paste line is the reader's to dismiss, as on the session
 					 *  view. Offered only while it is the line SHOWN: a startup error
 					 *  outranks it above, and a Dismiss that cleared the hidden line
@@ -1722,6 +1725,9 @@ export default function Home({
 					effortChip={chips.effort}
 					onOpenRunSettings={modelSwitch.openPicker}
 					runSettingsCustom={runSettings.custom}
+					/* A live model switch awaiting its verdict: the run-settings control
+					 * becomes a spinner and reports busy (design D1). */
+					runSettingsPending={modelSwitch.modelPending}
 					identityRow={
 						adopted
 							? liveTeamPicker.row

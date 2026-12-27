@@ -1029,3 +1029,90 @@ describe("the landing wash", () => {
 		);
 	});
 });
+
+describe("a model/effort switch in flight shows where the reader is looking (design D1/D3)", () => {
+	const squeeze = (text: string) => text.replace(/\s+/g, "");
+	const HOME = read("src/features/home/home.tsx");
+	const HOME_MODEL = read("src/features/home/use-home-model.ts");
+	const STORED_MODEL = read("src/features/session/use-stored-model.ts");
+	const ICON_BUTTON = read("src/ui/components/icon-button.tsx");
+
+	it("swaps the run-settings glyph for a spinner and reports busy while a live switch is pending", () => {
+		const control = COMPOSER.slice(
+			COMPOSER.indexOf("const ComposerIconControl"),
+			COMPOSER.indexOf("/** The failure notice's row floor:"),
+		);
+		expect(control).toContain("pending = false");
+		expect(control).toContain("busy={pending}");
+		expect(control).toContain("<ActivityIndicator");
+		/* The non-default dot yields to the spinner: the control is mid-change. */
+		expect(control).toContain("marked && !pending");
+		const zone = COMPOSER.slice(
+			COMPOSER.indexOf("const controlZone = ("),
+			COMPOSER.indexOf("const clearDraft ="),
+		);
+		expect(zone).toContain("pending={runSettingsPending}");
+		expect(zone).toContain("accessibilityLabel={runSettingsLabel}");
+		/* The spoken name carries the same pending word the sheet shows. */
+		expect(squeeze(COMPOSER)).toContain(
+			squeeze('"mobile.chrome.composer.run_settings_switching"'),
+		);
+		expect(squeeze(COMPOSER)).toContain(
+			squeeze("`${runSettings.accessibilityLabel}, ${runSettingsSwitching}`"),
+		);
+		expect(COMPOSER).toContain("value={runSettingsValue}");
+		/* IconButton forwards busy to native state and to react-native-web. */
+		expect(ICON_BUTTON).toContain("busy?: boolean");
+		expect(ICON_BUTTON).toContain(
+			"aria-busy={busy === true ? true : undefined}",
+		);
+		expect(ICON_BUTTON).toContain("state({ disabled, expanded, busy })");
+	});
+
+	it("ties the cue to the existing optimistic state on both hosts (Home adopted and session)", () => {
+		expect(squeeze(HOME)).toContain(
+			squeeze("runSettingsPending={modelSwitch.modelPending}"),
+		);
+		expect(squeeze(SCREEN)).toContain(
+			squeeze(
+				"runSettingsPending={ storedModel.optimisticModel !== null || storedModel.optimisticEffort !== null }",
+			),
+		);
+		/* Home pending derives from the shared lane's optimistic model. */
+		expect(HOME_MODEL).toContain("modelPending: lane.optimisticModel !== null");
+	});
+
+	it("retires the pending cue after a pick (the sheet closes at once — the old flows text lied)", () => {
+		/* The sheet still closes synchronously on pick; the pending state is what
+		 * the composer paints afterwards. */
+		expect(COMPOSER).toContain("runSettingsPending = false");
+		const composerControls = read("src/features/session/composer-controls.ts");
+		expect(composerControls).toContain("export const runSettingsControl");
+		const flows = read("docs/ux/flows.md");
+		expect(flows).toContain("Switching…");
+		expect(flows).toContain("Switched to {model}");
+	});
+
+	it("uses one status key for the confirmed success notice on Home and the session screen, never the spoken chip label", () => {
+		expect(HOME_MODEL).toContain(
+			't("mobile.session.chip.model_switched", { model: name })',
+		);
+		expect(HOME_MODEL).not.toContain(
+			't("mobile.session.chip.model_label", { model: name })',
+		);
+		expect(STORED_MODEL).toContain('t("mobile.session.chip.model_switched", {');
+		/* The notice yields to an error line on both screens (no green over red). */
+		expect(HOME).toContain(
+			"const homeNotice = homeErrorLine === null ? modelSwitch.notice : null;",
+		);
+		expect(SCREEN).toContain("notice={composerNotice}");
+		expect(SCREEN).toContain("composer.notice ?? storedModel.settingsNotice");
+		expect(SCREEN).toContain("error={composerErrorLine}");
+	});
+
+	it("keeps the queued-send ordering window documented as the contract's residual window", () => {
+		const contract = read("docs/relay/contract.md");
+		expect(contract).toContain("Residual window (mobile)");
+		expect(contract).toContain("prompt#1, set_model, prompt#2");
+	});
+});

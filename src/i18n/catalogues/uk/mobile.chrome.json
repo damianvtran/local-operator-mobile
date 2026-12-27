@@ -31,6 +31,7 @@
 	"mobile.chrome.composer.run_settings": "{model}, {effort}",
 	"mobile.chrome.composer.run_settings_hint": "Виберіть модель і рівень міркування",
 	"mobile.chrome.composer.run_settings_title": "Модель і рівень міркування",
+	"mobile.chrome.composer.run_settings_switching": "Перемикання…",
 	"mobile.chrome.composer.row_folder": "Папка",
 	"mobile.chrome.composer.row_identity": "Агент або команда",
 	"mobile.chrome.destination.bell_count": "Сповіщення, {count, plural, one {# елемент очікує} few {# елементи очікують} many {# елементів очікують} other {# елемента очікує}}"

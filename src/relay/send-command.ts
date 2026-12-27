@@ -59,7 +59,6 @@ import {
 	runCommandOperation,
 } from "./command-lifecycle";
 import type { RelayEndpoints } from "./endpoints";
-import { enqueueSessionCommand } from "./session-command-chain";
 import { isRelayError, RelayError, transportError } from "./errors";
 import {
 	type ChildTarget,
@@ -71,6 +70,7 @@ import {
 	sameImages,
 	wireSessionOf,
 } from "./retry-envelope";
+import { enqueueSessionCommand } from "./session-command-chain";
 
 /** Only constructed before dispatch: keeping an older envelope is a safety
  * directive, not evidence that this new draft reached the relay. Never attach

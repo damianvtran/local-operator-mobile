@@ -494,6 +494,10 @@ export type ComposerProps = ComposerMode & {
 	 *  default: the control wears the non-default mark. The home knows this; a
 	 *  running session has no default to compare with and passes nothing. */
 	runSettingsCustom?: boolean;
+	/** A live model/effort switch is staged and the runtime has not confirmed or
+	 *  refused it yet: the run-settings control swaps its glyph for a spinner,
+	 *  reports `busy`, and its spoken name carries the pending word. */
+	runSettingsPending?: boolean;
 	/** First in More: either the draft's start target or the live owner's team.
 	 * The host supplies only one, so picking a live team cannot edit a draft. */
 	identityRow?: {
@@ -598,12 +602,20 @@ const MARK_INSET = customMarkInset({
  * no visible edge at all. `accent` clears 3:1 against every ground the
  * contract checks (it is the focus ring's colour). The dot never takes a press:
  * it is `pointerEvents="none"` and sits inside the button's own box.
+ *
+ * PENDING. While a live model/effort switch awaits the runtime's verdict the
+ * glyph becomes a small accent spinner in the same 44 pt box (no geometry
+ * move, no touch-target change) and the control reports `busy`; the spinner
+ * replaces the non-default dot, since the control is mid-change rather than at
+ * a settled value. The thread it answers: after a pick the sheet closes at once
+ * and the screen used to look exactly as it did before the tap (design D1).
  */
 const ComposerIconControl = ({
 	accessibilityLabel,
 	accessibilityHint,
 	disabled = false,
 	marked = false,
+	pending = false,
 	icon,
 	onPress,
 	testID,
@@ -612,38 +624,55 @@ const ComposerIconControl = ({
 	accessibilityHint?: string;
 	disabled?: boolean;
 	marked?: boolean;
+	/** A live switch awaits its verdict: spinner in the glyph's box, `busy`. */
+	pending?: boolean;
 	icon: (props: { color: string; size: number }) => ReactElement;
 	onPress: () => void;
 	testID: string;
-}) => (
-	<View>
-		<IconButton
-			accessibilityLabel={accessibilityLabel}
-			accessibilityHint={accessibilityHint}
-			disabled={disabled}
-			onPress={onPress}
-			icon={icon}
-			size={ATTACH_GLYPH_PT}
-			testID={testID}
-		/>
-		{marked ? (
-			<View
-				pointerEvents="none"
-				aria-hidden
-				className="absolute rounded-full bg-accent"
-				style={{
-					width: CUSTOM_MARK_PT,
-					height: CUSTOM_MARK_PT,
-					/* Centred on the glyph's top-end corner: top 9 on every
-					 *  floor, end 9 on 44 pt and 13 on 48 dp (design rounds 1
-					 *  and 2, D4/D3). */
-					top: MARK_INSET.top,
-					end: MARK_INSET.end,
-				}}
+}) => {
+	const accentInk = useTokenColor("accent");
+	return (
+		<View>
+			<IconButton
+				accessibilityLabel={accessibilityLabel}
+				accessibilityHint={accessibilityHint}
+				disabled={disabled}
+				busy={pending}
+				onPress={onPress}
+				icon={
+					pending
+						? () => (
+								<ActivityIndicator
+									size="small"
+									color={accentInk}
+									accessibilityElementsHidden
+									importantForAccessibility="no"
+								/>
+							)
+						: icon
+				}
+				size={ATTACH_GLYPH_PT}
+				testID={testID}
 			/>
-		) : null}
-	</View>
-);
+			{marked && !pending ? (
+				<View
+					pointerEvents="none"
+					aria-hidden
+					className="absolute rounded-full bg-accent"
+					style={{
+						width: CUSTOM_MARK_PT,
+						height: CUSTOM_MARK_PT,
+						/* Centred on the glyph's top-end corner: top 9 on every
+						 *  floor, end 9 on 44 pt and 13 on 48 dp (design rounds 1
+						 *  and 2, D4/D3). */
+						top: MARK_INSET.top,
+						end: MARK_INSET.end,
+					}}
+				/>
+			) : null}
+		</View>
+	);
+};
 
 /** The failure notice's row floor: one touch target, because each row holds a
  * sentence AND its action, and the action's box is the taller of the two. */
@@ -815,6 +844,7 @@ export const Composer = ({
 	effortChip,
 	onOpenRunSettings,
 	runSettingsCustom = false,
+	runSettingsPending = false,
 	identityRow = null,
 	compaction,
 	skills,
@@ -2571,6 +2601,22 @@ export const Composer = ({
 			)
 		: null;
 	const runSettings = runSettingsControl(modelChip, effortChip ?? null);
+	/* The pending word rides the control's spoken name, its spinner and (in More)
+	 *  the summary value, so the state a sighted reader sees and the one a screen
+	 *  reader hears are the same fact (design D1/D4). */
+	const runSettingsSwitching = t(
+		"mobile.chrome.composer.run_settings_switching",
+	);
+	const runSettingsLabel = runSettingsPending
+		? `${runSettings.accessibilityLabel}, ${runSettingsSwitching}`
+		: runSettings.accessibilityLabel;
+	const runSettingsValue = (() => {
+		const summary = runSettingsSummary(modelChip, effortChip ?? null);
+		if (!runSettingsPending) return summary;
+		return summary === null
+			? runSettingsSwitching
+			: `${summary} · ${runSettingsSwitching}`;
+	})();
 	const folderLabel =
 		folder === null ? "" : folderControlLabel(folder.name, folder.source);
 	const folderHint =
@@ -2616,10 +2662,11 @@ export const Composer = ({
 			) : null}
 			{onRow.settings ? (
 				<ComposerIconControl
-					accessibilityLabel={runSettings.accessibilityLabel}
+					accessibilityLabel={runSettingsLabel}
 					accessibilityHint={runSettings.accessibilityHint}
 					disabled={runSettings.disabled}
 					marked={runSettingsCustom}
+					pending={runSettingsPending}
 					onPress={onOpenRunSettings}
 					icon={({ color, size }) => (
 						<SlidersHorizontal color={color} size={size} />
@@ -3634,8 +3681,8 @@ export const Composer = ({
 				{!onRow.settings ? (
 					<ContextRow
 						label={t("mobile.chrome.composer.row_model")}
-						value={runSettingsSummary(modelChip, effortChip ?? null)}
-						accessibilityLabel={runSettings.accessibilityLabel}
+						value={runSettingsValue}
+						accessibilityLabel={runSettingsLabel}
 						accessibilityHint={runSettings.accessibilityHint}
 						disabled={runSettings.disabled}
 						onPress={() => {
