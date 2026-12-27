@@ -23,8 +23,13 @@ const BRIDGE_CANCEL_BEFORE_REOPEN =
 	/attachHandoff\.cancel\(\);\s*setAttachOpen\(true\);/;
 const BRIDGE_DIRECT_LAUNCH =
 	/onPress=\{\(\) => \{\s*void addImages\(source\);\s*\}\}/;
-const HOME_PICK_ERROR =
-	/error=\{\s*modelSwitch\.error \?\?\s*liveTeamPicker\.error \?\?\s*\(unconfirmed\s*\? composerError\s*: \(startup\.snapshot\.error \?\? composerError\)\)\s*\}/;
+/* Home derives the one line it paints (`homeErrorLine`: a `/model` error leads,
+ *  then a refused team switch, then the startup / send error) and hands that
+ *  single value to the composer. */
+const HOME_PICK_ERROR = [
+	/const homeErrorLine =\s*modelSwitch\.error \?\?\s*liveTeamPicker\.error \?\?\s*\(unconfirmed\s*\? composerError\s*: \(startup\.snapshot\.error \?\? composerError\)\);/,
+	/error=\{\s*homeErrorLine\s*\}/,
+];
 const HOME_DISMISS_SHOWN_LINE =
 	/onDismissError=\{\s*modelSwitch\.error !== null\s*\? modelSwitch\.clear\s*: liveTeamPicker\.error !== null\s*\? liveTeamPicker\.dismissError\s*: \(unconfirmed \|\| startup\.snapshot\.error == null\) &&\s*composerError !== null\s*\? \(\) => setComposerError\(null\)\s*: undefined\s*\}/;
 const TRAIL_TAIL = /onDismiss 14ms, fallback 1000ms, late onDismiss 1180ms$/;
@@ -389,7 +394,7 @@ describe("native attachment sheet handoff", () => {
 		// the attachment error and must not suppress its dismissal. A `/model`
 		// error leads, then a refused team-switch error (shown outside its closed
 		// sheet); each Dismiss clears only the line actually shown.
-		expect(home).toMatch(HOME_PICK_ERROR);
+		for (const pin of HOME_PICK_ERROR) expect(home).toMatch(pin);
 		expect(home).toMatch(HOME_DISMISS_SHOWN_LINE);
 	});
 });

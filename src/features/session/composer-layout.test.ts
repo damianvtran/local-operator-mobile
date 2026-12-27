@@ -1088,7 +1088,9 @@ describe("a model/effort switch in flight shows where the reader is looking (des
 		expect(COMPOSER).toContain("runSettingsPending = false");
 		const composerControls = read("src/features/session/composer-controls.ts");
 		expect(composerControls).toContain("export const runSettingsControl");
-		const flows = read("docs/ux/flows.md");
+		/* Backtick paths: the fixture-reference scanner reads quoted literals as
+		 * corpus paths, and these docs live outside the corpus. */
+		const flows = read(`docs/ux/flows.md`);
 		expect(flows).toContain("Switching…");
 		expect(flows).toContain("Switched to {model}");
 	});
@@ -1111,7 +1113,7 @@ describe("a model/effort switch in flight shows where the reader is looking (des
 	});
 
 	it("keeps the queued-send ordering window documented as the contract's residual window", () => {
-		const contract = read("docs/relay/contract.md");
+		const contract = read(`docs/relay/contract.md`);
 		expect(contract).toContain("Residual window (mobile)");
 		expect(contract).toContain("prompt#1, set_model, prompt#2");
 	});
