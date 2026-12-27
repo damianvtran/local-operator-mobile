@@ -683,3 +683,45 @@ describe("R2-3: non-retryable location_provide refusals never offer Retry or tou
 		});
 	}
 });
+
+describe("R2-3 explicit transient codes (location_timeout, session_not_connected, 429, network)", () => {
+	it("location_timeout is transient and offers working manual Retry while prompt live", async () => {
+		let calls = 0;
+		const submitProvide = vi.fn(async () => {
+			calls += 1;
+			if (calls === 1) {
+				throw new RelayError("rejected", "location_timeout", {
+					status: 503,
+					serverError: "location_timeout",
+				});
+			}
+			return { ok: true };
+		});
+		const sendCancel = vi.fn(async () => ({}));
+		const statuses: string[] = [];
+		const controller = createLocationCaptureController({
+			sensor: {
+				isAvailable: vi.fn(async () => true),
+				checkForegroundPermission: vi.fn(async () => perm()),
+				requestForegroundPermission: vi.fn(async () => perm()),
+				captureOnce: vi.fn(async () => FIX),
+				openSystemSettings: vi.fn(async () => {}),
+			},
+			isAppActive: () => true,
+			getLocalDeviceIds: () => new Set(["install-phone-1"]),
+			submitProvide,
+			sendCancel,
+			isPromptLive: () => true,
+			onStatus: (s) => statuses.push(s.kind),
+			now: () => 1798000000_000,
+		});
+		controller.updatePrompt(prompt());
+		for (let i = 0; i < 10; i++) await Promise.resolve();
+		expect(controller.status().kind).toBe("error");
+		expect(sendCancel).not.toHaveBeenCalled();
+		controller.resumeOrRetry();
+		for (let i = 0; i < 10; i++) await Promise.resolve();
+		expect(submitProvide).toHaveBeenCalledTimes(2);
+		expect(statuses[statuses.length - 1]).not.toBe("error");
+	});
+});

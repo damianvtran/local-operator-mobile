@@ -253,7 +253,7 @@
 	},
 	"mobile.places.settings.not_remembered": {
 		"role": "status",
-		"note": "Settings status text shown only when GET succeeded, location is not blocked (ask/allow) and this device has no remembered grant; plain sentences, no em dash."
+		"note": "Settings status when GET succeeded, not blocked, and this device lacks a receipt: states the fact plus remembered-once approval until revoked in Settings. Never promises an immediate next prompt (LOP suppresses prompts for 5 min after Deny). Plain sentences, no em dash."
 	},
 	"mobile.places.settings.os_settings": {
 		"role": "button",
@@ -324,7 +324,7 @@
 		"note": "Caption on a historical stub card before Refresh; Google Maps brand literal `Google Maps` must stay untranslated."
 	},
 	"mobile.places.terms": {
-		"role": "meta",
+		"role": "button",
 		"note": "Link next to the untranslated Google Maps brand literal opening Google Maps terms; keep `Google Maps` literal untranslated inside translated text."
 	},
 	"mobile.places.view_on_maps": {

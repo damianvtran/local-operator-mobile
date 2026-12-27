@@ -62,7 +62,7 @@
 	"mobile.places.settings.loading": "Đang tải…",
 	"mobile.places.settings.network_approx": "Vị trí mạng xấp xỉ trên thiết bị này",
 	"mobile.places.settings.network_approx_help": "Dùng địa chỉ IP của bạn để ước tính khu vực ở cấp thành phố khi vị trí GPS không khả dụng hoặc không được chia sẻ. Mặc định tắt. Trên mạng di động hoặc VPN, khu vực này có thể khác với nơi bạn đang ở.",
-	"mobile.places.settings.not_remembered": "Chưa được phê duyệt trên thiết bị này. Bạn sẽ được hỏi vào lần tiếp theo cần chia sẻ vị trí.",
+	"mobile.places.settings.not_remembered": "Thiết bị này chưa được phê duyệt. Phê duyệt một lần sẽ ghi nhớ thiết bị này cho đến khi bạn thu hồi trong Cài đặt.",
 	"mobile.places.settings.os_settings": "Mở cài đặt ứng dụng",
 	"mobile.places.settings.os_settings_help": "Bạn có thể bật hoặc tắt quyền vị trí của ứng dụng này trong cài đặt điện thoại.",
 	"mobile.places.settings.precision": "Độ chính xác vị trí mặc định",

@@ -62,7 +62,7 @@
 	"mobile.places.settings.loading": "正在加载…",
 	"mobile.places.settings.network_approx": "此设备的网络大致位置",
 	"mobile.places.settings.network_approx_help": "当 GPS 位置不可用或未共享时，使用你的 IP 地址估算城市级别的区域。默认关闭。在蜂窝网络或 VPN 下，该区域可能与你的实际位置不同。",
-	"mobile.places.settings.not_remembered": "尚未在此设备上批准。下次需要共享位置时会询问你。",
+	"mobile.places.settings.not_remembered": "此设备尚未获得批准。批准一次后，将一直记住此设备，直到你在设置中撤销。",
 	"mobile.places.settings.os_settings": "打开应用设置",
 	"mobile.places.settings.os_settings_help": "你可以在手机设置中开启或关闭此应用的位置权限。",
 	"mobile.places.settings.precision": "默认定位精度",

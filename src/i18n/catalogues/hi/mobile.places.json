@@ -62,7 +62,7 @@
 	"mobile.places.settings.loading": "लोड हो रहा है…",
 	"mobile.places.settings.network_approx": "इस डिवाइस पर नेटवर्क का अनुमानित स्थान",
 	"mobile.places.settings.network_approx_help": "जब GPS स्थान उपलब्ध न हो या साझा न किया जा रहा हो, तो शहर स्तर का क्षेत्र अनुमानित करने के लिए आपके IP पते का उपयोग करता है। डिफ़ॉल्ट रूप से बंद। सेलुलर या VPN पर, यह क्षेत्र आपके वास्तविक स्थान से अलग हो सकता है।",
-	"mobile.places.settings.not_remembered": "अभी इस डिवाइस पर अनुमोदित नहीं है। स्थान साझा करने की अगली ज़रूरत पर आपसे पूछा जाएगा।",
+	"mobile.places.settings.not_remembered": "इस डिवाइस को अभी अनुमति नहीं दी गई है। एक बार अनुमति देने पर यह डिवाइस सेटिंग में आपके रद्द करने तक याद रखा जाता है।",
 	"mobile.places.settings.os_settings": "ऐप सेटिंग खोलें",
 	"mobile.places.settings.os_settings_help": "आप अपने फ़ोन की सेटिंग में इस ऐप के लिए स्थान अनुमति चालू या बंद कर सकते हैं।",
 	"mobile.places.settings.precision": "डिफ़ॉल्ट स्थान सटीकता",

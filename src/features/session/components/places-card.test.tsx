@@ -528,3 +528,64 @@ describe("C13 / C14 / C15 PlacesCard localized error, price and duration renderi
 		}
 	});
 });
+
+describe("C14/C15: exact-hour durations and PRICE_LEVEL_FREE render localized labels", () => {
+	it("formatDurationLabel uses hour key for exact hours and NBSP minute templates in en", async () => {
+		const { formatDurationLabel } = await import("./places-card-rows");
+		const { setLocaleSource: sls, resetLocaleSource: rls } = await import(
+			"@/i18n"
+		);
+		sls(() => "en");
+		try {
+			expect(formatDurationLabel(3600)).toBe(
+				t("mobile.time.short.hours", { count: 1 }),
+			);
+			expect(formatDurationLabel(7200)).toBe("2h");
+			const hm = formatDurationLabel(3660) ?? "";
+			expect(hm).toContain("\u00a0");
+			expect(hm).not.toContain("60 min");
+			expect(formatDurationLabel(300)).toBe("5\u00a0min");
+		} finally {
+			rls();
+		}
+	});
+
+	it("PlaceRows renders localized price_free (never literal FREE) for PRICE_LEVEL_FREE in en and fr", async () => {
+		const { setLocaleSource: sls, resetLocaleSource: rls } = await import(
+			"@/i18n"
+		);
+		for (const [loc, expected] of [
+			["en", "Free"],
+			["fr", "Gratuit"],
+		] as const) {
+			sls(() => loc);
+			host.texts.length = 0;
+			await act(async () =>
+				root.render(
+					<PlacesCard
+						entry={entryOf(
+							richDetails({
+								results: [
+									{
+										id: "park-1",
+										place_id: "park-1",
+										name: "City Park",
+										short_address: "1 Park Rd",
+										rating: 4.5,
+										review_count: 12,
+										price_level: "PRICE_LEVEL_FREE",
+										maps_uri: "https://maps.google.com/?cid=1",
+									},
+								],
+							}),
+						)}
+					/>,
+				),
+			);
+			const allText = host.texts.map((x) => x.text);
+			expect(allText.some((s) => s.includes(expected))).toBe(true);
+			expect(allText.some((s) => s.includes("FREE"))).toBe(false);
+		}
+		rls();
+	});
+});

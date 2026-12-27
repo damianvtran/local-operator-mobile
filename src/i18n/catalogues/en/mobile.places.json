@@ -62,7 +62,7 @@
 	"mobile.places.settings.loading": "Loading…",
 	"mobile.places.settings.network_approx": "Approximate network location on this device",
 	"mobile.places.settings.network_approx_help": "Uses your IP address to estimate a city-level area when GPS location isn't available or shared. Off by default. On cellular or a VPN, this area can differ from where you are.",
-	"mobile.places.settings.not_remembered": "Not approved on this device yet. You'll be asked the next time location sharing is needed.",
+	"mobile.places.settings.not_remembered": "Not approved on this device yet. Approving once remembers this phone until you revoke in Settings.",
 	"mobile.places.settings.os_settings": "Open app settings",
 	"mobile.places.settings.os_settings_help": "You can turn location access for this app on or off in your phone's settings.",
 	"mobile.places.settings.precision": "Default location precision",

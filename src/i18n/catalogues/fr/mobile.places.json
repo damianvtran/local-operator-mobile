@@ -62,7 +62,7 @@
 	"mobile.places.settings.loading": "Chargement…",
 	"mobile.places.settings.network_approx": "Position réseau approximative sur cet appareil",
 	"mobile.places.settings.network_approx_help": "Utilise votre adresse IP pour estimer une zone au niveau de la ville lorsque la position GPS n’est pas disponible ou partagée. Désactivé par défaut. Sur un réseau mobile ou un VPN, cette zone peut différer de votre position réelle.",
-	"mobile.places.settings.not_remembered": "Pas encore mémorisé sur cet appareil. Vous serez invité à l’autoriser à la prochaine utilisation.",
+	"mobile.places.settings.not_remembered": "Pas encore approuvé sur cet appareil. Une fois approuvé, cet appareil reste mémorisé jusqu’à révocation dans les réglages.",
 	"mobile.places.settings.os_settings": "Ouvrir les réglages de l’app",
 	"mobile.places.settings.os_settings_help": "Vous pouvez activer ou désactiver l’accès à la position de cette app dans les réglages de votre téléphone.",
 	"mobile.places.settings.precision": "Précision de localisation par défaut",

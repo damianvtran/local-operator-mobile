@@ -28,6 +28,8 @@ import { defaultLocationSensorAdapter } from "./client";
 import {
 	buildLocationDeviceHeaders,
 	type DeviceIdentityFacts,
+	locationCapabilityHeadersSnapshot,
+	registerDefaultLocationHeaderLoader,
 } from "./device-headers";
 import {
 	canonicalInstallId,
@@ -97,10 +99,20 @@ const custodyProvider: LocationIdentityProvider = {
 	},
 };
 
-// Register transport-owned custody provider on module evaluation. Transport
-// (`identity-transport.ts`) also lazy-imports this module directly when needed,
-// so banner/settings imports are never required for warm headers to work.
+// Register transport-owned custody provider and legacy header loader on module
+// evaluation (`app/_layout.tsx` imports this module at composition root before
+// any RelayEndpoints/SSE exists, so provider registration never depends on a
+// screen mounting). Kick one coalesced warm immediately so importing this
+// module warms the verified pair without waiting on a location banner.
 setDefaultLocationIdentityProvider(custodyProvider);
+registerDefaultLocationHeaderLoader(async () => {
+	try {
+		return await ensureLocationIdentityWarm();
+	} catch {
+		return locationCapabilityHeadersSnapshot();
+	}
+});
+void ensureLocationIdentityWarm().catch(() => undefined);
 
 async function readLocalIdentityFacts(): Promise<LocalIdentityBundle> {
 	// Warm ensures `install_id` + custody `device_key` (serialized, pair-only) and

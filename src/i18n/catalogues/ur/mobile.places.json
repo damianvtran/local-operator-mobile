@@ -62,7 +62,7 @@
 	"mobile.places.settings.loading": "لوڈ ہو رہا ہے…",
 	"mobile.places.settings.network_approx": "اس ڈیوائس پر نیٹ ورک کا تخمینی مقام",
 	"mobile.places.settings.network_approx_help": "جب GPS مقام دستیاب نہ ہو یا شیئر نہ کیا جا رہا ہو تو شہر کی سطح کا علاقہ تخمینے کے لیے آپ کا IP پتہ استعمال کرتا ہے۔ طے شدہ طور پر بند۔ سیلولر یا VPN پر یہ علاقہ آپ کے اصل مقام سے مختلف ہو سکتا ہے۔",
-	"mobile.places.settings.not_remembered": "ابھی اس ڈیوائس پر منظور نہیں کیا گیا۔ مقام شیئر کرنے کی اگلی ضرورت پر آپ سے پوچھا جائے گا۔",
+	"mobile.places.settings.not_remembered": "اس ڈیوائس کو ابھی منظوری نہیں دی گئی۔ ایک بار اجازت دینے سے یہ ڈیوائس ترتیبات میں رد کرنے تک یاد رہے گی۔",
 	"mobile.places.settings.os_settings": "ایپ سیٹنگز کھولیں",
 	"mobile.places.settings.os_settings_help": "آپ اپنے فون کی ترتیبات میں اس ایپ کی مقام کی اجازت آن یا آف کر سکتے ہیں۔",
 	"mobile.places.settings.precision": "ڈیفالٹ مقام کی درستگی",

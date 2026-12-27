@@ -62,7 +62,7 @@
 	"mobile.places.settings.loading": "Cargando…",
 	"mobile.places.settings.network_approx": "Ubicación aproximada de red en este dispositivo",
 	"mobile.places.settings.network_approx_help": "Usa tu dirección IP para estimar una zona a nivel de ciudad cuando la ubicación GPS no está disponible o no se comparte. Desactivado por defecto. Con datos móviles o una VPN, esta zona puede diferir de dónde estás.",
-	"mobile.places.settings.not_remembered": "Aún no está aprobado en este dispositivo. Se te pedirá la próxima vez que se necesite compartir la ubicación.",
+	"mobile.places.settings.not_remembered": "Aún no está aprobado en este dispositivo. Al aprobar, la autorización se recuerda en este dispositivo hasta que la revoques.",
 	"mobile.places.settings.os_settings": "Abrir ajustes de la app",
 	"mobile.places.settings.os_settings_help": "Puedes activar o desactivar el permiso de ubicación de esta app en los ajustes de tu teléfono.",
 	"mobile.places.settings.precision": "Precisión de ubicación predeterminada",
