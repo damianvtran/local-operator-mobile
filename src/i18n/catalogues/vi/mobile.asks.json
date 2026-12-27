@@ -115,6 +115,6 @@
 	"mobile.asks.pill.reconnecting": "Đang kết nối lại…",
 	"mobile.asks.pill.not_live_label": "Không trực tiếp. Chạm để làm mới.",
 	"mobile.asks.proof.not_counted": "Câu trả lời của bạn đã đến được tác nhân, nhưng không được tính là phê duyệt để xóa hoặc di chuyển tệp. Để phê duyệt, hãy trả lời trên máy tính của bạn.",
-	"mobile.asks.proof.not_counted_short": "Đã đến được tác nhân, nhưng không được tính là phê duyệt.",
+	"mobile.asks.proof.not_counted_short": "Câu trả lời đến được tác nhân, không được tính là phê duyệt.",
 	"mobile.asks.proof.pair_remedy": "Câu trả lời của bạn đã đến được tác nhân, nhưng không được tính là phê duyệt. Hãy ghép nối điện thoại này với máy tính, hoặc trả lời trên máy tính để phê duyệt."
 }
