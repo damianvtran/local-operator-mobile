@@ -701,7 +701,8 @@ describe("touch feedback on a model row tap", () => {
 			...model("claude-haiku-4-5", "Haiku 4.5"),
 			connected: false,
 		};
-		const html = draw({ models: [MODELS[0], offline] });
+		const opus = model("claude-opus-5", "Opus 5");
+		const html = draw({ models: [opus, offline] });
 		expect(optionRowMarkup(html, "claude-haiku-4-5")).toContain("disabled");
 
 		/* Synthetic calls bypass Pressable's native `disabled` gate; neither a
