@@ -700,4 +700,60 @@ describe("a lagging JS thread (two-runtime replay of the composer)", () => {
 		expect(r.motionState.value).toMatchObject({ owner: "idle", overlap: 316 });
 		expect(r.published).toEqual([316]);
 	});
+
+	it("treats a hidden frame with a visible destination as a superseded hide (native willHide→onStart(0) assumption)", () => {
+		/* THE RESIDUAL, PINNED (PR #585 review M2). `supersededHiddenFrame` reads a
+		 *  hidden store frame met at a visible controller destination as an OLDER
+		 *  hide a newer show overtook: overlap retired to 0, the lift left where the
+		 *  controller's last motion put it. That classification assumes what iOS
+		 *  react-native-keyboard-controller 1.21.9 does: `keyboardWillHide` always
+		 *  emits `onKeyboardMoveStart(0)` (destination back to 0) before the
+		 *  `keyboardDidHide` event it schedules. A didHide arriving with NO
+		 *  onStart(0) first would therefore be misread as stale and the dock would
+		 *  stay lifted with the keyboard gone — the lift is NOT moved here, on
+		 *  purpose; this test fails if that decision changes. */
+		const r = replay();
+		r.native("onStart", 316);
+		r.native("onMove", 180);
+		r.native("onEnd", 316);
+		r.flushUi();
+		r.fromJs(true, 316); // the show's own store frame settles the box
+		r.flushUi();
+		r.flushJs();
+		expect(r.keyboardOffset.value).toBe(316);
+		expect(r.published).toEqual([316]);
+
+		// keyboardDidHide with its controller onStart(0) never delivered.
+		r.fromJs(false, 0);
+		r.flushUi();
+		r.flushJs();
+		expect(r.motionState.value).toMatchObject({
+			owner: "idle",
+			overlap: 0,
+			destination: 316,
+		});
+		expect(r.keyboardOffset.value).toBe(316);
+		expect(dockLift(r.keyboardOffset.value, 34)).not.toBe(dockLift(0, 34));
+		// No new settle: the only publish is the visible keyboard's.
+		expect(r.published).toEqual([316]);
+
+		// The assumption's other half, for contrast: the paired hide — willHide's
+		// onStart(0) ahead of the same didHide — lands the dock on its inset.
+		const paired = replay();
+		paired.native("onStart", 316);
+		paired.native("onEnd", 316);
+		paired.flushUi();
+		paired.fromJs(true, 316);
+		paired.flushUi();
+		paired.flushJs();
+		paired.native("onStart", 0);
+		paired.native("onMove", 40);
+		paired.native("onEnd", 0);
+		paired.fromJs(false, 0);
+		paired.flushUi();
+		paired.flushJs();
+		expect(paired.keyboardOffset.value).toBe(0);
+		expect(paired.published.at(-1)).toBe(0);
+		expect(dockLift(paired.keyboardOffset.value, 34)).toBe(dockLift(0, 34));
+	});
 });

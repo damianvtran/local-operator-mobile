@@ -136,6 +136,22 @@ export const frameAction = (
  * its way through the JS thread and landed after a fresh open had already
  * started (or finished) on the UI runtime. It must not revoke that open.
  *
+ * THE ASSUMPTION THIS RESTS ON. A destination `> 0` is read as proof that a
+ * newer show exists, so an iOS `keyboardDidHide` that arrived with NO
+ * `keyboardWillHide` before it (and therefore no `onStart(0)` that set the
+ * destination back to 0) is indistinguishable here from a stale hide and is
+ * treated as one: the store's overlap is retired, the lift is left where the
+ * controller's last motion put it, and the dock stays lifted with the keyboard
+ * gone. The native premise is verified against react-native-keyboard-controller
+ * 1.21.9: `KeyboardMovementObserver+Lifecycle.swift` observes
+ * `keyboardWillHideNotification`, whose handler
+ * (`+Listeners.swift keyboardWillDisappear`) calls
+ * `onEvent("onKeyboardMoveStart", 0, …)` unconditionally, and only that
+ * handler schedules the `keyboardDidHide` event — UIKit always pairs them.
+ * `keyboard-motion.test.ts` pins the decision for the unpaired hide ("treats a
+ * hidden frame with a visible destination as a superseded hide") so the residual
+ * is visible if the library ever changes.
+ *
  * The check is made ON THE UI RUNTIME against the state the frame meets, not
  * against a revision captured when the JS thread queued it: the JS thread can be
  * arbitrarily behind, and any snapshot it takes then is the newer motion's own.
@@ -296,7 +312,11 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 			// This hide belongs to the keyboard BEFORE the controller's current
 			// one. Retire the store's overlap without revoking the newer motion;
 			// a hide `willChangeFrame` may already have started a tween to 0, so
-			// put a settled lift back where the native motion left it.
+			// put a settled lift back where the native motion left it. RELIES ON
+			// `supersededHiddenFrame`: iOS RN-KC always sends the hide's
+			// `onStart(0)` before its `didHide`, so a hide met at a visible
+			// destination here is a stale one; an unpaired `didHide` would leave
+			// the dock lifted (pinned in `keyboard-motion.test.ts`).
 			motionState.value = { ...state, overlap: 0, held: false };
 			if (
 				state.owner === "idle" &&
