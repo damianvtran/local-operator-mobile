@@ -34,7 +34,8 @@ describe("locationStore D2 outcome preservation & S-4 local identity hygiene", (
 			"os_denied",
 			"authority_required",
 			"capture_failed",
-			"error",
+			"request_ended",
+			"consent_revoked",
 		] as const) {
 			publishSseLocationPrompt("sess-store", promptFrame());
 			setSessionLocationStatus("sess-store", kind, "req-a");
@@ -46,6 +47,45 @@ describe("locationStore D2 outcome preservation & S-4 local identity hygiene", (
 				requestId: "req-a",
 			});
 		}
+		// Generic retryable `error` must NEVER survive a server prompt clear:
+		// retaining it painted a dead Retry CTA with no live request (D2 residual).
+		setSessionLocationStatus("sess-store", "error", "req-a");
+		publishSseLocationPrompt("sess-store", null);
+		expect(locationStore.getState().status["sess-store"]).toEqual({
+			kind: "idle",
+			requestId: null,
+		});
+	});
+
+	it("clearMatchingSessionLocationPrompt removes only matching requestId without wiping outcome status or newer prompt", async () => {
+		const { clearMatchingSessionLocationPrompt } = await import(
+			"../location-store"
+		);
+		setSessionLocationStatus("sess-m", "request_ended", "req-old");
+		publishSseLocationPrompt("sess-m", {
+			version: 1,
+			request_id: "req-old",
+			nonce: "a".repeat(64),
+			session_id: "sess-m",
+			kind: "fix",
+			target_device_id: null,
+			target_surface: "mobile",
+			precision: "balanced",
+			created_at: Math.floor(Date.now() / 1000),
+			expires_at: Math.floor(Date.now() / 1000) + 120,
+		});
+		// Mismatched (newer) requestId leaves current prompt untouched.
+		clearMatchingSessionLocationPrompt("sess-m", "req-different");
+		expect(locationStore.getState().prompts["sess-m"]?.requestId).toBe(
+			"req-old",
+		);
+		// Matching requestId clears prompt but preserves calm terminal status.
+		clearMatchingSessionLocationPrompt("sess-m", "req-old");
+		expect(locationStore.getState().prompts["sess-m"] ?? null).toBeNull();
+		expect(locationStore.getState().status["sess-m"]).toEqual({
+			kind: "request_ended",
+			requestId: "req-old",
+		});
 	});
 
 	it("D2: server clear still resets transient capturing/submitting/backgrounded to idle", () => {

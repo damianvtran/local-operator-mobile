@@ -491,12 +491,16 @@ export class SseConnection {
 	> &
 		SseConnectionOptions;
 	private controller: AbortController | undefined;
+	private activeReader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 	private silenceTimer: TimerHandle | undefined;
 	/** Set by the watchdog immediately before it aborts. An abort surfaces as a
 	 *  rejected `read()`, indistinguishable from a socket error by its shape, so
 	 *  the flag is how the read-error branch tells "we tore this down because it
 	 *  went quiet" (reopen, silently) from "the transport failed" (stop, report). */
 	private watchdogFired = false;
+	/** Set by `reconnect()` so an in-flight open abort or read teardown loops
+	 *  straight back to a fresh `open` without emitting closed/error or backoff. */
+	private reconnectRequested = false;
 	private jitterTimer: TimerHandle | undefined;
 	private running = false;
 	private attempt = 0;
@@ -531,6 +535,23 @@ export class SseConnection {
 		void this.run();
 	}
 
+	/**
+	 * Re-opens promptly with fresh `open` options (e.g. right after custody
+	 * enrollment produced a verified `X-Lop-Device` + `X-Lop-Device-Key` pair),
+	 * without stopping the stream loop, surfacing a closed/error state, or
+	 * applying failure backoff. No-op when the stream is not running.
+	 */
+	reconnect(): void {
+		if (!this.running) return;
+		this.reconnectRequested = true;
+		this.watchdogFired = true;
+		this.clearTimers();
+		this.controller?.abort();
+		// Cancel the reader directly: Expo fetch / mock streams do not always
+		// reject an in-flight `read()` on signal abort alone.
+		void this.activeReader?.cancel().catch(() => undefined);
+	}
+
 	/** Stops the loop and aborts any open body. Safe to call twice, and safe to
 	 *  call from inside a frame handler (a route switch does). */
 	stop(): void {
@@ -538,6 +559,8 @@ export class SseConnection {
 		this.running = false;
 		this.clearTimers();
 		this.controller?.abort();
+		void this.activeReader?.cancel().catch(() => undefined);
+		this.activeReader = undefined;
 		this.controller = undefined;
 		this.emit({ ...this.lastStatus, state: "closed", lastEnd: "stopped" });
 	}
@@ -566,9 +589,22 @@ export class SseConnection {
 			let release: () => Promise<void>;
 			try {
 				const opened = await this.options.open(controller.signal);
+				if (this.reconnectRequested && this.running) {
+					void opened.reader.cancel().catch(() => undefined);
+					await opened.release().catch(() => undefined);
+					this.reconnectRequested = false;
+					this.watchdogFired = false;
+					continue;
+				}
 				reader = opened.reader;
 				release = opened.release;
+				this.activeReader = reader;
 			} catch (cause) {
+				if (this.reconnectRequested && this.running) {
+					this.reconnectRequested = false;
+					this.watchdogFired = false;
+					continue;
+				}
 				/* Opening failed. A caller that wants to retry a transient failure
 				 * restarts the loop itself; this module stops so a persistent 401 cannot
 				 * become an infinite reconnect. */
@@ -620,9 +656,17 @@ export class SseConnection {
 				}
 			} finally {
 				this.clearSilenceTimer();
+				if (this.activeReader === reader) this.activeReader = undefined;
 				await release().catch(() => undefined);
 			}
 
+			if (this.reconnectRequested) {
+				if (!this.running) return;
+				this.reconnectRequested = false;
+				this.watchdogFired = false;
+				this.failures = 0;
+				continue;
+			}
 			if (!this.running) return;
 
 			const openMs = this.options.now() - this.openedAt;

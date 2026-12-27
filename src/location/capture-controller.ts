@@ -26,7 +26,7 @@
  */
 
 import { isSigningAuthorityRefusal } from "@/features/operator-pairing/approval";
-import { isRelayError } from "@/relay";
+import { classifyLocationProvideFailure } from "./location-error";
 import type { NormalizedLocationPrompt } from "./location-store";
 import type {
 	LocationCancelReason,
@@ -44,6 +44,8 @@ export interface CaptureControllerStatus {
 		| "authority_required"
 		| "submitting"
 		| "capture_failed"
+		| "request_ended"
+		| "consent_revoked"
 		| "error";
 	requestId: string | null;
 }
@@ -65,6 +67,8 @@ export interface CaptureControllerDeps {
 	onStatus: (status: CaptureControllerStatus) => void;
 	/** True while the server-side `location_prompt` is still open for `requestId`. */
 	isPromptLive?: (requestId: string) => boolean;
+	/** Clears local store prompt ONLY if it is still `requestId` (never a newer prompt). */
+	onPromptCleared?: (requestId: string) => void;
 	now?: () => number;
 	/** Measured budget (spec §C.3): OS sheet <3 s, cold Wi-Fi fix 3–8 s, 12 s cap. */
 	captureTimeoutMs?: number;
@@ -261,15 +265,54 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 				await finishCancel(run, "cancelled", "authority_required");
 				return;
 			}
-			if (isRelayError(failure) && failure.status === 409) {
-				// Already consumed/closed server-side: never offer Retry on a dead request.
-				emit("capture_failed", run.requestId);
-				await finishCancel(run, "fix_failed");
-				return;
+			// LOP #5964 contract §3.5 + R2-3: never offer Retry on dead, stale,
+			// revoked, stale-nonce or deterministic 4xx refusals. Branch on exact
+			// LOP machine code (`body.code ?? body.error` via locationErrorCode).
+			const refusal = classifyLocationProvideFailure(failure);
+			switch (refusal) {
+				case "closed":
+					// Already closed/consumed server-side (`unknown_or_closed_request`
+					// 404 or 409 `already_settled`): calm settled terminal state, no
+					// Retry, no redundant cancel loop on an already-closed request.
+					run.cancelSent = true;
+					deps.onPromptCleared?.(run.requestId);
+					emit("request_ended", run.requestId);
+					return;
+				case "consent_revoked":
+					// LOP already failed broker `req` as `revoked` server-side: calm
+					// non-retryable state with Settings CTA (never Retry submit).
+					run.cancelSent = true;
+					deps.onPromptCleared?.(run.requestId);
+					emit("consent_revoked", run.requestId);
+					return;
+				case "target_mismatch":
+				case "nonce_mismatch":
+					// Foreign-target prompt or superseded nonce: clear local prompt
+					// quietly (no error, no Retry). NEVER call `location_cancel` here:
+					// LOP `broker.cancel_request` ignores `by_device_id`, and
+					// `target_mismatch` intentionally keeps `req` open for its real
+					// target device (`nonce_mismatch` is already settled on LOP).
+					run.cancelled = true;
+					deps.onPromptCleared?.(run.requestId);
+					emit("idle", null);
+					return;
+				case "stale":
+				case "invalid_fix":
+				case "client_terminal":
+					// Deterministic non-retryable refusal: stop local prompt countdown
+					// immediately (contract §3.5), show calm Dismiss-only CTA and send
+					// best-effort `location_cancel` so broker settles immediately even
+					// on LOP paths (e.g. 409 `stale_fix`) that leave `req` open.
+					deps.onPromptCleared?.(run.requestId);
+					emit("capture_failed", run.requestId);
+					await finishCancel(run, "fix_failed");
+					return;
+				case "retryable":
+					// Ambiguous network/5xx/timeout failure: server prompt may still
+					// be open. Offer bounded manual Retry (guarded by promptOpen +
+					// isPromptLive + expiry — never silent auto-retry loop).
+					emit("error", run.requestId);
 			}
-			// Ambiguous network/5xx failure: server prompt may still be open. Offer a
-			// single Retry (guarded by isPromptLive + expiry); broker TTL bounds the rest.
-			emit("error", run.requestId);
 		}
 	};
 

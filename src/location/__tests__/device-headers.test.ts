@@ -4,23 +4,69 @@ import {
 	buildLocationDeviceHeaders,
 	isTargetDeviceMatch,
 	knownLocalDeviceIds,
+	sanitizeLocationWireHeaders,
 } from "../device-headers";
 
 describe("device capability headers and target matching", () => {
-	it("builds headers with X-Lop-Device, operator id and location_sensor_v1 only when native loads", () => {
+	it("emits X-Lop-Device and X-Lop-Device-Key ONLY as a complete pair, never bare, never operator id (R2-1)", () => {
 		const facts = {
 			installId: "11111111-2222-3333-4444-555555555555",
+			deviceKey: "dk-secret-1",
 			pushDeviceId: "push-uuid",
 			operatorDeviceId: "0123456789abcdef0123456789abcdef",
 		};
-		const withNative = buildLocationDeviceHeaders(facts, true);
-		expect(withNative["X-Lop-Device"]).toBe(facts.installId);
-		expect(withNative["X-Lop-Operator-Device-Id"]).toBe(facts.operatorDeviceId);
-		expect(withNative["X-Lop-App-Capabilities"]).toBe("location_sensor_v1");
+		const withPair = buildLocationDeviceHeaders(facts, true);
+		expect(withPair).toEqual({
+			"X-Lop-Device": facts.installId,
+			"X-Lop-Device-Key": facts.deviceKey,
+			"X-Lop-App-Capabilities": "location_sensor_v1",
+		});
+		expect("X-Lop-Operator-Device-Id" in withPair).toBe(false);
 
-		const withoutNative = buildLocationDeviceHeaders(facts, false);
-		expect("X-Lop-App-Capabilities" in withoutNative).toBe(false);
-		expect(withoutNative["X-Lop-Device"]).toBe(facts.installId);
+		const withoutCaps = buildLocationDeviceHeaders(facts, false);
+		expect("X-Lop-App-Capabilities" in withoutCaps).toBe(false);
+		expect(withoutCaps["X-Lop-Device"]).toBe(facts.installId);
+		expect(withoutCaps["X-Lop-Device-Key"]).toBe(facts.deviceKey);
+
+		// Bare installId without device_key must emit NEITHER header (all falsy checks
+		// are not enough — assert key ABSENCE via `in` and Object.keys).
+		for (const incomplete of [
+			{ installId: facts.installId },
+			{ installId: facts.installId, deviceKey: null },
+			{ installId: facts.installId, deviceKey: "   " },
+			{ deviceKey: facts.deviceKey },
+			{ installId: "  ", deviceKey: facts.deviceKey },
+			{ installId: facts.installId, operatorDeviceId: facts.operatorDeviceId },
+			{ operatorDeviceId: facts.operatorDeviceId },
+		]) {
+			const h = buildLocationDeviceHeaders(incomplete, true);
+			expect("X-Lop-Device" in h).toBe(false);
+			expect("X-Lop-Device-Key" in h).toBe(false);
+			expect("X-Lop-Operator-Device-Id" in h).toBe(false);
+			expect(h).toEqual({ "X-Lop-App-Capabilities": "location_sensor_v1" });
+		}
+	});
+
+	it("sanitizeLocationWireHeaders strips bare X-Lop-Device and X-Lop-Operator-Device-Id (defense in depth)", () => {
+		const clean = sanitizeLocationWireHeaders({
+			"X-Lop-Device": "bare-inst",
+			"X-Lop-Operator-Device-Id": "op-32hex",
+			"X-Lop-App-Capabilities": "location_sensor_v1",
+			"Content-Type": "application/json",
+		});
+		expect(clean).toEqual({
+			"X-Lop-App-Capabilities": "location_sensor_v1",
+			"Content-Type": "application/json",
+		});
+		const full = sanitizeLocationWireHeaders({
+			"X-Lop-Device": "inst-1",
+			"X-Lop-Device-Key": "dk-1",
+			"X-Lop-Operator-Device-Id": "op-1",
+		});
+		expect(full).toEqual({
+			"X-Lop-Device": "inst-1",
+			"X-Lop-Device-Key": "dk-1",
+		});
 	});
 
 	it("matches target_device_id null or any local id, never a foreign device", () => {
@@ -75,6 +121,57 @@ describe("device capability headers and target matching", () => {
 		});
 		expect(fresh.rememberedOnThisDevice).toBe(false);
 		expect(fresh.precision).toBe("balanced");
+	});
+
+	it("C4: networkApprox switch tracks THIS device's scope, never global network_approx or another device's scope", () => {
+		// Two devices: other phone has network_approx scope and global summary flag
+		// is true, while THIS phone has only device_gps → this phone's switch is OFF.
+		const twoDevice = {
+			this_device_id: "install-1",
+			devices: {
+				"install-1": { scopes: ["device_gps"], revoked_at: null },
+				"other-phone": {
+					scopes: ["device_gps", "network_approx"],
+					revoked_at: null,
+				},
+			},
+			privacy_location_precision: "balanced" as const,
+			network_approx: true, // global OR across devices
+			privacy_location_access: "ask" as const,
+		};
+		expect(
+			locationConsentViewFromSummary(twoDevice, { installId: "install-1" })
+				.networkApprox,
+		).toBe(false);
+
+		// Turn on `network_approx` for THIS phone → true; turn off → false even
+		// though the other phone still has it on.
+		const toggledOn = {
+			...twoDevice,
+			devices: {
+				...twoDevice.devices,
+				"install-1": {
+					scopes: ["device_gps", "network_approx"],
+					revoked_at: null,
+				},
+			},
+		};
+		expect(
+			locationConsentViewFromSummary(toggledOn, { installId: "install-1" })
+				.networkApprox,
+		).toBe(true);
+		const toggledOff = {
+			...toggledOn,
+			network_approx: true,
+			devices: {
+				...toggledOn.devices,
+				"install-1": { scopes: ["device_gps"], revoked_at: null },
+			},
+		};
+		expect(
+			locationConsentViewFromSummary(toggledOff, { installId: "install-1" })
+				.networkApprox,
+		).toBe(false);
 	});
 });
 

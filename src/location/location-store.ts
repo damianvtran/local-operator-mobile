@@ -81,6 +81,8 @@ export type LocationUiStatusKind =
 	| "authority_required"
 	| "submitting"
 	| "capture_failed"
+	| "request_ended"
+	| "consent_revoked"
 	| "error";
 
 export interface LocationSessionStatus {
@@ -113,13 +115,17 @@ export type LocationStoreApi = ReturnType<typeof createLocationStore>;
 export const locationStore = createLocationStore();
 
 /** Local outcome states that must survive a server `location_prompt: null` clear:
- *  our own `location_cancel` is what produced that clear, so resetting them to `idle`
- *  on the ack would self-destruct the Settings/authority CTA before the user can tap. */
+ *  our own `location_cancel` (or already-settled server state) produced that clear,
+ *  so resetting them to `idle` on the ack would self-destruct the Settings/authority/
+ *  calm-terminal CTA before the user can read or tap it. Transient `"error"` (which
+ *  paints a Retry CTA) is deliberately NOT preserved: once the server prompt closed,
+ *  Retry must not linger over a dead `request_id` (D2 residual). */
 const PRESERVED_ON_SERVER_CLEAR: ReadonlySet<LocationUiStatusKind> = new Set([
 	"os_denied",
 	"authority_required",
 	"capture_failed",
-	"error",
+	"request_ended",
+	"consent_revoked",
 ]);
 
 /** Live SSE `location_prompt` frame arrived (payload already parsed or null). */
@@ -163,6 +169,21 @@ export function syncProjectionLocationPrompt(
 	rawPrompt: unknown,
 ): void {
 	publishSseLocationPrompt(sessionId, rawPrompt ?? null);
+}
+
+/** Clears `prompts[sessionId]` ONLY when it still belongs to `requestId` (never
+ *  a newer `location_prompt` that superseded it in flight); leaves `status` to the
+ *  caller's `onStatus` write so terminal banners can still render. */
+export function clearMatchingSessionLocationPrompt(
+	sessionId: string,
+	requestId: string,
+): void {
+	locationStore.setState((state) => {
+		if (state.prompts[sessionId]?.requestId !== requestId) return state;
+		const prompts = { ...state.prompts };
+		prompts[sessionId] = null;
+		return { ...state, prompts };
+	});
 }
 
 export function clearSessionLocationPrompt(sessionId: string): void {

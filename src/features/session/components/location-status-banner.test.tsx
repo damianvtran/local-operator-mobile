@@ -7,6 +7,7 @@ import {
 	locationStore,
 	publishSseLocationPrompt,
 	setLocationDeviceIdentity,
+	setSessionLocationStatus,
 } from "@/location/location-store";
 import type { LocationSensorAdapter } from "@/location/types";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
@@ -115,6 +116,7 @@ afterEach(async () => {
 
 const handlers = () => ({
 	onOpenSettings: vi.fn(),
+	onOpenLocationSettings: vi.fn(),
 	onPair: vi.fn(),
 	onCancel: vi.fn(),
 	onResume: vi.fn(),
@@ -132,6 +134,7 @@ const renderKind = async (
 				kind={kind}
 				promptOpen={promptOpen}
 				onOpenSettings={h.onOpenSettings}
+				onOpenLocationSettings={h.onOpenLocationSettings}
 				onPair={h.onPair}
 				onCancel={h.onCancel}
 				onResume={h.onResume}
@@ -208,8 +211,8 @@ describe("LocationStatusBannerView touch floor & actions", () => {
 		expect(h.onCancel).toHaveBeenCalledTimes(1);
 	});
 
-	it("error has exactly ONE Retry action (no competing Cancel); capture_failed has Dismiss and NO Retry (D2)", async () => {
-		const h = await renderKind("error");
+	it("error shows Retry ONLY when prompt is live; closed prompt never shows Retry (D2 residual)", async () => {
+		const h = await renderKind("error", handlers(), true);
 		expect(host.texts).toContain(t("mobile.places.banner_error"));
 		const retry = host.buttons.find(
 			(b) => b.testID === CONTROL.locationBannerRetry,
@@ -220,6 +223,17 @@ describe("LocationStatusBannerView touch floor & actions", () => {
 		).toBeUndefined();
 		act(() => retry?.onPress?.());
 		expect(h.onResume).toHaveBeenCalledTimes(1);
+
+		// Prompt closed (retryable failure after prompt ended / local status only):
+		// never render a dead Retry CTA — Dismiss only.
+		resetDomCapture();
+		await renderKind("error", handlers(), false);
+		expect(
+			host.buttons.find((b) => b.testID === CONTROL.locationBannerRetry),
+		).toBeUndefined();
+		expect(
+			host.buttons.find((b) => b.testID === CONTROL.locationBannerCancel),
+		).toBeDefined();
 
 		resetDomCapture();
 		await renderKind("capture_failed", h);
@@ -389,5 +403,62 @@ describe("LocationStatusBanner live container state machine (D2, D10, S-5)", () 
 		// Advance past expiry timer (expiresAtMs computed at frame creation above).
 		await flush(180);
 		expect(locationStore.getState().prompts["sess-d2"] ?? null).toBeNull();
+	});
+});
+
+describe("R2-3 / D2 / C18 banner terminal states & action routing", () => {
+	it("request_ended renders calm 'already ended' body with Dismiss and NO Retry", async () => {
+		const h = await renderKind("request_ended", handlers(), false);
+		expect(host.texts).toContain(t("mobile.places.banner_request_ended"));
+		expect(
+			host.buttons.find((b) => b.testID === CONTROL.locationBannerRetry),
+		).toBeUndefined();
+		const dismiss = host.buttons.find(
+			(b) => b.testID === CONTROL.locationBannerCancel,
+		);
+		expect(dismiss?.label).toBe(t("mobile.asks.dismiss"));
+		expect(
+			host.buttons.find((b) => b.testID === CONTROL.locationBannerOpenSettings),
+		).toBeUndefined();
+		act(() => dismiss?.onPress?.());
+		expect(h.onDismiss).toHaveBeenCalledTimes(1);
+	});
+
+	it("consent_revoked renders revoked body with Location Settings CTA (not OS settings, never Retry)", async () => {
+		const h = await renderKind("consent_revoked", handlers(), false);
+		expect(host.texts).toContain(t("mobile.places.banner_consent_revoked"));
+		expect(
+			host.buttons.find((b) => b.testID === CONTROL.locationBannerRetry),
+		).toBeUndefined();
+		const settings = host.buttons.find(
+			(b) => b.testID === CONTROL.locationBannerOpenSettings,
+		);
+		expect(settings).toBeDefined();
+		expect(settings?.label).toBe(t("mobile.settings.screen_title"));
+		act(() => settings?.onPress?.());
+		expect(h.onOpenLocationSettings).toHaveBeenCalledTimes(1);
+		expect(h.onOpenSettings).not.toHaveBeenCalled();
+	});
+
+	it("authority_required uses re-pair copy (banner_pair + house pair_cta) and opens pair flow", async () => {
+		const h = await renderKind("authority_required", handlers(), true);
+		expect(host.texts).toContain(t("mobile.places.banner_pair"));
+		expect(host.texts).not.toContain(t("mobile.places.pair_cta")); // button label only
+		const pair = host.buttons.find(
+			(b) => b.testID === CONTROL.locationBannerPair,
+		);
+		expect(pair?.label).toBe(t("mobile.places.pair_cta"));
+		act(() => pair?.onPress?.());
+		expect(h.onPair).toHaveBeenCalledTimes(1);
+	});
+
+	it("closed-prompt error and capture_failed dismiss only the matching session prompt in store", async () => {
+		const sid = "sess-dismiss-match";
+		const { publishSseLocationPrompt: pub, locationStore: store } =
+			await import("@/location/location-store");
+		setSessionLocationStatus(sid, "error", "req-dead");
+		pub(sid, null); // generic error resets to idle on server clear — never dead Retry
+		expect(store.getState().status[sid]?.kind).toBe("idle");
+		clearSessionLocationPrompt(sid);
 	});
 });

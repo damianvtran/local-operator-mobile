@@ -468,3 +468,218 @@ describe("capture-controller fail-closed S-3, M2 broker settle and D2 outcomes",
 		expect(controller.status().kind).toBe("idle");
 	});
 });
+
+describe("R2-3: non-retryable location_provide refusals never offer Retry or touch foreign requests", () => {
+	const flush = async (n = 6) => {
+		for (let i = 0; i < n; i++) await Promise.resolve();
+	};
+
+	function rig(submitImpl: (...args: unknown[]) => Promise<unknown>) {
+		const submitProvide = vi.fn(submitImpl);
+		const sendCancel = vi.fn(async () => ({}));
+		const cleared = vi.fn();
+		const statuses: string[] = [];
+		let storePromptLive = true;
+		const sensor: LocationSensorAdapter = {
+			isAvailable: vi.fn(async () => true),
+			checkForegroundPermission: vi.fn(async () => perm()),
+			requestForegroundPermission: vi.fn(async () => perm()),
+			captureOnce: vi.fn(async () => FIX),
+			openSystemSettings: vi.fn(async () => {}),
+		};
+		const controller = createLocationCaptureController({
+			sensor,
+			isAppActive: () => true,
+			getLocalDeviceIds: () => new Set(["install-phone-1"]),
+			submitProvide,
+			sendCancel,
+			isPromptLive: (id) => storePromptLive && id === "req-1",
+			onPromptCleared: (id) => {
+				cleared(id);
+				if (id === "req-1") storePromptLive = false;
+			},
+			onStatus: (s) => statuses.push(s.kind),
+			now: () => 1798000000_000,
+		});
+		return {
+			controller,
+			submitProvide,
+			sendCancel,
+			cleared,
+			statuses,
+			setPromptLive: (v: boolean) => {
+				storePromptLive = v;
+			},
+		};
+	}
+
+	const cases: Array<{
+		label: string;
+		err: unknown;
+		expectKind: "idle" | "request_ended" | "consent_revoked" | "capture_failed";
+		expectCancel: number;
+	}> = [
+		{
+			label:
+				"403 target_mismatch clears local prompt quietly, NEVER cancels foreign request",
+			err: new RelayError("origin-refused", "target_mismatch", {
+				status: 403,
+				serverError: "target_mismatch",
+			}),
+			expectKind: "idle",
+			expectCancel: 0,
+		},
+		{
+			label: "400 nonce_mismatch clears quietly, no Retry, no cancel",
+			err: new RelayError("rejected", "nonce_mismatch", {
+				status: 400,
+				serverError: "nonce_mismatch",
+				code: "nonce_mismatch",
+			}),
+			expectKind: "idle",
+			expectCancel: 0,
+		},
+		{
+			label: "403 nonce_mismatch clears quietly, no Retry",
+			err: new RelayError("origin-refused", "nonce_mismatch", {
+				status: 403,
+				code: "nonce_mismatch",
+			}),
+			expectKind: "idle",
+			expectCancel: 0,
+		},
+		{
+			label:
+				"404 unknown_or_closed_request settles to request_ended with no Retry",
+			err: new RelayError("rejected", "unknown_or_closed_request", {
+				status: 404,
+				code: "unknown_or_closed_request",
+				serverError: "unknown_or_closed_request",
+			}),
+			expectKind: "request_ended",
+			expectCancel: 0,
+		},
+		{
+			label:
+				"409 already_settled (code unknown_or_closed_request, status field already_settled) settles",
+			err: new RelayError("rejected", "unknown_or_closed_request", {
+				status: 409,
+				code: "unknown_or_closed_request",
+				serverError: "unknown_or_closed_request",
+			}),
+			expectKind: "request_ended",
+			expectCancel: 0,
+		},
+		{
+			label: "409 reason=already_settled (no code) settles to request_ended",
+			err: new RelayError("rejected", "request already settled", {
+				status: 409,
+				reasonRaw: "already_settled",
+			}),
+			expectKind: "request_ended",
+			expectCancel: 0,
+		},
+		{
+			label:
+				"403 consent_revoked settles to non-retryable consent_revoked (Settings CTA state)",
+			err: new RelayError("origin-refused", "consent_revoked", {
+				status: 403,
+				code: "consent_revoked",
+				serverError: "consent_revoked",
+			}),
+			expectKind: "consent_revoked",
+			expectCancel: 0,
+		},
+		{
+			label:
+				"422 invalid_fix settles to non-retryable capture_failed (no Retry) and best-effort cancel",
+			err: new RelayError("rejected", "invalid_fix", {
+				status: 422,
+				code: "invalid_fix",
+				serverError: "invalid_fix",
+			}),
+			expectKind: "capture_failed",
+			expectCancel: 1,
+		},
+		{
+			label:
+				"409 stale_fix (after retry layer exhausted) settles non-retryably, never Retry",
+			err: new RelayError("rejected", "stale_fix", {
+				status: 409,
+				code: "stale_fix",
+				serverError: "stale_fix",
+			}),
+			expectKind: "capture_failed",
+			expectCancel: 1,
+		},
+		{
+			label:
+				"403 session_mismatch (deterministic 4xx) settles non-retryably without Retry",
+			err: new RelayError("origin-refused", "session_mismatch", {
+				status: 403,
+				code: "session_mismatch",
+			}),
+			expectKind: "capture_failed",
+			expectCancel: 1,
+		},
+	];
+
+	for (const c of cases) {
+		it(c.label, async () => {
+			const r = rig(async () => {
+				throw c.err;
+			});
+			r.controller.updatePrompt(prompt());
+			await flush(12);
+			expect(r.controller.status().kind).toBe(c.expectKind);
+			expect(r.statuses).not.toContain("error");
+			expect(r.sendCancel).toHaveBeenCalledTimes(c.expectCancel);
+			expect(r.cleared).toHaveBeenCalledWith("req-1");
+			// Even if caller taps resumeOrRetry on terminal state, no new provide POST:
+			r.controller.resumeOrRetry();
+			await flush(6);
+			expect(r.submitProvide).toHaveBeenCalledTimes(1);
+
+			// A NEWER prompt request_id still starts capture cleanly (not wedged).
+			r.setPromptLive(true);
+			r.controller.updatePrompt(prompt({ request_id: "req-2" }));
+			await flush(12);
+			expect(r.submitProvide).toHaveBeenCalledTimes(2);
+			r.controller.dispose();
+		});
+	}
+
+	for (const [label, err] of [
+		[
+			"503 session_not_connected",
+			new RelayError("rejected", "session_not_connected", {
+				status: 503,
+				code: "session_not_connected",
+			}),
+		],
+		[
+			"429 rate limit",
+			new RelayError("rate-limited", "rate limited", { status: 429 }),
+		],
+		[
+			"network transport failure",
+			new RelayError("transport", "Network request failed", { status: 0 }),
+		],
+	] as const) {
+		it(`${label} stays retryable 'error' and recovers once on manual Retry while prompt live`, async () => {
+			let attempts = 0;
+			const r = rig(async () => {
+				attempts += 1;
+				if (attempts === 1) throw err;
+				return { ok: true };
+			});
+			r.controller.updatePrompt(prompt());
+			await flush(12);
+			expect(r.controller.status().kind).toBe("error");
+			r.controller.resumeOrRetry();
+			await flush(12);
+			expect(r.submitProvide).toHaveBeenCalledTimes(2);
+			r.controller.dispose();
+		});
+	}
+});

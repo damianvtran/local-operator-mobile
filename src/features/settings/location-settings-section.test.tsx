@@ -421,3 +421,203 @@ describe("Settings C1/S-2/C3/D3 honest state & error handling", () => {
 		expect(host.texts).not.toContain(t("mobile.places.settings.revoked_done"));
 	});
 });
+
+describe("C3 / N6 / SEC-W2-3 Settings outcome truthfulness & networkApprox scope", () => {
+	function rememberedSummary(): LocationConsentSummary {
+		return summary({
+			devices: [
+				{
+					device_id: "install-this",
+					scopes: ["device_gps"],
+					revoked_at: null,
+				},
+			],
+			privacy_location_access: "ask",
+		});
+	}
+
+	function notRememberedSummary(): LocationConsentSummary {
+		return summary({
+			devices: [],
+			privacy_location_access: "ask",
+		});
+	}
+
+	it("C3(a): failed Revoke on a NOT-remembered phone shows revoke_failed (no 'still remembered' claim) and NOT revoked_done, and block_failed is never shown", async () => {
+		const revokeLocationConsent = vi.fn(async () => {
+			throw new Error("network down");
+		});
+		await act(async () =>
+			root.render(
+				<LocationSettingsSection
+					endpoints={{
+						locationConsent: async () => notRememberedSummary(),
+						revokeLocationConsent,
+						updateLocationConsent: async () => notRememberedSummary(),
+					}}
+				/>,
+			),
+		);
+		await flush();
+		const mark = host.texts.length;
+		act(() => latestBtn(CONTROL.locationSettingsRevoke)?.onPress?.());
+		await flush();
+		const after = host.texts.slice(mark);
+		expect(after).toContain(t("mobile.places.settings.revoke_failed"));
+		expect(after).not.toContain(t("mobile.places.settings.revoked_done"));
+		expect(after).not.toContain(t("mobile.places.settings.block_failed"));
+		expect(after).not.toContain(t("mobile.places.settings.change_failed"));
+		expect(t("mobile.places.settings.revoke_failed")).not.toContain(
+			"still remembered",
+		);
+	});
+
+	it("C3(b): failed Block requests shows block_failed and NEVER revoke_failed; failed Allow from deny also shows block_failed (C3-d)", async () => {
+		let access: string = "ask";
+		const locationConsent = vi.fn(async () =>
+			summary({ privacy_location_access: access }),
+		);
+		const revokeLocationConsent = vi.fn(async () => {
+			throw new Error("503");
+		});
+		await act(async () =>
+			root.render(
+				<LocationSettingsSection
+					endpoints={{
+						locationConsent,
+						revokeLocationConsent,
+						updateLocationConsent: async () => summary(),
+					}}
+				/>,
+			),
+		);
+		await flush();
+		const mark1 = host.texts.length;
+		act(() => latestBtn(CONTROL.locationSettingsBlockRequests)?.onPress?.());
+		await flush();
+		const after1 = host.texts.slice(mark1);
+		expect(after1).toContain(t("mobile.places.settings.block_failed"));
+		expect(after1).not.toContain(t("mobile.places.settings.revoke_failed"));
+		expect(after1).not.toContain(t("mobile.places.settings.revoked_done"));
+
+		// Now in global `deny` state: Allow button renders alongside block_help (N6).
+		access = "deny";
+		const markReload = host.texts.length;
+		act(() => latestBtn(CONTROL.locationSettingsRetry)?.onPress?.());
+		await flush();
+		// Reload button is only visible on loadFailed; instead trigger a fresh mount for deny.
+		await act(async () => root.unmount());
+		dom = installDomShim();
+		root = createRoot(dom.container as unknown as HTMLElement);
+		host.texts.length = 0;
+		host.buttons.length = 0;
+		await act(async () =>
+			root.render(
+				<LocationSettingsSection
+					endpoints={{
+						locationConsent: async () =>
+							summary({ privacy_location_access: "deny" }),
+						revokeLocationConsent,
+						updateLocationConsent: async () => summary(),
+					}}
+				/>,
+			),
+		);
+		await flush();
+		void markReload;
+		// N6: block_help warning is VISIBLE in deny where Allow is shown.
+		expect(host.texts).toContain(t("mobile.places.settings.block_help"));
+		const mark2 = host.texts.length;
+		act(() => latestBtn(CONTROL.locationSettingsAllowRequests)?.onPress?.());
+		await flush();
+		const after2 = host.texts.slice(mark2);
+		expect(after2).toContain(t("mobile.places.settings.block_failed"));
+		expect(after2).not.toContain(t("mobile.places.settings.revoke_failed"));
+		expect(after2).not.toContain(t("mobile.places.settings.change_failed"));
+		expect(after2).not.toContain(t("mobile.places.settings.revoked_done"));
+	});
+
+	it("C3(c): successful Revoke shows revoked_done; a subsequent failing Revoke never shows stale revoked_done beside revoke_failed", async () => {
+		let shouldFail = false;
+		let current = rememberedSummary();
+		const revokeLocationConsent = vi.fn(async () => {
+			if (shouldFail) throw new Error("offline");
+			current = summary({ devices: [] });
+			return current;
+		});
+		await act(async () =>
+			root.render(
+				<LocationSettingsSection
+					endpoints={{
+						locationConsent: async () => current,
+						revokeLocationConsent,
+						updateLocationConsent: async () => current,
+					}}
+				/>,
+			),
+		);
+		await flush();
+		act(() => latestBtn(CONTROL.locationSettingsRevoke)?.onPress?.());
+		await flush();
+		// Verify revoked_done was genuinely rendered by the successful revoke:
+		expect(host.texts).toContain(t("mobile.places.settings.revoked_done"));
+
+		shouldFail = true;
+		const mark = host.texts.length;
+		act(() => latestBtn(CONTROL.locationSettingsRevoke)?.onPress?.());
+		await flush();
+		const after = host.texts.slice(mark);
+		expect(after).toContain(t("mobile.places.settings.revoke_failed"));
+		expect(after).not.toContain(t("mobile.places.settings.revoked_done"));
+	});
+
+	it("SEC-W2-3: mutation returns fresh summary while follow-up GET fails -> switches keep fresh mutation state, not stale revert", async () => {
+		let getCount = 0;
+		const initial = summary({
+			devices: [
+				{ device_id: "install-this", scopes: ["device_gps"], revoked_at: null },
+			],
+		});
+		const updated = summary({
+			devices: [
+				{
+					device_id: "install-this",
+					scopes: ["device_gps", "network_approx"],
+					revoked_at: null,
+				},
+			],
+			network_approx: true,
+		});
+		await act(async () =>
+			root.render(
+				<LocationSettingsSection
+					endpoints={{
+						locationConsent: async () => {
+							getCount += 1;
+							if (getCount === 1) return initial;
+							throw new Error("GET refresh network failure");
+						},
+						revokeLocationConsent: async () => initial,
+						updateLocationConsent: async () => updated,
+					}}
+				/>,
+			),
+		);
+		await flush();
+		expect(latestSwitch(CONTROL.locationSettingsNetworkApprox)?.value).toBe(
+			false,
+		);
+		act(() =>
+			latestSwitch(CONTROL.locationSettingsNetworkApprox)?.onChange(true),
+		);
+		await flush();
+		// Switch reflects `updated` mutation response, NOT initial pre-mutation state,
+		// and load_failed is surfaced honestly because the follow-up GET failed.
+		expect(latestSwitch(CONTROL.locationSettingsNetworkApprox)?.value).toBe(
+			true,
+		);
+		expect(host.texts.slice(host.texts.length - 120)).toContain(
+			t("mobile.places.settings.load_failed"),
+		);
+	});
+});

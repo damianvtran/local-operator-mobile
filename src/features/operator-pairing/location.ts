@@ -22,10 +22,12 @@
  *   `{session_id, request_id, reason}` — idempotent, never writes sticky `deny`,
  *   never carries coordinates. Already-closed prompts (404/409) count as settled;
  *   HTTP 200 `{status: "ignored"}` (caller/target mismatch) is reported as
- *   `settled: false` so callers never claim cancellation succeeded when ignored.
+ *   (`unknown_or_closed_request` / settled `state`); a foreign-target `not_target_device`
+ *   settles only local UI; an unproven `ignored` returns `settled: false`.
  * - Coordinates, nonces and raw CoreLocation messages are NEVER logged here.
  */
 
+import { isLocationClosedCancelError } from "@/location/location-error";
 import type { LocationFix } from "@/location/types";
 import { isRelayError, type RelayEndpoints } from "@/relay";
 import { readLocalApprovalAuthority, signLocationProof } from "./approval";
@@ -73,7 +75,12 @@ export async function submitLocationProvide(input: {
 	recaptureFix?: () => Promise<LocationFix>;
 }): Promise<unknown> {
 	const { endpoints, sessionId, requestId, nonce, deviceHeaders } = input;
-	const commandOpts = deviceHeaders ? { headers: deviceHeaders } : {};
+	// An explicit `{}` must NEVER be forwarded as an `options.headers` override:
+	// `RelayEndpoints` merges warm pair headers when no non-empty override given.
+	const explicitHeadersOpts =
+		deviceHeaders !== undefined && Object.keys(deviceHeaders).length > 0
+			? { headers: deviceHeaders }
+			: {};
 
 	const httpProvideBody = (fix: LocationFix) => ({
 		session_id: sessionId,
@@ -96,14 +103,14 @@ export async function submitLocationProvide(input: {
 		try {
 			return await endpoints.locationProvideHttp(
 				httpProvideBody(firstFix),
-				deviceHeaders ? { headers: deviceHeaders } : {},
+				explicitHeadersOpts,
 			);
 		} catch (failure) {
 			if (!isStaleFixRefusal(failure) || !input.recaptureFix) throw failure;
 			const freshFix = await input.recaptureFix();
 			return endpoints.locationProvideHttp(
 				httpProvideBody(freshFix),
-				deviceHeaders ? { headers: deviceHeaders } : {},
+				explicitHeadersOpts,
 			);
 		}
 	};
@@ -172,7 +179,7 @@ export async function submitLocationProvide(input: {
 				operator_key_id: proof.operator_key_id,
 				operator_cert: proof.operator_cert,
 			},
-			commandOpts,
+			explicitHeadersOpts,
 		);
 	};
 
@@ -210,6 +217,11 @@ export async function sendLocationCancel(input: {
 	reason?: string;
 	deviceHeaders?: Record<string, string>;
 }): Promise<{ settled: boolean; status: string }> {
+	const cancelHeadersOpts =
+		input.deviceHeaders !== undefined &&
+		Object.keys(input.deviceHeaders).length > 0
+			? { headers: input.deviceHeaders }
+			: {};
 	try {
 		const res = await input.endpoints.locationCancelHttp(
 			{
@@ -217,18 +229,39 @@ export async function sendLocationCancel(input: {
 				request_id: input.requestId,
 				...(input.reason !== undefined ? { reason: input.reason } : {}),
 			},
-			input.deviceHeaders ? { headers: input.deviceHeaders } : {},
+			cancelHeadersOpts,
 		);
 		const status = res?.status ?? "cancelled";
+		if (status === "ignored") {
+			// LOP `broker.cancel_request` (broker.py:1625-1632) answers HTTP 200
+			// `status: "ignored"` for three distinct cases — never conflate them:
+			const reason = res?.reason;
+			if (reason === "unknown_or_closed_request") {
+				// Unknown/already pruned request_id: cancel is idempotently satisfied.
+				return { settled: true, status: "already_closed" };
+			}
+			if (reason === "not_target_device") {
+				// Broker refused to cancel ANOTHER phone's prompt (`by_device_id`
+				// ownership guard) and left it open for its real target. Do not
+				// loop Cancel forever locally — settle only this phone's local view.
+				return { settled: true, status: "not_target_device" };
+			}
+			if (typeof res?.state === "string") {
+				// `req.settled` already true server-side: already closed.
+				return { settled: true, status: "already_closed" };
+			}
+			// `status: "ignored"` with none of those proofs is NOT confirmed cancel.
+			return { settled: false, status };
+		}
 		return {
-			settled: status !== "ignored" && res?.ok !== false,
+			settled: res?.ok !== false,
 			status,
 		};
 	} catch (failure) {
-		if (
-			isRelayError(failure) &&
-			(failure.status === 404 || failure.status === 409)
-		) {
+		// Only explicit already-closed proofs count as settled; 403
+		// `device_identity_unverified`, 409 `session_not_connected` and network
+		// failures rethrow so callers surface retryable `cancel_failed`.
+		if (isLocationClosedCancelError(failure)) {
 			return { settled: true, status: "already_closed" };
 		}
 		throw failure;

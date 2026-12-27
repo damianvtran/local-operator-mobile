@@ -252,7 +252,7 @@ const NAMESPACES = [
 		name: "mobile.places",
 		messages: places,
 		context: placesContext,
-		expected: 75,
+		expected: 83, // Wave 2 remediation: +5 C3/C13 keys, +3 R2-2/R2-3 state keys (75 + 8 = 83)
 	},
 	{
 		name: "mobile.projects",
@@ -898,6 +898,10 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"« Message » is the French noun for the profile contact action, as mobile.team_bridge.profile.message; it sends a DM request, not an English fallback.",
 		"mobile.community.requests.dm":
 			"« Messages » is the French plural, spelled as in English (as relay.transcript.label.messages); the segment names direct-message requests.",
+		"mobile.places.duration_h_min":
+			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
+		"mobile.places.duration_min":
+			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
 	},
 	/* Spanish preserves these placeholder-only templates: names and separators
 	 * have no English prose to translate. Each key remains explicitly listed. */
@@ -966,6 +970,10 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"«min» is the Spanish abbreviation of «minuto(s)» too, with no «de» after an abbreviated unit, so `{count, plural, one {# min} other {# min}}` is the correct Spanish value; the es audit passed it (i18n/audits/evidence/es/mobile.time/o3a-es-268e89/).",
 		"mobile.sidebar.row_status.error":
 			"«error» is the exact Spanish noun for an error status chip, matching mobile.notifications.preferences.errors («El agente tuvo un error»); identical spelling is a genuine cognate, not an English fallback.",
+		"mobile.places.duration_h_min":
+			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
+		"mobile.places.duration_min":
+			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
 	},
 	"zh-CN": {
 		"mobile.places.mode_duration":
@@ -1445,6 +1453,10 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Translator rationale, endorsed by independent native pt auditor: Only the tool-category noun `python` plus # — runtime tool category stays untranslated per sidecar; plural arms deliberately identical",
 		"relay.transcript.fold.shell":
 			"Translator rationale, endorsed by independent native pt auditor: Only the tool-category noun `shell` plus # — runtime tool category stays untranslated per sidecar; plural arms deliberately identical",
+		"mobile.places.duration_h_min":
+			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
+		"mobile.places.duration_min":
+			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
 	},
 	uk: {
 		"mobile.places.mode_duration":

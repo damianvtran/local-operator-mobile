@@ -4,7 +4,7 @@ import type { TranscriptEntry, TranscriptEntryDetails } from "@/contracts";
 import { useConnection } from "@/features/auth/connection-provider";
 import { sendLocationCancel } from "@/features/operator-pairing/location";
 import { t } from "@/i18n";
-import { locationCapabilityHeadersSnapshot } from "@/location/device-headers";
+import { ensureLocationIdentityWarm } from "@/location/identity-transport";
 import {
 	clearSessionLocationPrompt,
 	setSessionLocationStatus,
@@ -20,6 +20,7 @@ import {
 	MAPS_TERMS_URL,
 	type PlaceRowModel,
 	placesCardModel,
+	placesErrorRetryAllowed,
 	placesFromDetailsResponse,
 	stubRefreshPlan,
 } from "../places-card-model";
@@ -129,32 +130,73 @@ export const PlacesCard = ({
 		})();
 	};
 
-	// D10: transcript Cancel clears local store status/prompt immediately so the
-	// composer banner and controller settle in lockstep instead of lingering.
+	// R2-2: Cancel shows an in-flight `cancelling` state, NEVER clears the prompt
+	// optimistically (leaving broker pending until 900s TTL), sends a WARMED
+	// `location_cancel` (no `{}` header override — transport merges warm pair),
+	// and clears local state ONLY on confirmation or already-closed code.
+	// Transient network/5xx failures surface `cancel_failed` with a working
+	// Cancel button to tap again.
+	const [cancelAttempt, setCancelAttempt] = useState<{
+		requestId: string | null;
+		phase: "idle" | "cancelling" | "error" | "done";
+	}>({ requestId: null, phase: "idle" });
+	const cancelPhase =
+		cancelAttempt.requestId === model.requestId ? cancelAttempt.phase : "idle";
+
 	const onCancelPending = () => {
 		const rid = model.requestId;
-		if (rid === null) return;
-		if (sessionId !== "") {
-			clearSessionLocationPrompt(sessionId);
-			setSessionLocationStatus(sessionId, "idle", null);
+		if (rid === null || cancelPhase === "cancelling" || cancelPhase === "done")
+			return;
+		if (endpoints === null) {
+			setCancelAttempt({ requestId: rid, phase: "error" });
+			return;
 		}
-		if (endpoints === null) return;
-		void sendLocationCancel({
-			endpoints,
-			sessionId,
-			requestId: rid,
-			deviceHeaders: locationCapabilityHeadersSnapshot(),
-		}).catch(() => undefined);
+		setCancelAttempt({ requestId: rid, phase: "cancelling" });
+		void (async () => {
+			try {
+				await ensureLocationIdentityWarm();
+				const result = await sendLocationCancel({
+					endpoints,
+					sessionId,
+					requestId: rid,
+					reason: "cancelled",
+				});
+				if (result.settled) {
+					if (sessionId !== "") {
+						clearSessionLocationPrompt(sessionId);
+						setSessionLocationStatus(sessionId, "idle", null);
+					}
+					setCancelAttempt({ requestId: rid, phase: "done" });
+				} else {
+					// `status: "ignored"` is NOT confirmed cancellation: keep prompt
+					// and offer working Cancel again rather than claiming success.
+					setCancelAttempt({ requestId: rid, phase: "error" });
+				}
+			} catch {
+				setCancelAttempt({ requestId: rid, phase: "error" });
+			}
+		})();
 	};
 
 	const brandColor = isDark ? "#FFFFFF" : "#5E5E5E";
 	const stubPlan = stubRefreshPlan(model.placeIds);
 	const isError = model.state === "error";
-	const retryAllowed =
-		model.retryable !== false &&
-		model.status !== "location_declined" &&
-		model.status !== "location_cancelled" &&
-		model.status !== "network_area_unavailable";
+	// C13: never render raw daemon English `model.message` prose (model-facing
+	// "Tell me" voice, desktop Settings paths) — key localized body by status.
+	const errorBody =
+		model.status === "location_declined"
+			? t("mobile.places.error_declined")
+			: model.status === "os_permission_denied"
+				? t("mobile.places.error_os_denied")
+				: model.status === "device_capability_unavailable"
+					? t("mobile.places.error_capability")
+					: model.status === "network_area_unavailable"
+						? t("mobile.places.error_network_area")
+						: t("mobile.places.banner_error");
+	const retryAllowed = placesErrorRetryAllowed(model.status, model.retryable);
+	const pendingCancelledLocally =
+		cancelAttempt.requestId === model.requestId &&
+		cancelAttempt.phase === "done";
 	return (
 		<View className="gap-2" testID={SURFACE.placesCard}>
 			{awaitingLazy ? (
@@ -180,7 +222,9 @@ export const PlacesCard = ({
 				</View>
 			) : null}
 
-			{!awaitingLazy && model.state === "pending" ? (
+			{!awaitingLazy &&
+			model.state === "pending" &&
+			!pendingCancelledLocally ? (
 				<View className="gap-2 rounded-md border border-hairline bg-surface p-2.5">
 					<Text className="text-body-sm text-ink">
 						{phaseLabel(model.phase)}
@@ -190,6 +234,14 @@ export const PlacesCard = ({
 							{t("mobile.places.pending_for", { target: model.targetLabel })}
 						</Text>
 					) : null}
+					{cancelPhase === "error" ? (
+						<Text
+							accessibilityLiveRegion="polite"
+							className="text-meta text-danger"
+						>
+							{t("mobile.places.cancel_failed")}
+						</Text>
+					) : null}
 					{model.requestId !== null ? (
 						<View className="flex-row">
 							<Button
@@ -197,6 +249,8 @@ export const PlacesCard = ({
 								label={t("mobile.places.cancel")}
 								variant="quiet"
 								size="sm"
+								loading={cancelPhase === "cancelling"}
+								disabled={cancelPhase === "cancelling"}
 								onPress={onCancelPending}
 							/>
 						</View>
@@ -204,16 +258,19 @@ export const PlacesCard = ({
 				</View>
 			) : null}
 
-			{!awaitingLazy && isError ? (
+			{!awaitingLazy && (isError || pendingCancelledLocally) ? (
 				<View className="gap-1 rounded-md border border-hairline bg-sunken px-3 py-2">
-					{model.message !== null ? (
-						<Text className="text-body-sm text-ink">{model.message}</Text>
-					) : null}
-					{retryAllowed ? (
+					<Text className="text-body-sm text-ink">
+						{pendingCancelledLocally
+							? t("mobile.places.banner_error")
+							: errorBody}
+					</Text>
+					{!pendingCancelledLocally && retryAllowed ? (
 						<Text className="text-meta text-ink-muted">
 							{t("mobile.places.retry_hint")}
 						</Text>
-					) : model.status === "location_declined" ? (
+					) : !pendingCancelledLocally &&
+						model.status === "location_declined" ? (
 						<Text className="text-meta text-ink-muted">
 							{t("mobile.places.declined_hint")}
 						</Text>
@@ -444,6 +501,9 @@ function phaseLabel(phase: string | null): string {
 			return t("mobile.places.phase_awaiting_permission");
 		case "querying_places":
 			return t("mobile.places.phase_querying");
+		case "capturing_gps":
+		case "capturing":
+			return t("mobile.places.banner_capturing");
 		default:
 			return t("mobile.places.banner_capturing");
 	}

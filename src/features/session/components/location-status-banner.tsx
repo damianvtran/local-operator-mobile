@@ -16,6 +16,7 @@ import { defaultLocationSensorAdapter } from "@/location/client";
 import { knownLocalDeviceIds } from "@/location/device-headers";
 import { loadLocalIdentityFacts } from "@/location/local-identity";
 import {
+	clearMatchingSessionLocationPrompt,
 	clearSessionLocationPrompt,
 	type LocationUiStatusKind,
 	locationStore,
@@ -116,6 +117,9 @@ export const LocationStatusBanner = ({
 				const p = locationStore.getState().prompts[sessionId];
 				return p != null && p.requestId === requestId;
 			},
+			onPromptCleared: (requestId) => {
+				clearMatchingSessionLocationPrompt(sessionId, requestId);
+			},
 			submitProvide: async ({ requestId, nonce, fix }) => {
 				const eps = endpointsRef.current;
 				if (eps === null) throw new Error("relay not connected");
@@ -143,9 +147,9 @@ export const LocationStatusBanner = ({
 			sendCancel: async ({ requestId, reason }) => {
 				const eps = endpointsRef.current;
 				if (eps === null) return;
-				if (Object.keys(headersRef.current).length === 0) {
-					headersRef.current = (await loadLocalIdentityFacts()).deviceHeaders;
-				}
+				// Always read warm facts before cancel so a cold/stale snapshot never
+				// sends `{}` or bare headers on `/api/location-cancel` (R2-2 / S-5).
+				headersRef.current = (await loadLocalIdentityFacts()).deviceHeaders;
 				await sendLocationCancel({
 					endpoints: eps,
 					sessionId,
@@ -237,6 +241,11 @@ export const LocationStatusBanner = ({
 			}
 			promptOpen={openForThisDevice}
 			onOpenSettings={onOpenSettings}
+			onOpenLocationSettings={() => {
+				// `consent_revoked` is LOP consent access, not an OS permission —
+				// take the user to app Settings → Location, never OS GPS pane.
+				router.push("/settings");
+			}}
 			onPair={onPair}
 			onCancel={onCancel}
 			onResume={() => controller.resumeOrRetry()}
@@ -251,6 +260,7 @@ export const LocationStatusBannerView = ({
 	kind,
 	promptOpen = false,
 	onOpenSettings,
+	onOpenLocationSettings,
 	onPair,
 	onCancel,
 	onResume,
@@ -260,6 +270,8 @@ export const LocationStatusBannerView = ({
 	/** True while the server `location_prompt` is still open for this phone (S-3). */
 	promptOpen?: boolean;
 	onOpenSettings: () => void;
+	/** Opens app Settings → Location for LOP `consent_revoked` (defaults to onOpenSettings). */
+	onOpenLocationSettings?: () => void;
 	onPair: () => void;
 	onCancel: () => void;
 	onResume: () => void;
@@ -286,6 +298,12 @@ export const LocationStatusBannerView = ({
 		case "capture_failed":
 			body = t("mobile.places.banner_capture_failed");
 			break;
+		case "request_ended":
+			body = t("mobile.places.banner_request_ended");
+			break;
+		case "consent_revoked":
+			body = t("mobile.places.banner_consent_revoked");
+			break;
 		case "error":
 			body = t("mobile.places.banner_error");
 			break;
@@ -297,7 +315,10 @@ export const LocationStatusBannerView = ({
 			break;
 	}
 
-	const isDecision = kind === "os_denied" || kind === "authority_required";
+	const isDecision =
+		kind === "os_denied" ||
+		kind === "authority_required" ||
+		kind === "consent_revoked";
 
 	return (
 		<View
@@ -320,6 +341,24 @@ export const LocationStatusBannerView = ({
 						onPress={onOpenSettings}
 					/>
 				) : null}
+				{kind === "consent_revoked" ? (
+					<>
+						<Button
+							testID={CONTROL.locationBannerOpenSettings}
+							label={t("mobile.settings.screen_title")}
+							variant="primary"
+							size="md"
+							onPress={onOpenLocationSettings ?? onOpenSettings}
+						/>
+						<Button
+							testID={CONTROL.locationBannerCancel}
+							label={t("mobile.asks.dismiss")}
+							variant="quiet"
+							size="md"
+							onPress={onDismiss ?? onCancel}
+						/>
+					</>
+				) : null}
 				{kind === "authority_required" ? (
 					<Button
 						testID={CONTROL.locationBannerPair}
@@ -329,9 +368,10 @@ export const LocationStatusBannerView = ({
 						onPress={onPair}
 					/>
 				) : null}
-				{kind === "error" ? (
-					// Exactly one action on `error`: Retry is guarded by prompt liveness
-					// in the container's `resumeOrRetry` (D2 / house Banner rule).
+				{kind === "error" && promptOpen ? (
+					// Exactly one Retry action on an open, live prompt (D2 / S-3): guarded
+					// by prompt liveness in container's `resumeOrRetry`. Never rendered
+					// once prompt closed (`!promptOpen` renders Dismiss below — D2 residual).
 					<Button
 						testID={CONTROL.locationBannerRetry}
 						label={t("mobile.places.retry")}
@@ -340,8 +380,10 @@ export const LocationStatusBannerView = ({
 						onPress={onResume}
 					/>
 				) : null}
-				{kind === "capture_failed" ? (
-					// Already cancelled server-side: never offer Retry on a dead request (D2).
+				{kind === "capture_failed" ||
+				kind === "request_ended" ||
+				(kind === "error" && !promptOpen) ? (
+					// Non-retryable / already-settled / closed-prompt outcome: Dismiss only.
 					<Button
 						testID={CONTROL.locationBannerCancel}
 						label={t("mobile.asks.dismiss")}
@@ -351,8 +393,10 @@ export const LocationStatusBannerView = ({
 					/>
 				) : null}
 				{kind !== "os_denied" &&
+				kind !== "consent_revoked" &&
 				kind !== "authority_required" &&
 				kind !== "capture_failed" &&
+				kind !== "request_ended" &&
 				kind !== "error" ? (
 					<Button
 						testID={CONTROL.locationBannerCancel}

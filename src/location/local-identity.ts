@@ -1,22 +1,43 @@
 /**
- * Local identity reader for location headers and target matching (platform edge).
+ * Local identity reader + custody provider for location headers (platform edge).
  *
  * Reads (all best-effort, never throwing, never logging secrets):
- * - push `InstallRecord` (`install_id` + push `device_id`) from keystore;
- * - paired operator record (`record.deviceId`, 32-hex public-key-derived id);
+ * - push `InstallRecord` (`install_id` + push `device_id` + `device_key`) from keystore;
+ * - paired operator record (`record.deviceId`, 32-hex public-key-derived id) —
+ *   used ONLY for local target matching (`knownLocalDeviceIds`), NEVER sent in
+ *   `X-Lop-Operator-Device-Id` on location headers;
  * - native `expo-location` availability — `location_sensor_v1` is advertised in
  *   `X-Lop-App-Capabilities` ONLY when the native module actually loads.
+ *
+ * Custody `device_key` (`X-Lop-Device-Key` paired with `X-Lop-Device`) is obtained
+ * via tokenless `POST /api/location-device/enroll` (feature-detected from daemon
+ * `capabilities.location_sensor.custody_enroll_endpoint`) INDEPENDENTLY of OS push
+ * notification permission — a push-declined phone can still share location. Never
+ * prompts for push permission here; never emits a bare `X-Lop-Device`.
  */
 
+import { Platform } from "react-native";
 import { defaultPairingStorage } from "../features/operator-pairing/storage";
-import { readInstallRecord } from "../notifications/install-id";
+import {
+	ensureInstallRecord,
+	readInstallRecord,
+	recordRegistration,
+	writeInstallRecord,
+} from "../notifications/install-id";
 import { defaultLocationSensorAdapter } from "./client";
 import {
 	buildLocationDeviceHeaders,
 	type DeviceIdentityFacts,
-	publishLocationCapabilityHeaders,
-	registerDefaultLocationHeaderLoader,
 } from "./device-headers";
+import {
+	canonicalInstallId,
+	ensureLocationIdentityWarm,
+	type LocationIdentityProvider,
+	setDefaultLocationIdentityProvider,
+	withDeviceKeyMutationLock,
+} from "./identity-transport";
+
+export { ensureLocationIdentityWarm, withDeviceKeyMutationLock };
 
 export interface LocalIdentityBundle {
 	identity: DeviceIdentityFacts;
@@ -28,7 +49,7 @@ let inFlightIdentity: Promise<LocalIdentityBundle> | null = null;
 
 export function loadLocalIdentityFacts(): Promise<LocalIdentityBundle> {
 	// Coalesce concurrent mount-time callers (SSE bootstrap + banner) into one
-	// keystore/module read, then clear so post-pairing reads see fresh facts.
+	// warm/keystore flight, then clear so post-enrollment reads see fresh facts.
 	if (inFlightIdentity === null) {
 		inFlightIdentity = readLocalIdentityFacts().finally(() => {
 			inFlightIdentity = null;
@@ -37,7 +58,55 @@ export function loadLocalIdentityFacts(): Promise<LocalIdentityBundle> {
 	return inFlightIdentity;
 }
 
+const custodyProvider: LocationIdentityProvider = {
+	async ensureInstallId() {
+		// `ensureInstallRecord` persists `install_id` in the keystore without any
+		// dependency on OS push notification permission or push token fetch.
+		const record = await ensureInstallRecord();
+		return canonicalInstallId(record.install_id);
+	},
+	async readStoredKey() {
+		const install = await readInstallRecord();
+		if (install === null) return { installId: null, deviceKey: null };
+		return {
+			installId: canonicalInstallId(install.install_id),
+			deviceKey:
+				typeof install.device_key === "string" && install.device_key.length > 0
+					? install.device_key
+					: null,
+		};
+	},
+	async persistCustodyKey(input) {
+		// Reuses `recordRegistration`'s atomic `{...record, device_id, device_key}`
+		// merge into `InstallRecord` (preserving `install_id` and bridge generation
+		// and push preferences) — called inside `withDeviceKeyMutationLock`.
+		if (typeof input.deviceId === "string" && input.deviceId.length > 0) {
+			await recordRegistration(input.deviceId, input.deviceKey);
+		} else {
+			const current = await ensureInstallRecord();
+			await writeInstallRecord({
+				...current,
+				device_key: input.deviceKey,
+			});
+		}
+	},
+	sensorAvailable: () => defaultLocationSensorAdapter.isAvailable(),
+	platform: () => {
+		if (Platform.OS === "ios" || Platform.OS === "android") return Platform.OS;
+		return null;
+	},
+};
+
+// Register transport-owned custody provider on module evaluation. Transport
+// (`identity-transport.ts`) also lazy-imports this module directly when needed,
+// so banner/settings imports are never required for warm headers to work.
+setDefaultLocationIdentityProvider(custodyProvider);
+
 async function readLocalIdentityFacts(): Promise<LocalIdentityBundle> {
+	// Warm ensures `install_id` + custody `device_key` (serialized, pair-only) and
+	// publishes `locationCapabilityHeadersSnapshot()` before we read keystore.
+	await ensureLocationIdentityWarm();
+
 	let installId: string | null = null;
 	let pushDeviceId: string | null = null;
 	let operatorDeviceId: string | null = null;
@@ -46,7 +115,7 @@ async function readLocalIdentityFacts(): Promise<LocalIdentityBundle> {
 	try {
 		const install = await readInstallRecord();
 		if (install !== null) {
-			installId = install.install_id || null;
+			installId = canonicalInstallId(install.install_id) || null;
 			pushDeviceId = install.device_id ?? null;
 			deviceKey = install.device_key ?? null;
 		}
@@ -61,7 +130,7 @@ async function readLocalIdentityFacts(): Promise<LocalIdentityBundle> {
 			operatorDeviceId = record.deviceId;
 		}
 	} catch {
-		/* unpaired phone: X-Lop-Operator-Device-Id omitted */
+		/* unpaired phone: operatorDeviceId only used for local matching */
 	}
 
 	const sensorAvailable = await defaultLocationSensorAdapter.isAvailable();
@@ -70,19 +139,11 @@ async function readLocalIdentityFacts(): Promise<LocalIdentityBundle> {
 		pushDeviceId,
 		operatorDeviceId,
 	};
-	// Pair X-Lop-Device with X-Lop-Device-Key so daemon's verified device-key
-	// check (LOP #5964) proves custody of install_id on location HTTP routes.
+	// Pair X-Lop-Device with X-Lop-Device-Key atomically — never emit a bare id.
 	const deviceHeaders = buildLocationDeviceHeaders(
-		{ ...identity, deviceKey },
+		{ installId, deviceKey },
 		sensorAvailable,
 	);
-	publishLocationCapabilityHeaders(deviceHeaders);
 
 	return { identity, deviceHeaders, sensorAvailable };
 }
-
-// Register once on module evaluation so `ensureLocationCapabilityHeaders()` from
-// `RelayEndpoints` (SSE open / command) resolves identity + device key before SSE.
-registerDefaultLocationHeaderLoader(
-	async () => (await loadLocalIdentityFacts()).deviceHeaders,
-);

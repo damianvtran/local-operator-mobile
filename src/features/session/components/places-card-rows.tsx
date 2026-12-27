@@ -36,7 +36,9 @@ export function formatDurationLabel(seconds: number | null): string | null {
 	const hours = Math.floor(totalMin / 60);
 	const rem = totalMin % 60;
 	if (rem === 0) {
-		return t("mobile.places.duration_min", { count: hours * 60 });
+		// C14: exact hours use house hour unit key (localized, plural-correct in
+		// all 12 locales) instead of rendering `60 min` / `120 min`.
+		return t("mobile.time.short.hours", { count: hours });
 	}
 	return t("mobile.places.duration_h_min", {
 		hours: String(hours),
@@ -45,19 +47,20 @@ export function formatDurationLabel(seconds: number | null): string | null {
 }
 
 const priceLabel = (priceLevel: string | null): string | null => {
+	// Switch on NORMALIZED tokens from `normalizePriceLevel` (C15/m2):
+	// `PRICE_LEVEL_FREE` normalizes to `"FREE"` — the previous switch matched
+	// `PRICE_LEVEL_FREE` and fell through to `default: return priceLevel`, leaking
+	// literal English `"FREE"` on every locale.
 	switch (priceLevel) {
-		case "PRICE_LEVEL_FREE":
+		case "FREE":
 			return t("mobile.places.price_free");
-		case "PRICE_LEVEL_INEXPENSIVE":
-			return "$";
-		case "PRICE_LEVEL_MODERATE":
-			return "$$";
-		case "PRICE_LEVEL_EXPENSIVE":
-			return "$$$";
-		case "PRICE_LEVEL_VERY_EXPENSIVE":
-			return "$$$$";
-		default:
+		case "$":
+		case "$$":
+		case "$$$":
+		case "$$$$":
 			return priceLevel;
+		default:
+			return null;
 	}
 };
 

@@ -245,6 +245,7 @@ export const TranscriptImage = ({
 				 * rather than a text-line bar at the top of a 160 pt box. */
 				<Skeleton
 					lines={1}
+					fullHeight={fullWidth}
 					barClassName={compact ? COMPACT_LOADING_BAR_CLASS : LOADING_BAR_CLASS}
 				/>
 			)}

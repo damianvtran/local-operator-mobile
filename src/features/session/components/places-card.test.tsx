@@ -21,6 +21,7 @@ const host = vi.hoisted(() => ({
 		testID?: string;
 		label?: string;
 		disabled?: boolean;
+		loading?: boolean;
 		onPress?: () => void;
 	}>,
 	images: [] as Array<Record<string, unknown>>,
@@ -90,6 +91,7 @@ vi.mock("@/ui/components", () => ({
 		testID?: string;
 		label?: string;
 		disabled?: boolean;
+		loading?: boolean;
 		onPress?: () => void;
 	}) => {
 		host.buttons.push(props);
@@ -101,6 +103,7 @@ vi.mock("@/ui/components/button", () => ({
 		testID?: string;
 		label?: string;
 		disabled?: boolean;
+		loading?: boolean;
 		onPress?: () => void;
 	}) => {
 		host.buttons.push(props);
@@ -291,7 +294,12 @@ describe("PlacesCard mounted invariants", () => {
 				(x) => x.text === t("mobile.places.cost", { cost: "$0.03" }),
 			),
 		).toBe(false);
-		expect(host.texts.some((x) => x.text === "No location.")).toBe(true);
+		// C13: raw daemon `message` ("No location.") never renders; body is keyed
+		// and localized by status.
+		expect(host.texts.some((x) => x.text === "No location.")).toBe(false);
+		expect(
+			host.texts.some((x) => x.text === t("mobile.places.banner_error")),
+		).toBe(true);
 
 		const entry = entryOf({
 			kind: "places_card",
@@ -343,5 +351,180 @@ describe("PlacesCard mounted invariants", () => {
 		await flush();
 		expect(loadEntryDetails).toHaveBeenCalledWith("entry-1");
 		expect(host.texts.some((x) => x.text === "Good Ground Coffee")).toBe(true);
+	});
+});
+
+describe("C13 / C14 / C15 PlacesCard localized error, price and duration rendering", () => {
+	afterEach(async () => {
+		const { resetLocaleSource } = await import("@/i18n");
+		resetLocaleSource();
+	});
+
+	it("C13 in fr with REAL daemon `details` (no `retryable` field, English `message`): localized body, zero raw English, never retry_hint on non-retryables", async () => {
+		const { setLocaleSource, resetLocaleSource } = await import("@/i18n");
+		setLocaleSource(() => "fr");
+		try {
+			const cases = [
+				{
+					status: "location_declined",
+					daemonMsg:
+						"Location access is turned off in Settings → Privacy → Location privacy.",
+					bodyKey: "mobile.places.error_declined" as const,
+					showsDeclinedHint: true,
+				},
+				{
+					status: "location_declined",
+					daemonMsg: "Location sharing was declined for this request.",
+					bodyKey: "mobile.places.error_declined" as const,
+					showsDeclinedHint: true,
+				},
+				{
+					status: "os_permission_denied",
+					daemonMsg: "Location permission is denied on the phone.",
+					bodyKey: "mobile.places.error_os_denied" as const,
+					showsDeclinedHint: false,
+				},
+				{
+					status: "device_capability_unavailable",
+					daemonMsg: "No location-capable phone is connected.",
+					bodyKey: "mobile.places.error_capability" as const,
+					showsDeclinedHint: false,
+				},
+				{
+					status: "network_area_unavailable",
+					daemonMsg:
+						"Approximate network area is too uncertain right now. Tell me a neighborhood, cross-street or city to search around.",
+					bodyKey: "mobile.places.error_network_area" as const,
+					showsDeclinedHint: false,
+				},
+				{
+					status: "cancelled",
+					daemonMsg: "The location request was cancelled.",
+					bodyKey: "mobile.places.banner_error" as const,
+					showsDeclinedHint: false,
+				},
+				{
+					status: "location_cancelled",
+					daemonMsg: "Location request cancelled.",
+					bodyKey: "mobile.places.banner_error" as const,
+					showsDeclinedHint: false,
+				},
+			];
+			for (const c of cases) {
+				// Build EXACT daemon `present.py` error `details` shape (no `retryable` key).
+				const details = {
+					kind: "places_card",
+					state: "error",
+					status: c.status,
+					results: [],
+					cost_usd: 0,
+					images: [],
+					warnings: [],
+					message: c.daemonMsg,
+				};
+				expect("retryable" in details).toBe(false);
+				const mark = host.texts.length;
+				await act(async () =>
+					root.render(<PlacesCard entry={entryOf(details)} />),
+				);
+				const after = host.texts.slice(mark).map((x) => x.text);
+				expect(after).toContain(t(c.bodyKey));
+				expect(after).not.toContain(c.daemonMsg);
+				expect(after).not.toContain(t("mobile.places.retry_hint"));
+				expect(after.some((x) => x.includes("Tell me"))).toBe(false);
+				if (c.showsDeclinedHint) {
+					expect(after).toContain(t("mobile.places.declined_hint"));
+					// D3 copy ruling: `declined_hint` must never promise non-sticky retry.
+					expect(t("mobile.places.declined_hint")).not.toContain("non-sticky");
+				} else {
+					expect(after).not.toContain(t("mobile.places.declined_hint"));
+				}
+			}
+
+			// retry_hint only when genuinely retryable (explicit flag OR known retryable status).
+			for (const [status, retryable, expected] of [
+				["location_unavailable", undefined, true],
+				["location_unavailable", true, true],
+				["location_unavailable", false, false],
+				["location_declined", true, false], // never-retry statuses beat retryable:true
+			] as const) {
+				const details: Record<string, unknown> = {
+					kind: "places_card",
+					state: "error",
+					status,
+					results: [],
+					cost_usd: 0,
+					images: [],
+					warnings: [],
+					message: "daemon prose",
+				};
+				if (retryable !== undefined) details.retryable = retryable;
+				const mark = host.texts.length;
+				await act(async () =>
+					root.render(<PlacesCard entry={entryOf(details)} />),
+				);
+				const after = host.texts.slice(mark).map((x) => x.text);
+				expect(after.includes(t("mobile.places.retry_hint"))).toBe(expected);
+			}
+		} finally {
+			resetLocaleSource();
+		}
+	});
+
+	it("C15/m2: PRICE_LEVEL_FREE renders localized price_free label in PlaceRows (fr 'Gratuit', en 'Free', never raw FREE)", async () => {
+		const { setLocaleSource, resetLocaleSource } = await import("@/i18n");
+		try {
+			for (const [loc, expected] of [
+				["fr", "Gratuit"],
+				["en", "Free"],
+			] as const) {
+				setLocaleSource(() => loc);
+				const details = richDetails({
+					results: [
+						{
+							place_id: "p-free",
+							name: "Parc urbain",
+							short_address: "1 rue Principale",
+							price_level: "PRICE_LEVEL_FREE",
+							maps_uri: "https://maps.google.com/?cid=free",
+						},
+					],
+				});
+				const mark = host.texts.length;
+				await act(async () =>
+					root.render(
+						<PlacesCard
+							entry={entryOf(details)}
+							loadImage={async () => "data:image/png;base64,AAAA"}
+						/>,
+					),
+				);
+				const after = host.texts.slice(mark).map((x) => x.text);
+				expect(after).toContain(expected);
+				expect(after).not.toContain("FREE");
+			}
+		} finally {
+			resetLocaleSource();
+		}
+	});
+
+	it("C14: exact hours use mobile.time.short.hours and non-hour durations use NBSP before units", async () => {
+		const { setLocaleSource, resetLocaleSource } = await import("@/i18n");
+		const { formatDurationLabel } = await import("./places-card-rows");
+		try {
+			setLocaleSource(() => "en");
+			expect(formatDurationLabel(3600)).toBe(
+				t("mobile.time.short.hours", { count: 1 }),
+			);
+			expect(formatDurationLabel(3600)).toBe("1h");
+			expect(formatDurationLabel(7200)).toBe("2h");
+			expect(formatDurationLabel(300)).toBe("5\u00a0min");
+			expect(formatDurationLabel(3660)).toBe("1\u00a0h 1\u00a0min");
+			expect(formatDurationLabel(1500)).toBe("25\u00a0min"); // below 1h
+			setLocaleSource(() => "fr");
+			expect(formatDurationLabel(3600)).not.toBe("60 min");
+		} finally {
+			resetLocaleSource();
+		}
 	});
 });

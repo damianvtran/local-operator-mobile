@@ -222,7 +222,10 @@ function parsePlaceRow(
 			: typeof r.userRatingCount === "number" &&
 					Number.isFinite(r.userRatingCount)
 				? r.userRatingCount
-				: null;
+				: typeof r.user_ratings_total === "number" &&
+						Number.isFinite(r.user_ratings_total)
+					? r.user_ratings_total
+					: null;
 	const priceLevel = normalizePriceLevel(r.price_level);
 	const opening =
 		asRecord(r.currentOpeningHours) ?? asRecord(r.regularOpeningHours);
@@ -559,6 +562,37 @@ export function stubRefreshPlan(placeIds: readonly string[]): {
  *  derive keyless Maps/directions fallbacks from `place_id` (M4). Stub refresh is a
  *  user-triggered detail view, so `isNetworkApprox=false` applies (distances are
  *  only shown if upstream supplies them, never synthesized here). */
+/** Statuses that never earn `retry_hint` regardless of `details.retryable` (C13):
+ *  daemon `_declined_payload` / `cancelled` / `os_permission_denied` / capability
+ *  and network-area errors are non-retryable by definition. */
+const PLACES_NEVER_RETRY_STATUSES: ReadonlySet<string> = new Set([
+	"location_declined",
+	"cancelled",
+	"location_cancelled",
+	"os_permission_denied",
+	"device_capability_unavailable",
+	"network_area_unavailable",
+]);
+
+/** Fallback retryable statuses when `details.retryable` is absent (today's LOP
+ *  `present.py` `build_places_details` omits `retryable` from `details` — putting
+ *  it only in model-facing `content` text, which C13 proved on `tool.py:250-272`). */
+const PLACES_FALLBACK_RETRYABLE_STATUSES: ReadonlySet<string> = new Set([
+	"location_unavailable",
+	"location_expired",
+	"rate_limited",
+	"timeout",
+]);
+
+export function placesErrorRetryAllowed(
+	status: string | null,
+	retryable: boolean | null,
+): boolean {
+	if (status !== null && PLACES_NEVER_RETRY_STATUSES.has(status)) return false;
+	if (retryable !== null) return retryable === true;
+	return status !== null && PLACES_FALLBACK_RETRYABLE_STATUSES.has(status);
+}
+
 export function placesFromDetailsResponse(
 	json: Record<string, unknown>,
 ): PlaceRowModel[] {

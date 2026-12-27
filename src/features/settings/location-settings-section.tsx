@@ -43,23 +43,29 @@ export const LocationSettingsSection = ({
 	}>({});
 	const headersRef = useRef<Record<string, string>>({});
 	const [loadFailed, setLoadFailed] = useState(false);
-	const [changeFailed, setChangeFailed] = useState(false);
-	const [revokeFailed, setRevokeFailed] = useState(false);
+	// C3: ONE failure-kind slot makes failure messages mutually exclusive by
+	// construction and names the action actually tapped (`block` for Block/Allow
+	// on all devices, `revoke` for per-device Revoke, `change` for precision/IP).
+	const [failureKind, setFailureKind] = useState<
+		"revoke" | "change" | "block" | null
+	>(null);
 	const [revokedDone, setRevokedDone] = useState(false);
 	const [busy, setBusy] = useState(false);
 	// S-4/N4 guard: synchronous ref lock prevents sub-frame double taps while busy.
 	const busyRef = useRef(false);
 
-	const refresh = useCallback(async () => {
-		if (endpoints === null) return;
+	const refresh = useCallback(async (): Promise<boolean> => {
+		if (endpoints === null) return false;
 		try {
 			const next = await endpoints.locationConsent({
 				headers: headersRef.current,
 			});
 			setSummary(next);
 			setLoadFailed(false);
+			return true;
 		} catch {
 			setLoadFailed(true);
+			return false;
 		}
 	}, [endpoints]);
 
@@ -82,24 +88,29 @@ export const LocationSettingsSection = ({
 			ep: LocationEndpoints,
 			opts: { headers: Record<string, string> },
 		) => Promise<unknown>,
-		onOk?: () => void,
-		isRevoke = false,
+		kind: "revoke" | "change" | "block",
 	) => {
 		if (endpoints === null || busyRef.current) return;
 		busyRef.current = true;
 		setBusy(true);
-		setChangeFailed(false);
-		setRevokeFailed(false);
+		// Clear EVERY outcome flag on entry AND on failure so a previous
+		// `revokedDone` never paints alongside a later failure (C3-c).
+		setFailureKind(null);
+		setRevokedDone(false);
 		try {
-			await fn(endpoints, { headers: headersRef.current });
-			// Set confirmation in the same commit as summary refresh so React
-			// never paints an intermediate not_remembered flash after Revoke.
-			setRevokedDone(isRevoke);
+			const next = await fn(endpoints, { headers: headersRef.current });
+			// Apply mutation's returned fresh summary immediately so switches and
+			// receipts never revert if the follow-up GET fails (SEC-W2-3 / D3).
+			if (next !== null && typeof next === "object") {
+				setSummary(next as LocationConsentSummary);
+			}
+			// Confirmation is committed in the same batch as summary; only a
+			// successful per-device Revoke sets `revokedDone`.
+			setRevokedDone(kind === "revoke");
 			await refresh();
-			onOk?.();
 		} catch {
-			if (isRevoke) setRevokeFailed(true);
-			else setChangeFailed(true);
+			setRevokedDone(false);
+			setFailureKind(kind);
 		} finally {
 			busyRef.current = false;
 			setBusy(false);
@@ -115,8 +126,7 @@ export const LocationSettingsSection = ({
 					allDevices: false,
 					blockAll: false,
 				}),
-			undefined,
-			true,
+			"revoke",
 		);
 	const onBlockAll = () =>
 		void runMutation(
@@ -126,8 +136,7 @@ export const LocationSettingsSection = ({
 					allDevices: true,
 					blockAll: true,
 				}),
-			undefined,
-			true,
+			"block",
 		);
 	const onAllowRequests = () =>
 		void runMutation(
@@ -137,8 +146,7 @@ export const LocationSettingsSection = ({
 					allDevices: true,
 					blockAll: false,
 				}),
-			() => setRevokedDone(false),
-			false,
+			"block",
 		);
 
 	const controlsDisabled = busy || endpoints === null || summary === null;
@@ -155,7 +163,10 @@ export const LocationSettingsSection = ({
 						</Text>
 					) : summary === null && loadFailed ? (
 						<>
-							<Text className="text-body-sm text-danger">
+							<Text
+								accessibilityLiveRegion="polite"
+								className="text-body-sm text-danger"
+							>
 								{t("mobile.places.settings.load_failed")}
 							</Text>
 							<View className="flex-row">
@@ -189,9 +200,28 @@ export const LocationSettingsSection = ({
 							{t("mobile.places.settings.not_remembered")}
 						</Text>
 					)}
-					{revokeFailed ? (
-						<Text className="text-body-sm text-danger">
+					{failureKind === "revoke" ? (
+						<Text
+							accessibilityLiveRegion="polite"
+							className="text-body-sm text-danger"
+						>
 							{t("mobile.places.settings.revoke_failed")}
+						</Text>
+					) : null}
+					{failureKind === "block" ? (
+						<Text
+							accessibilityLiveRegion="polite"
+							className="text-body-sm text-danger"
+						>
+							{t("mobile.places.settings.block_failed")}
+						</Text>
+					) : null}
+					{loadFailed && summary !== null ? (
+						<Text
+							accessibilityLiveRegion="polite"
+							className="text-body-sm text-danger"
+						>
+							{t("mobile.places.settings.load_failed")}
 						</Text>
 					) : null}
 					<Text className="text-meta text-ink-muted">
@@ -230,11 +260,11 @@ export const LocationSettingsSection = ({
 							/>
 						)}
 					</View>
-					{view.privacyAccess === "deny" ? null : (
-						<Text className="text-meta text-ink-muted">
-							{t("mobile.places.settings.block_help")}
-						</Text>
-					)}
+					{/* N6: `block_help` warns that Allow clears remembered approvals
+					 *  on all devices — show it in `deny` where Allow is displayed! */}
+					<Text className="text-meta text-ink-muted">
+						{t("mobile.places.settings.block_help")}
+					</Text>
 				</View>
 
 				{/* Per-device approximate network switch (C4/C5). */}
@@ -246,11 +276,13 @@ export const LocationSettingsSection = ({
 						value={summary !== null && view.networkApprox}
 						disabled={controlsDisabled}
 						onChange={(next) =>
-							void runMutation((ep, opts) =>
-								ep.updateLocationConsent(
-									{ action: "set_network_approx", enabled: next },
-									opts,
-								),
+							void runMutation(
+								(ep, opts) =>
+									ep.updateLocationConsent(
+										{ action: "set_network_approx", enabled: next },
+										opts,
+									),
+								"change",
 							)
 						}
 					/>
@@ -285,11 +317,13 @@ export const LocationSettingsSection = ({
 						]}
 						onChange={(next) => {
 							if (next === view.precision) return;
-							void runMutation((ep, opts) =>
-								ep.updateLocationConsent(
-									{ action: "set_precision", precision: next },
-									opts,
-								),
+							void runMutation(
+								(ep, opts) =>
+									ep.updateLocationConsent(
+										{ action: "set_precision", precision: next },
+										opts,
+									),
+								"change",
 							);
 						}}
 					/>
@@ -298,8 +332,11 @@ export const LocationSettingsSection = ({
 					</Text>
 				</View>
 
-				{changeFailed ? (
-					<Text className="text-body-sm text-danger">
+				{failureKind === "change" ? (
+					<Text
+						accessibilityLiveRegion="polite"
+						className="text-body-sm text-danger"
+					>
 						{t("mobile.places.settings.change_failed")}
 					</Text>
 				) : null}

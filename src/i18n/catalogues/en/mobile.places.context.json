@@ -19,6 +19,10 @@
 		"role": "status",
 		"note": "Banner/pending text while Layer-1 location consent is pending; must direct user to approve in the location prompt and state results continue automatically with no re-message."
 	},
+	"mobile.places.banner_consent_revoked": {
+		"role": "status",
+		"note": "Non-retryable banner body when location submit is refused with consent_revoked (403); directs user to review Location settings, never offers Retry; no placeholders."
+	},
 	"mobile.places.banner_error": {
 		"role": "status",
 		"note": "Live banner status after an ambiguous network submit failure while the request may still be open; single Retry button sits below."
@@ -29,7 +33,11 @@
 	},
 	"mobile.places.banner_pair": {
 		"role": "status",
-		"note": "Banner status when phone authority/signature was refused and location cannot be shared until re-approved."
+		"note": "Banner status when phone signing authority was refused and request was cancelled; tells user to pair again and then ask again."
+	},
+	"mobile.places.banner_request_ended": {
+		"role": "status",
+		"note": "Calm terminal banner body when location submit is refused as unknown_or_closed_request or already_settled; request already ended server-side, no Retry CTA; no placeholders."
 	},
 	"mobile.places.banner_submitting": {
 		"role": "status",
@@ -39,13 +47,17 @@
 		"role": "button",
 		"note": "Compact cancel button on the location banner and pending places card; verb, short enough for 44pt row."
 	},
+	"mobile.places.cancel_failed": {
+		"role": "status",
+		"note": "Error text on pending PlacesCard when location_cancel fails transiently; prompt stays open locally and Cancel button remains available to retry; no placeholders."
+	},
 	"mobile.places.closed": {
 		"role": "meta",
 		"note": "Closed status text for a place; natural word for shops being closed now (not a person resting)."
 	},
 	"mobile.places.consent_mobile_summary": {
 		"role": "help",
-		"note": "Pinned short Layer-1 location consent summary above scrollable full notice. States Allow remembers on this phone until revoked in Settings → Location (mobile path) and Deny only skips this request (re-ask possible). Avoid em dashes."
+		"note": "Layer-1 consent summary above Approve/Deny PendingCard for location data access; explains Google Maps is used to answer the request, approving remembers this phone until revoked in Settings, Deny skips only this request. Keep `Google Maps` literal untranslated."
 	},
 	"mobile.places.cost": {
 		"role": "meta",
@@ -53,7 +65,7 @@
 	},
 	"mobile.places.declined_hint": {
 		"role": "help",
-		"note": "Calm non-pushy hint shown when location sharing was declined; offers naming a neighborhood/city instead, never nudges immediate retry."
+		"note": "Hint under location_declined error body (true for both soft denial and global block deny): offers naming a neighborhood/city or reviewing location sharing in Settings, never promises non-sticky immediate re-ask."
 	},
 	"mobile.places.directions": {
 		"role": "button",
@@ -61,15 +73,31 @@
 	},
 	"mobile.places.duration_h_min": {
 		"role": "meta",
-		"note": "Duration with both hours and minutes (e.g. 1 h 5 min); {hours} and {minutes} are preformatted whole-number strings. Translate h/min unit abbreviations; never drop either placeholder."
+		"note": "ICU duration template for hours and remaining minutes (1-59 min remainder) on non-traffic route ETA; {hours} and {minutes} integers, NBSP before units."
 	},
 	"mobile.places.duration_min": {
 		"role": "meta",
-		"note": "ICU plural duration in minutes only (1-59 min) for non-traffic route ETA; # renders numeral. NBSP before unit where used."
+		"note": "ICU plural duration in minutes (1-59 min; exact hours use mobile.time.short.hours) for non-traffic route ETA; # renders numeral. NBSP before unit where used."
 	},
 	"mobile.places.empty": {
 		"role": "status",
 		"note": "Calm status text when a completed places search returned no matching places."
+	},
+	"mobile.places.error_capability": {
+		"role": "help",
+		"note": "PlacesCard error body when this phone cannot share GPS location with Local Operator yet; suggests updating app or naming area; keeps Local Operator brand literal; no placeholders."
+	},
+	"mobile.places.error_declined": {
+		"role": "help",
+		"note": "PlacesCard error body for location_declined (true for both soft decline and global hard block deny); states sharing was not enabled without claiming remembered or retry state; no placeholders."
+	},
+	"mobile.places.error_network_area": {
+		"role": "help",
+		"note": "PlacesCard error body when approximate network area is not precise enough for this search right now; asks for neighborhood, cross-street or city, never first-person Tell me voice; no placeholders."
+	},
+	"mobile.places.error_os_denied": {
+		"role": "help",
+		"note": "PlacesCard error body when OS location permission is off for Local Operator on this phone; directs to phone settings or naming a neighborhood/city; no placeholders."
 	},
 	"mobile.places.lazy_failed": {
 		"role": "status",
@@ -121,7 +149,7 @@
 	},
 	"mobile.places.pair_cta": {
 		"role": "button",
-		"note": "Button opening pairing/approval settings for the phone on authority_required banner; verb phrase naming the phone."
+		"note": "Button opening the /pair pairing screen (mobile.operator_pairing.title) on authority_required banner; re-pairs this phone's signing authority."
 	},
 	"mobile.places.pending_for": {
 		"role": "status",
@@ -181,11 +209,15 @@
 	},
 	"mobile.places.retry_hint": {
 		"role": "help",
-		"note": "Non-pushy hint on retryable places errors only; never shown on voluntary denial or non-retryable errors."
+		"note": "Shown only on retryable errors (explicit retryable true or known retryable status); never on declined/blocked, cancelled, OS-permission or network-area errors."
 	},
 	"mobile.places.settings.allow_requests": {
 		"role": "button",
 		"note": "Button that lifts hard block_all deny by sending {all_devices: true, block_all: false}, resetting location access to ask."
+	},
+	"mobile.places.settings.block_failed": {
+		"role": "status",
+		"note": "Error shown when Block location requests or Allow location requests fails; previous setting unchanged, no claim about remembered state."
 	},
 	"mobile.places.settings.block_help": {
 		"role": "help",
@@ -261,7 +293,7 @@
 	},
 	"mobile.places.settings.revoke_failed": {
 		"role": "status",
-		"note": "Error shown when per-device revokeLocationConsent POST fails; never shown together with revoked_done."
+		"note": "Error shown when per-device Revoke fails on this device; state-neutral wording, mutually exclusive with revoked_done."
 	},
 	"mobile.places.settings.revoke_help": {
 		"role": "help",
