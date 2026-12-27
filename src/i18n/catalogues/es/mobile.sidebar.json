@@ -34,6 +34,7 @@
 	"mobile.sidebar.empty_by_view.headline": "Tus opciones de vista ocultan todas las conversaciones.",
 	"mobile.sidebar.empty_by_view.next": "Vuelve a activar secciones o sesiones finalizadas, o restablece la vista.",
 	"mobile.sidebar.empty_by_view.reset": "Restablecer vista",
+	"mobile.sidebar.updating": "Actualizando…",
 	"mobile.sidebar.outbox_sending": "Enviando un mensaje…",
 	"mobile.sidebar.outbox_failed": "El mensaje dejó de enviarse",
 	"mobile.sidebar.tags.remove_all": "Quitar las etiquetas",

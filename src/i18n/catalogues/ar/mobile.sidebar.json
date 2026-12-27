@@ -34,6 +34,7 @@
 	"mobile.sidebar.empty_by_view.headline": "خيارات العرض لديك تخفي كل المحادثات.",
 	"mobile.sidebar.empty_by_view.next": "أعد إظهار الأقسام أو الجلسات المنتهية، أو أعد ضبط العرض.",
 	"mobile.sidebar.empty_by_view.reset": "إعادة ضبط العرض",
+	"mobile.sidebar.updating": "تحديث…",
 	"mobile.sidebar.outbox_sending": "جارٍ إرسال رسالة…",
 	"mobile.sidebar.outbox_failed": "توقف إرسال الرسالة",
 	"mobile.sidebar.tags.remove_all": "إزالة كل الوسوم",

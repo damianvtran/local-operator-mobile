@@ -36,6 +36,11 @@ export const STATUS_ROW_STACK_GAP_PT = 4;
  *  dot, `gap-2` (8) and a 1 pt border each side (2). */
 export const STATUS_PILL_CHROME_PT = 32;
 
+/** The pill's horizontal chrome when `spinner` replaces the dot (`ConnectionPill`):
+ *  `px-2` both sides (16), the fixed 12 pt spinner slot (`h-3 w-3`), `gap-2` (8)
+ *  and a 1 pt border each side (2) = 38 pt (6 pt wider than the 6 pt dot's chrome). */
+export const STATUS_PILL_SPINNER_CHROME_PT = 38;
+
 /** Whether the Status row stacks: above `LARGE_TEXT_SCALE`, as the account card
  *  does, measured against the RENDERED scale. */
 export const statusRowStacked = (effectiveScale: number): boolean =>
@@ -122,11 +127,19 @@ export function statusPillFit(input: {
 }
 
 /** The drawer header pill: alone on a line `rowPt` wide, capped at it. */
-export function drawerPillFit(input: { rowPt: number; textPt: number }): {
+export function drawerPillFit(input: {
+	rowPt: number;
+	textPt: number;
+	/** Whether the 12 pt spinner slot stands in for the 6 pt dot. Default false. */
+	spinner?: boolean;
+}): {
 	pillPt: number;
 	truncated: boolean;
 } {
-	const natural = input.textPt + STATUS_PILL_CHROME_PT;
+	const chrome = input.spinner
+		? STATUS_PILL_SPINNER_CHROME_PT
+		: STATUS_PILL_CHROME_PT;
+	const natural = input.textPt + chrome;
 	const pillPt = Math.min(natural, input.rowPt);
 	return { pillPt, truncated: natural > pillPt };
 }

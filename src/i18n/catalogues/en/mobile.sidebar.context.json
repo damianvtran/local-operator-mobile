@@ -310,5 +310,9 @@
 	"mobile.sidebar.row_label.join": {
 		"role": "meta",
 		"note": "Separator between two fragments of a conversation row's screen-reader name (never shown on screen; a screen reader speaks it as a pause). {first} is the title or the already-joined fragments so far, {second} is the next fragment, e.g. \"Payments, approval waiting, on Studio, open\" is built by joining one fragment at a time. A bare list separator: use your locale's enumeration comma and spacing (e.g. full-width or ideographic comma, Arabic-script comma), never a word for \"and\", no final full stop. Keep both placeholders, {first} before {second}."
+	},
+	"mobile.sidebar.updating": {
+		"role": "status",
+		"note": "Status pill in the Agents drawer while the app is actively fetching the latest conversation list (initial load over cached chats, reconnecting the list, or pull-to-refresh). A small spinning indicator sits beside this text in place of the status dot. Short progressive status phrase ending with one ellipsis character (…), no full stop. Keep it short enough to fit a narrow drawer pill on one line."
 	}
 }

@@ -34,6 +34,7 @@
 	"mobile.sidebar.empty_by_view.headline": "Suas opções de visualização ocultam todas as conversas.",
 	"mobile.sidebar.empty_by_view.next": "Reative as seções ou as sessões encerradas, ou redefina a visualização.",
 	"mobile.sidebar.empty_by_view.reset": "Redefinir visualização",
+	"mobile.sidebar.updating": "Atualizando…",
 	"mobile.sidebar.outbox_sending": "Enviando uma mensagem…",
 	"mobile.sidebar.outbox_failed": "O envio da mensagem parou",
 	"mobile.sidebar.tags.remove_all": "Remover todas as tags",

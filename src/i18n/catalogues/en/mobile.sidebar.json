@@ -76,5 +76,6 @@
 	"mobile.sidebar.row_label.pinned": "pinned",
 	"mobile.sidebar.row_label.on_device": "on {device}",
 	"mobile.sidebar.row_label.open": "open",
-	"mobile.sidebar.row_label.join": "{first}, {second}"
+	"mobile.sidebar.row_label.join": "{first}, {second}",
+	"mobile.sidebar.updating": "Updating…"
 }

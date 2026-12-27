@@ -34,6 +34,7 @@
 	"mobile.sidebar.empty_by_view.headline": "보기 옵션 때문에 모든 대화가 숨겨져 있어요.",
 	"mobile.sidebar.empty_by_view.next": "섹션이나 종료된 세션을 다시 켜거나 보기를 초기화하세요.",
 	"mobile.sidebar.empty_by_view.reset": "보기 초기화",
+	"mobile.sidebar.updating": "업데이트 중…",
 	"mobile.sidebar.outbox_sending": "메시지를 보내는 중…",
 	"mobile.sidebar.outbox_failed": "메시지 전송이 중단됐어요",
 	"mobile.sidebar.tags.remove_all": "태그 모두 제거",
