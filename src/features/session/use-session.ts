@@ -63,6 +63,7 @@ import {
 	type SupplementBeat,
 	supplementsFromWire,
 } from "@/features/session/supplements";
+import { publishSseLocationPrompt } from "@/location/location-store";
 import type { ImageBytes, RelayError } from "@/relay";
 import { createRefusalGrace, isSilentGatewayWait } from "@/relay/refusal-grace";
 import { readEntry } from "@/state";
@@ -942,6 +943,12 @@ export const useSessionRuntime = (
 			const liveSink: SessionStreamSink = {
 				onFrame: (frame) => {
 					if (!isCurrent()) return;
+					if (frame.kind === "location_prompt") {
+						if (frame.sessionId === null || frame.sessionId === sessionId) {
+							publishSseLocationPrompt(sessionId, frame.data);
+						}
+						return;
+					}
 					if (frame.kind === "unchanged") {
 						const confirmed = sessions
 							.getState()
@@ -1294,6 +1301,12 @@ export const useSessionRuntime = (
 							) {
 								return false;
 							}
+						}
+						if (frame.kind === "location_prompt") {
+							if (frame.sessionId === null || frame.sessionId === sessionId) {
+								publishSseLocationPrompt(sessionId, frame.data);
+							}
+							return true;
 						}
 						if (frame.kind === "projection") {
 							if (frame.data.session_id !== sessionId) return false;

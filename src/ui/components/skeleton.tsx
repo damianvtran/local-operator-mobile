@@ -54,6 +54,9 @@ export type SkeletonProps = {
 	 * width here; a list-item placeholder keeps the default.
 	 */
 	widthClassName?: string;
+	/** Fill a parent that already reserves exact height (e.g. an aspect-ratio
+	 *  map frame) instead of painting a fixed bar height inside it (D5 minor). */
+	fullHeight?: boolean;
 	testID?: string;
 };
 
@@ -113,6 +116,7 @@ export const Skeleton = ({
 	barClassName = "h-4",
 	widthClassName = "w-full",
 	ground = "canvas",
+	fullHeight = false,
 	testID,
 }: SkeletonProps) => {
 	const reduceMotion = useReducedMotion();
@@ -144,7 +148,7 @@ export const Skeleton = ({
 
 	return (
 		<View
-			className="gap-2"
+			className={fullHeight ? "flex-1" : "gap-2"}
 			testID={testID}
 			// Announced once as a polite busy region rather than per bar: what a
 			// reader needs is that content is coming, not how many rows are missing.
@@ -157,7 +161,7 @@ export const Skeleton = ({
 					// One width, never two: see `widthClassName` and
 					// `skeletonBarClasses`, which holds that as a pure, tested rule.
 					// `overflow-hidden` clips the pulse layer to the bar's radius.
-					className={`${skeletonBarClasses({ barClassName, widthClassName })} overflow-hidden`}
+					className={`${skeletonBarClasses({ barClassName: fullHeight ? "h-full" : barClassName, widthClassName })} overflow-hidden`}
 					style={{ backgroundColor: resting }}
 				>
 					{reduceMotion ? null : (

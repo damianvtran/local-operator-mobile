@@ -73,6 +73,15 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@/state/warm-sync", () => ({ warmSync: { view: () => () => {} } }));
 vi.mock("@/features/session/warm-store", () => ({ warmCache: {} }));
+/* Stream-switch tests exercise session SSE switching, not location custody
+ * warm: `sessionStream` otherwise awaits keystore/custody warm inside `open`
+ * against this transport's 404 fallback for non-session routes. Custody warm
+ * and pair-transition reconnect are covered in location-custody-endpoints and
+ * identity-custody tests. */
+vi.mock("@/location/identity-transport", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/location/identity-transport")>()),
+	ensureLocationIdentityWarm: async () => ({}),
+}));
 vi.mock("expo-crypto", async () => ({
 	randomUUID: (await import("node:crypto")).randomUUID,
 }));
@@ -212,15 +221,37 @@ function transport(
 				{ error: "authentication required" },
 				{ status: code },
 			);
+		let streamClosed = false;
 		return new Response(
 			new ReadableStream<Uint8Array>({
 				start(controller) {
 					attempts.push({
 						sid,
 						signal: init?.signal,
-						send: (chunk: string) => controller.enqueue(encoder.encode(chunk)),
-						fail: () => controller.error(new TypeError("network lost")),
+						send: (chunk: string) => {
+							/* `SseConnection` cancels its reader on stop/reconnect, which
+							 * closes the ReadableStream per WHATWG. A frame arriving after
+							 * cancellation is dropped by the transport rather than pushed
+							 * into a closed controller; non-closed errors still surface. */
+							if (streamClosed) return;
+							try {
+								controller.enqueue(encoder.encode(chunk));
+							} catch (error) {
+								if (!streamClosed) throw error;
+							}
+						},
+						fail: () => {
+							if (streamClosed) return;
+							try {
+								controller.error(new TypeError("network lost"));
+							} catch (error) {
+								if (!streamClosed) throw error;
+							}
+						},
 					});
+				},
+				cancel() {
+					streamClosed = true;
 				},
 			}),
 			{ headers: { "content-type": "text/event-stream" } },

@@ -82,6 +82,7 @@ import {
 	InlineReplyHost,
 } from "@/features/session/components/inline-reply-card";
 import { useLiveTeamPicker } from "@/features/session/components/live-team-picker";
+import { LocationStatusBanner } from "@/features/session/components/location-status-banner";
 import { SessionRunSettingsSheet } from "@/features/session/components/model-sheet";
 import { PendingCard } from "@/features/session/components/pending-card";
 import { PendingEchoRows } from "@/features/session/components/pending-echo-row";
@@ -194,6 +195,7 @@ import {
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import { useWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context";
 import { t } from "@/i18n";
+import { LOCATION_CONSENT_GATE } from "@/location/consent-model";
 import { CONTROL, EMPTY, ROLE, SCREEN, STATE_MARKER, SURFACE } from "@/ui/a11y";
 import {
 	Chip,
@@ -2076,8 +2078,20 @@ function Session() {
 							);
 						}}
 					>
+						{pendingViewProps.title === LOCATION_CONSENT_GATE ? (
+							<Text
+								className="mb-2 rounded-sm bg-surface px-2.5 py-2 text-body-sm text-ink"
+								testID={SURFACE.locationConsentSummary}
+							>
+								{t("mobile.places.consent_mobile_summary")}
+							</Text>
+						) : null}
 						<PendingCard
 							view={pendingViewProps}
+							/* D4: broker ignores `remember` and remembers Allow on this
+							 *  phone until revoked — never show a checkbox implying a
+							 *  one-time choice. Full verbatim server notice stays in card body. */
+							allowRemember={pendingViewProps.title !== LOCATION_CONSENT_GATE}
 							maxHeight={
 								pendingRecovery
 									? recoveryAllocation.card
@@ -2195,6 +2209,13 @@ function Session() {
 					{!find.barVisible || reply ? (
 						<InlineReplyBar replies={replies} busy={replyBusy} />
 					) : null}
+					{/* Live location status rides the measured `after` band: charged to
+					    recoveryBudget, outside DrawerSwipeClaim's horizontal-pan claim,
+					    and adds zero sessionColumn siblings (Composer stays slot 8). */}
+					<LocationStatusBanner
+						sessionId={sessionId}
+						projectionPrompt={projection?.location_prompt ?? null}
+					/>
 				</View>
 
 				<DrawerSwipeClaim>

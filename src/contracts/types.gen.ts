@@ -167,7 +167,7 @@ export interface TranscriptEntryDetails {
 	args?: string | Record<string, unknown>;
 	output?: string;
 	diff?: string | string[];
-	partial?: string;
+	partial?: string | Record<string, unknown>;
 	sender?: PeerSender;
 	/** View-only hub receipt facts. Absence is unknown; expects_reply records
 	 * requested agent intent, not an outstanding reply or operator attention. */
@@ -487,6 +487,7 @@ export interface SessionProjection {
 	todos: TodoPhase[];
 	subagents: SubagentRow[];
 	pending: PendingRequest | null;
+	location_prompt?: LocationPrompt | null;
 	/** The APPROVAL queue's length (`>= 1` while `pending` is set). An outstanding
 	 *  ASK is counted by `asks_open` instead — while the one-release legacy mirror
 	 *  is live, `pending` may also carry a queued ask's synthetic card and this
@@ -588,7 +589,28 @@ export interface ProjectionDeltaPayload {
 	digest?: string;
 	meta?: Record<string, unknown>;
 	remove_meta?: string[];
+	location_prompt?: LocationPrompt | null;
 	transcript_ops?: ProjectionDeltaOp[];
+}
+
+/** Additive downlink capture request (`FrontendSessionState.location_prompt`).
+ *  Never carries coordinates. */
+export interface LocationPrompt {
+	request_id: string;
+	session_id?: string;
+	nonce: string;
+	version?: 1;
+	target_device_id?: string | null;
+	target_surface?: string;
+	precision?: "coarse" | "balanced" | "precise";
+	max_age_s?: number;
+	created_at?: number;
+	expires_at?: number;
+	created_at_ms?: number;
+	expires_at_ms?: number;
+	kind?: string;
+	origin?: string | null;
+	status?: string;
 }
 
 /** On-demand full tool details (`GET /api/sessions/{id}/entries/{entry_id}/details`)
@@ -825,6 +847,10 @@ export interface SttSessionsCapability {
 
 export interface Capabilities {
 	human_unread?: number;
+	location_sensor?: {
+		available: boolean;
+		version?: number;
+	};
 	/** Original image bytes can be staged before a local prompt/steer. */
 	image_uploads?: {
 		available: boolean;
@@ -1362,6 +1388,36 @@ export type CommandOp =
 			request_id: string;
 			approved: boolean;
 			remember: boolean;
+	  }
+	| {
+			op: "location_provide";
+			request_id: string;
+			nonce: string;
+			lat: number;
+			lng: number;
+			accuracy_m: number;
+			recorded_at_ms: number;
+			source:
+				| "ios_corelocation"
+				| "android_fused"
+				| "mac_corelocation"
+				| "browser_geolocation";
+			os_reduced_accuracy?: boolean;
+			operator_sig?: string;
+			operator_key_id?: string;
+			operator_cert?: string;
+			location_digest?: string;
+	  }
+	| {
+			op: "location_cancel";
+			request_id: string;
+			reason?:
+				| "declined"
+				| "cancelled"
+				| "os_denied"
+				| "unsupported_capability"
+				| "fix_failed";
+			detail?: string;
 	  }
 	| {
 			op: "ask_answer";
@@ -2554,9 +2610,9 @@ export interface OperatorChallengePayload {
 	challenge: string;
 	expires_s: number;
 	session_id: string;
-	/** The daemon also accepts `"answer"` for ask-answer challenges; card
+	/** The daemon also accepts `"answer"` and `"location"` challenges; card
 	 *  approvals use `"approve"`. */
-	action: "approve" | "loosen" | "answer";
+	action: "approve" | "loosen" | "answer" | "location";
 	request_id: string;
 }
 

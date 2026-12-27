@@ -46,6 +46,8 @@ import operatorPairingContext from "@/i18n/catalogues/en/mobile.operator_pairing
 import operatorPairing from "@/i18n/catalogues/en/mobile.operator_pairing.json";
 import pastContext from "@/i18n/catalogues/en/mobile.past.context.json";
 import past from "@/i18n/catalogues/en/mobile.past.json";
+import placesContext from "@/i18n/catalogues/en/mobile.places.context.json";
+import places from "@/i18n/catalogues/en/mobile.places.json";
 import projectsContext from "@/i18n/catalogues/en/mobile.projects.context.json";
 import projects from "@/i18n/catalogues/en/mobile.projects.json";
 import refusalContext from "@/i18n/catalogues/en/mobile.refusal.context.json";
@@ -245,6 +247,12 @@ const NAMESPACES = [
 		messages: past,
 		context: pastContext,
 		expected: 4, // review round 1: −1, the search placeholder dropped (operator ruling: the visible label stays, no duplicate hint) (5 − 1 = 4)
+	},
+	{
+		name: "mobile.places",
+		messages: places,
+		context: placesContext,
+		expected: 83, // Wave 2 remediation: +5 C3/C13 keys, +3 R2-2/R2-3 state keys (75 + 8 = 83)
 	},
 	{
 		name: "mobile.projects",
@@ -733,6 +741,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 > = {
 	en: {},
 	fr: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.team_bridge.vault.type_label":
@@ -888,10 +902,20 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"« Message » is the French noun for the profile contact action, as mobile.team_bridge.profile.message; it sends a DM request, not an English fallback.",
 		"mobile.community.requests.dm":
 			"« Messages » is the French plural, spelled as in English (as relay.transcript.label.messages); the segment names direct-message requests.",
+		"mobile.places.duration_h_min":
+			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
+		"mobile.places.duration_min":
+			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
 	},
 	/* Spanish preserves these placeholder-only templates: names and separators
 	 * have no English prose to translate. Each key remains explicitly listed. */
 	es: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.sample.personal":
@@ -950,8 +974,18 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"«min» is the Spanish abbreviation of «minuto(s)» too, with no «de» after an abbreviated unit, so `{count, plural, one {# min} other {# min}}` is the correct Spanish value; the es audit passed it (i18n/audits/evidence/es/mobile.time/o3a-es-268e89/).",
 		"mobile.sidebar.row_status.error":
 			"«error» is the exact Spanish noun for an error status chip, matching mobile.notifications.preferences.errors («El agente tuvo un error»); identical spelling is a genuine cognate, not an English fallback.",
+		"mobile.places.duration_h_min":
+			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
+		"mobile.places.duration_min":
+			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
 	},
 	"zh-CN": {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.roles.librarian":
@@ -987,6 +1021,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...ISO_DATE_MASK("zh-CN", "o3b-zh-CN-50d18d"),
 	},
 	ru: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
@@ -1035,6 +1075,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the ru audit accepted it as kept Latin (i18n/audits/evidence/ru/m3-s2b2b-computers-setup/).",
 	},
 	vi: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
@@ -1095,6 +1141,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...ISO_DATE_MASK("vi", "o3b-vi-a2593f"),
 	},
 	hi: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
@@ -1143,6 +1195,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the hi audit accepted it as kept Latin (i18n/audits/evidence/hi/m3-s2b2b-computers-setup/).",
 	},
 	ur: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
@@ -1183,6 +1241,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the ur audit accepted it as kept Latin (i18n/audits/evidence/ur/m3-s2b2b-computers-setup/).",
 	},
 	ar: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.asks.arrival.announce":
 			"Translator rationale, endorsed by independent native ar auditor: Pure placeholder layout {title}. {question} with no translatable words",
 		"mobile.asks.queue.position_short":
@@ -1225,6 +1289,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Translator rationale, endorsed by independent native ar auditor: Product name Team Bridge kept verbatim",
 	},
 	ko: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.librarian":
 			"Built-in Librarian persona display title kept Latin matching shipped core wire.settings.librarian.title and wire.settings.librarian_enabled.label precedent in ko; endorsed by independent role-label audit.",
 		"mobile.asks.arrival.announce":
@@ -1279,6 +1349,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
 	},
 	pt: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.asks.arrival.announce":
@@ -1381,8 +1457,18 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Translator rationale, endorsed by independent native pt auditor: Only the tool-category noun `python` plus # — runtime tool category stays untranslated per sidecar; plural arms deliberately identical",
 		"relay.transcript.fold.shell":
 			"Translator rationale, endorsed by independent native pt auditor: Only the tool-category noun `shell` plus # — runtime tool category stays untranslated per sidecar; plural arms deliberately identical",
+		"mobile.places.duration_h_min":
+			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
+		"mobile.places.duration_min":
+			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
 	},
 	uk: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.librarian":
 			"Built-in Librarian persona title kept Latin per uk.md style guide product-name policy explicitly listing Librarian Latin and shipped core wire.settings.librarian.title; endorsed by independent role-label audit.",
 		"mobile.asks.arrival.announce":

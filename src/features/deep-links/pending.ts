@@ -51,7 +51,8 @@ export type PendingDestination =
 			at: number;
 			kind: "session";
 			sessionId: string;
-			rank: 1;
+			/** 1 = inbound session link; 2 = push tap (`noteLocationPush`) outranking links. */
+			rank: 1 | 2;
 	  }
 	| {
 			id: number;
@@ -93,6 +94,21 @@ export const noteSessionLink = (sessionId: string): void => {
 		kind: "session",
 		sessionId,
 		rank: RANK.link,
+	});
+};
+
+/** A `location_request` push tap: opens `session/[id]` through the SAME live-route
+ *  resolver and `openTopLevel(sessionTarget(...))` path as a session link, with
+ *  push rank (2) so it outranks cold-start links and waits for `phase === "live"`.
+ *  Never carries coordinates and never triggers capture by itself. */
+export const noteLocationPush = (sessionId: string): void => {
+	if (sessionId.length === 0) return;
+	place({
+		id: nextId++,
+		at: Date.now(),
+		kind: "session",
+		sessionId,
+		rank: RANK.push,
 	});
 };
 
