@@ -1,12 +1,21 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { getStartupAuthorization } from "@/connection/startup-authorization";
 import type { ModelEntry } from "@/contracts";
+import { routeHomeModel } from "@/features/home/home-model-command";
+import { modelLabel } from "@/features/home/picker-model";
 import {
-	enqueueModelCommand,
-	routeHomeModel,
-} from "@/features/home/home-model-command";
-import { isRelayError, type RelayEndpoints } from "@/relay";
+	type LiveSettingsProjection,
+	type SettingsOutcome,
+	useLiveSettingsSwitch,
+} from "@/features/session/live-settings";
+import { t } from "@/i18n";
+import {
+	type CommandBody,
+	enqueueSessionCommand,
+	isRelayError,
+	type RelayEndpoints,
+} from "@/relay";
 
 /** The conversation an action belongs to. The startup coordinator keeps its
  *  identity through adoption and New chat replaces it, so it names the chat on
@@ -18,6 +27,16 @@ type Feedback = { owner: Owner; kind: "error" | "notice"; text: string };
 
 /**
  * `/model` on Home: the sheet it opens, the switch it sends, and the outcome.
+ *
+ * A pick on an ADOPTED session speaks the same deferred-settings contract as
+ * the session screen (`features/session/live-settings.ts`): `set_model` with
+ * `defer_ok: true` + `request_id`, dispatched on the per-session command chain
+ * so it cannot interleave with an in-flight send, an optimistic selection that
+ * moves the chips and the picked row at once, and an outcome taken ONLY from
+ * the runtime (`settings_results.model` for that `request_id`, else the
+ * projection showing the requested model) — never from the ack's `detail`,
+ * which is the runtime's read-back of the served model and reads the same
+ * whether a switch landed or was refused.
  *
  * An outcome is stored WITH its owner and shown while that chat is on screen, so
  * editing the draft, closing the sheet or leaving Home cannot hide it, and it
@@ -34,6 +53,11 @@ export function useHomeModel(input: {
 	unavailable: string;
 	/** Speak a pick's outcome: the line it is drawn on does not take focus. */
 	announce: (text: string) => void;
+	/** The adopted session's live settings projection (`StartupTranscript`'s one
+	 *  runtime reports the primitives). `null` before the first frame. */
+	projection?: LiveSettingsProjection | null;
+	/** Test seam for the synchronous-ack confirmation window. */
+	confirmWindowMs?: number;
 }) {
 	const { coordinator, route, sessionId, client, unavailable } = input;
 	const live = useRef(input);
@@ -72,14 +96,14 @@ export function useHomeModel(input: {
 			live.current.announce(text);
 	};
 
-	/** Home's client, one command at a time per chat (see the queue). */
+	/** Home's client behind the auth fence (see the queue). */
 	const authorization = getStartupAuthorization();
 	const queued: Pick<RelayEndpoints, "command"> | null =
 		client === null || coordinator === null
 			? null
 			: {
 					command: (sid, body) =>
-						enqueueModelCommand(coordinator, () =>
+						enqueueSessionCommand(sid ?? coordinator, () =>
 							getStartupAuthorization() === authorization
 								? client.command(sid, body)
 								: Promise.reject(new Error("authorization changed")),
@@ -91,12 +115,63 @@ export function useHomeModel(input: {
 	const switching = pickerOpen && sessionId !== null;
 	const shown = shows(feedback) ? feedback : null;
 
+	/* The adopted chat's optimistic live-switch state, fenced to this chat and
+	 * session: adoption or New chat resets it. */
+	const laneOwner = useMemo(
+		() => ({ coordinator, route, sessionId }),
+		[coordinator, route, sessionId],
+	);
+	const settleLiveSwitch = (outcome: SettingsOutcome) => {
+		if (outcome.kind !== "model") return;
+		const name = outcome.model !== null ? modelLabel(outcome.model) : null;
+		const confirmed =
+			name !== null
+				? t("mobile.session.chip.model_label", { model: name })
+				: null;
+		if (outcome.ok) {
+			/* Success is said ONLY here — after the runtime's own verdict (a
+			 * matching `settings_results.model.ok === true`) or after the
+			 * projection actually shows the requested model. A queued ack is
+			 * pending, not success. */
+			if (confirmed !== null) {
+				report("notice", confirmed);
+				announce(confirmed);
+			}
+			return;
+		}
+		const text = outcome.message ?? unavailable;
+		report("error", text);
+		/* A lost request is not a refusal: the switch may have landed, so only a
+		 * definite refusal (or a confirmed negative) is spoken. */
+		const definite =
+			outcome.via === "refusal"
+				? isRelayError(outcome.failure) && outcome.failure.kind === "rejected"
+				: true;
+		if (definite) announce(text);
+	};
+	const lane = useLiveSettingsSwitch({
+		owner: laneOwner,
+		projection: input.projection ?? null,
+		dispatch:
+			queued === null || sessionId === null
+				? null
+				: (body) => queued.command(sessionId, body as CommandBody),
+		onOutcome: settleLiveSwitch,
+		confirmWindowMs: input.confirmWindowMs,
+	});
+
 	return {
 		error: shown?.kind === "error" ? shown.text : null,
 		notice: shown?.kind === "notice" ? shown.text : null,
 		clear: () => setFeedback(null),
 		pickerOpen,
 		switching,
+		/** The model the reader picked while the runtime has not confirmed it
+		 *  (in-flight / queued / awaiting a synchronous ack's projection frame).
+		 *  Home draws it ahead of the list row in the chips and the sheet. */
+		optimisticModel: lane.optimisticModel,
+		/** True while an optimistic model switch is pending confirmation. */
+		modelPending: lane.optimisticModel !== null,
 		openPicker: () => {
 			if (isCurrent()) setPicker({ owner });
 		},
@@ -121,41 +196,30 @@ export function useHomeModel(input: {
 		},
 		/** Switch the running chat. The sheet closes SYNCHRONOUSLY on pick, before
 		 *  the queued command: a switch can take 1–2 s on the relay and the sheet
-		 *  must never float waiting on HTTP. Refusals and notices land on the
-		 *  composer's error/notice line, which outlives the sheet. */
-		pick: (model: Pick<ModelEntry, "provider" | "model_id">): void => {
-			if (!switching || !isCurrent() || !live.current.focused) return;
+		 *  must never float waiting on HTTP. The optimistic selection moves the
+		 *  chips at once; the outcome lands on the composer's error/notice line,
+		 *  which outlives the sheet. A pick is never dropped silently: with no
+		 *  session yet or no transport the error line says why. */
+		pick: (
+			model: Pick<ModelEntry, "provider" | "model_id"> &
+				Partial<Pick<ModelEntry, "connected">>,
+		): void => {
+			if (!isCurrent()) return;
 			/* Close only this visit's sheet; never touch a later reopen from `.then()`. */
 			setPicker((open) => (open === picker ? null : open));
 			setFeedback(null);
-			if (queued === null) {
+			if (sessionId === null || queued === null) {
 				report("error", unavailable);
 				return;
 			}
-			void queued
-				.command(sessionId, {
-					op: "set_model",
-					provider: model.provider,
-					model_id: model.model_id,
-				})
-				.then((ack) => {
-					if (ack.refused === true) {
-						report("error", ack.detail || unavailable);
-						announce(ack.detail || unavailable);
-						return;
-					}
-					report("notice", ack.detail || null);
-					announce(ack.detail);
-				})
-				.catch((failure: unknown) => {
-					const text = isRelayError(failure)
-						? failure.displayableMessage
-						: unavailable;
-					report("error", text);
-					// A lost request is not a refusal: the switch may have landed.
-					if (isRelayError(failure) && failure.kind === "rejected")
-						announce(text);
-				});
+			const entry = model as ModelEntry;
+			if (entry.connected === false) {
+				report("error", unavailable);
+				return;
+			}
+			// The outcome (confirmed / refused / timed out) arrives through
+			// `settleLiveSwitch`; a rejection here is already reported there.
+			void lane.switchModel(entry).catch(() => {});
 		},
 	};
 }

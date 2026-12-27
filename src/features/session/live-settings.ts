@@ -1,0 +1,736 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { ModelEntry, SessionProjection } from "@/contracts";
+import { isRelayError } from "@/relay";
+
+/** `detail` returned by a runtime that accepts a `defer_ok` switch immediately
+ *  before executing its body (mirrors
+ *  `local_operator/mobile/web/src/lib/settings-defer.ts`). */
+export const QUEUED_SETTINGS_DETAIL = "queued";
+
+export type SettingsKind = "model" | "effort";
+export type OptimisticPhase = "idle" | "in-flight" | "queued" | "settled";
+
+/** The projection fields a live settings switch reads. Only these primitives
+ *  cross from the adopted transcript to Home: the whole `SessionProjection` is a
+ *  fresh identity on every streamed tick and would re-render Home per token. */
+export type LiveSettingsProjection = Pick<
+	SessionProjection,
+	"model_selector" | "model_label" | "effort" | "settings_results"
+>;
+
+/**
+ * How long a SYNCHRONOUS (non-`queued`) ack gets to show up in the projection
+ * before the lane calls the switch a failure.
+ *
+ * WHY A BOUND AT ALL. A `defer_ok` switch on a current runtime publishes its
+ * outcome as `settings_results[kind]` (no timeout needed — a queued switch is
+ * legitimately pending until the next provider call, however long that is). A
+ * TUI-hosted owner (`TuiSessionHandle`) has no `request_id` on its switch
+ * methods, so the runtime keeps the historic synchronous reply instead of
+ * acking `queued`: its `detail` is a READ-BACK (`model: <label>`) that reads the
+ * same whether `/model` switched or refused, and it never publishes
+ * `settings_results`. There the ONLY proof of a switch is the projection's own
+ * selector moving to the requested model. Without a bound a refused switch
+ * would sit pending forever; with one, it reverts and says so.
+ *
+ * WHY 15 s. The relay's own command reply window is 15 s (contract §4.1: `504
+ * {"error": "session did not answer"}`), and the runtime publishes the projection
+ * state BEFORE writing its reply (`TuiSessionHandle.set_model_effort` refreshes
+ * before returning), so if no frame moving the selector has arrived one further
+ * reply window later the switch did not land. A non-deferred live switch was
+ * measured at 31–91 ms mid-turn (PR #466 round 1, `use-stored-model.ts`), so
+ * 15 s is more than 150× the observed maximum and only ever fires on a lost
+ * frame or a refusal.
+ */
+export const SETTINGS_CONFIRM_WINDOW_MS = 15_000;
+
+/** What a switch's final verdict was, and how the lane learned it. */
+export type SettingsOutcome = {
+	kind: SettingsKind;
+	ok: boolean;
+	requestId: string;
+	/** `result`: `settings_results[kind]` carried it (the deferred contract).
+	 *  `projection`: the projection itself moved to the requested value (the
+	 *  TUI-hosted / older-runtime fallback). `timeout`: a synchronous ack was
+	 *  never confirmed inside `SETTINGS_CONFIRM_WINDOW_MS`. `refusal`: the HTTP
+	 *  command itself was refused or failed. */
+	via: "result" | "projection" | "timeout" | "refusal";
+	/** The runtime's own sentence when it sent one; never a status code. */
+	message: string | null;
+	model: ModelEntry | null;
+	effort: string | null;
+	/** The thrown error for `via: "refusal"` (so callers can tell a definite
+	 *  refusal from a lost request); `null` otherwise. */
+	failure: unknown;
+};
+
+interface OptimisticSettings {
+	model: ModelEntry | null;
+	effort: string | null;
+	/** Snapshot key and deferred `request_id` for each staged optimistic pick.
+	 *  - `"in-flight"`: HTTP POST pending.
+	 *  - `"queued"`: runtime acked `detail: "queued"`; stays visible across
+	 *    unrelated repaints until `projection.settings_results[kind]` arrives
+	 *    with a matching `request_id`, or the projection shows the requested
+	 *    value.
+	 *  - `"settled"`: legacy synchronous ack (without `detail: "queued"`); waits
+	 *    at most `SETTINGS_CONFIRM_WINDOW_MS` for the projection to confirm it. */
+	modelBaseKey: string;
+	modelToken: number;
+	modelRequestId: string | null;
+	modelPhase: OptimisticPhase;
+	effortBaseValue: string;
+	effortToken: number;
+	effortRequestId: string | null;
+	effortPhase: OptimisticPhase;
+}
+
+const EMPTY_OPTIMISTIC: OptimisticSettings = {
+	model: null,
+	effort: null,
+	modelBaseKey: "",
+	modelToken: 0,
+	modelRequestId: null,
+	modelPhase: "idle",
+	effortBaseValue: "",
+	effortToken: 0,
+	effortRequestId: null,
+	effortPhase: "idle",
+};
+
+const syncRandomUuid = (): string | null => {
+	const cryptoObj = globalThis.crypto;
+	if (cryptoObj && typeof cryptoObj.randomUUID === "function") {
+		return cryptoObj.randomUUID();
+	}
+	return null;
+};
+
+const resolveRequestId = async (existing: string | null): Promise<string> => {
+	if (existing !== null) return existing;
+	const { randomUUID } = await import("expo-crypto");
+	return randomUUID();
+};
+
+const resultDetail = (ack: unknown): string | undefined =>
+	typeof ack === "object" &&
+	ack !== null &&
+	"detail" in ack &&
+	typeof (ack as { detail?: unknown }).detail === "string"
+		? (ack as { detail: string }).detail
+		: undefined;
+
+type ProjectionLike = Pick<
+	LiveSettingsProjection,
+	"model_selector" | "model_label" | "effort"
+>;
+
+/** Whether the projection's model is the one the reader picked. Compared on the
+ *  selector first, then the label forms the runtime has used (`provider/model_id`,
+ *  bare id, display name). */
+export const modelMatchesProjection = (
+	model: Pick<ModelEntry, "provider" | "model_id" | "selector"> &
+		Partial<Pick<ModelEntry, "name">>,
+	projection: ProjectionLike,
+): boolean => {
+	const sel = projection.model_selector;
+	const label = projection.model_label;
+	const full = `${model.provider}/${model.model_id}`;
+	return (
+		(sel.length > 0 && (sel === model.selector || sel === full)) ||
+		(label.length > 0 &&
+			(label === model.selector ||
+				label === full ||
+				label === model.model_id ||
+				(model.name !== undefined && label === model.name)))
+	);
+};
+
+/** The runtime's identified verdict for `kind`, only when it answers THIS pick. */
+const matchingResult = (
+	projection: LiveSettingsProjection | null,
+	kind: SettingsKind,
+	requestId: string | null,
+): { ok: boolean; message: string | null } | null => {
+	if (projection === null || requestId === null) return null;
+	const result = projection.settings_results?.[kind];
+	if (!result || result.request_id !== requestId) return null;
+	return {
+		ok: result.ok,
+		message:
+			typeof result.message === "string" && result.message.trim() !== ""
+				? result.message
+				: typeof result.code === "string" && result.code.trim() !== ""
+					? result.code
+					: null,
+	};
+};
+
+const modelKeyOf = (
+	projection: Pick<LiveSettingsProjection, "model_selector" | "model_label">,
+): string => `${projection.model_selector}|${projection.model_label}`;
+
+const dropModel = (
+	cur: OptimisticSettings,
+	token: number,
+): OptimisticSettings =>
+	cur.model !== null && cur.modelToken === token
+		? {
+				...cur,
+				model: null,
+				modelPhase: "idle",
+				modelRequestId: null,
+			}
+		: cur;
+const dropEffort = (
+	cur: OptimisticSettings,
+	token: number,
+): OptimisticSettings =>
+	cur.effort !== null && cur.effortToken === token
+		? {
+				...cur,
+				effort: null,
+				effortPhase: "idle",
+				effortRequestId: null,
+			}
+		: cur;
+
+export type LiveSettingsSwitch = {
+	optimisticModel: ModelEntry | null;
+	optimisticEffort: string | null;
+	modelPhase: OptimisticPhase;
+	effortPhase: OptimisticPhase;
+	/** Send `set_model` with `defer_ok` + `request_id`; resolves when the HTTP
+	 *  ack lands (not when the runtime confirms it), rejects on an HTTP failure
+	 *  after reverting the optimistic pick. */
+	switchModel: (model: ModelEntry) => Promise<void>;
+	/** Send `set_effort` with `defer_ok` + `request_id`. */
+	switchEffort: (effort: string) => Promise<void>;
+};
+
+/**
+ * The ONE live settings-switch lane (issue #590): `set_model` / `set_effort`
+ * with the deferred-settings contract, shared by the session screen
+ * (`useStoredModel`) and Home's adopted session (`useHomeModel`).
+ *
+ * WHY IT IS SHARED. Two dialects existed: Home sent a bare
+ * `{op: "set_model", provider, model_id}`, treated the ack's `detail` (the
+ * runtime's READ-BACK of the served model) as a success notice, and had no
+ * optimistic state — so a pick racing an in-flight send could fail the send
+ * while the green notice still claimed the switch succeeded. The session screen
+ * already spoke the deferred contract. One lane makes both screens state the
+ * same request (`defer_ok: true` + `request_id`), resolve the same outcome
+ * (`settings_results[kind]` matched by `request_id`, else the projection
+ * confirming the requested value), and paint the same optimistic pending state.
+ *
+ * STATE OWNERSHIP. `owner` identifies the chat/connection the picks belong to;
+ * a different owner resets the optimistic state and fences late acks/timers so
+ * an old chat's outcome can never move (or be painted on) a new one. The
+ * `request` is caller-owned: the caller wraps it in the per-session command
+ * chain (`enqueueSessionCommand`) so a pick is dispatched only after an
+ * in-flight prompt/steer has settled.
+ */
+export function useLiveSettingsSwitch(input: {
+	owner: object;
+	projection: LiveSettingsProjection | null;
+	/** Dispatches one switch body to the runtime. `null` when no transport is
+	 *  available (callers surface their own unavailable copy before calling). */
+	dispatch: ((body: Record<string, unknown>) => Promise<unknown>) | null;
+	/** The final verdict of a switch, once per pick. Read through a ref so an
+	 *  inline closure never re-runs the reconciliation effect. */
+	onOutcome?: (outcome: SettingsOutcome) => void;
+	/** Test seam for the synchronous-ack confirmation window. */
+	confirmWindowMs?: number;
+}): LiveSettingsSwitch {
+	const {
+		owner,
+		projection,
+		confirmWindowMs = SETTINGS_CONFIRM_WINDOW_MS,
+	} = input;
+	const live = useRef(input);
+	live.current = input;
+	const ownerRef = useRef(owner);
+	ownerRef.current = owner;
+	const projectionRef = useRef(projection);
+	projectionRef.current = projection;
+
+	const [stored, setStored] = useState<{
+		owner: object;
+		value: OptimisticSettings;
+	}>({ owner, value: EMPTY_OPTIMISTIC });
+	const stateRef = useRef(stored);
+	const tokenRef = useRef(0);
+	const timers = useRef<{
+		model: ReturnType<typeof setTimeout> | null;
+		effort: ReturnType<typeof setTimeout> | null;
+	}>({ model: null, effort: null });
+
+	const clearTimer = useCallback((kind: SettingsKind) => {
+		const timer = timers.current[kind];
+		if (timer !== null) {
+			clearTimeout(timer);
+			timers.current[kind] = null;
+		}
+	}, []);
+	useEffect(
+		() => () => {
+			clearTimer("model");
+			clearTimer("effort");
+		},
+		[clearTimer],
+	);
+	// A new chat/connection invalidates every staged pick and its timer.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `owner` is the trigger
+	useEffect(() => {
+		clearTimer("model");
+		clearTimer("effort");
+	}, [owner, clearTimer]);
+
+	const optimistic = stored.owner === owner ? stored.value : EMPTY_OPTIMISTIC;
+
+	/** Apply a change only while `forOwner` is still the active owner. */
+	const apply = useCallback(
+		(
+			forOwner: object,
+			change: (current: OptimisticSettings) => OptimisticSettings,
+		) => {
+			if (ownerRef.current !== forOwner) return;
+			const current = stateRef.current;
+			const cur = current.owner === forOwner ? current.value : EMPTY_OPTIMISTIC;
+			const next = change(cur);
+			if (next === cur) return;
+			const wrapped = { owner: forOwner, value: next };
+			stateRef.current = wrapped;
+			setStored(wrapped);
+		},
+		[],
+	);
+
+	const emit = useCallback((forOwner: object, outcome: SettingsOutcome) => {
+		if (ownerRef.current !== forOwner) return;
+		live.current.onOutcome?.(outcome);
+	}, []);
+
+	const armModelTimer = useCallback(
+		(forOwner: object, token: number, requestId: string) => {
+			clearTimer("model");
+			timers.current.model = setTimeout(() => {
+				timers.current.model = null;
+				if (ownerRef.current !== forOwner) return;
+				const cur = stateRef.current;
+				const value = cur.owner === forOwner ? cur.value : EMPTY_OPTIMISTIC;
+				if (
+					value.model === null ||
+					value.modelToken !== token ||
+					value.modelPhase !== "settled"
+				)
+					return;
+				const model = value.model;
+				apply(forOwner, (current) => dropModel(current, token));
+				emit(forOwner, {
+					kind: "model",
+					ok: false,
+					requestId,
+					via: "timeout",
+					message: null,
+					model,
+					effort: null,
+					failure: null,
+				});
+			}, confirmWindowMs);
+		},
+		[apply, clearTimer, confirmWindowMs, emit],
+	);
+	const armEffortTimer = useCallback(
+		(forOwner: object, token: number, requestId: string) => {
+			clearTimer("effort");
+			timers.current.effort = setTimeout(() => {
+				timers.current.effort = null;
+				if (ownerRef.current !== forOwner) return;
+				const cur = stateRef.current;
+				const value = cur.owner === forOwner ? cur.value : EMPTY_OPTIMISTIC;
+				if (
+					value.effort === null ||
+					value.effortToken !== token ||
+					value.effortPhase !== "settled"
+				)
+					return;
+				const effort = value.effort;
+				apply(forOwner, (current) => dropEffort(current, token));
+				emit(forOwner, {
+					kind: "effort",
+					ok: false,
+					requestId,
+					via: "timeout",
+					message: null,
+					model: null,
+					effort,
+					failure: null,
+				});
+			}, confirmWindowMs);
+		},
+		[apply, clearTimer, confirmWindowMs, emit],
+	);
+
+	/* Reconcile staged picks against each projection frame:
+	 *  1. an identified `settings_results[kind]` for THIS `request_id` is the
+	 *     runtime's verdict (deferred contract) — success clears silently, a
+	 *     refusal reverts and reports the runtime's sentence;
+	 *  2. otherwise the projection showing the requested value confirms it
+	 *     (the only proof a TUI-hosted / older runtime gives — its sync ack is a
+	 *     read-back, not an outcome);
+	 *  3. a `settled` (legacy sync ack) pick that the projection moved past
+	 *     without matching, or whose confirmation window ran out, is a failure:
+	 *     revert and say so — never a false success. */
+	useEffect(() => {
+		if (projection === null) return;
+		const value = stateRef.current;
+		const optimisticValue =
+			value.owner === owner ? value.value : EMPTY_OPTIMISTIC;
+		if (optimisticValue.model === null && optimisticValue.effort === null)
+			return;
+		const modelKey = modelKeyOf(projection);
+		const modelOutcome = matchingResult(
+			projection,
+			"model",
+			optimisticValue.modelRequestId,
+		);
+		const effortOutcome = matchingResult(
+			projection,
+			"effort",
+			optimisticValue.effortRequestId,
+		);
+		const modelProjectionMatch =
+			optimisticValue.model !== null &&
+			modelMatchesProjection(optimisticValue.model, projection) &&
+			(modelKey !== optimisticValue.modelBaseKey ||
+				optimisticValue.modelPhase === "queued" ||
+				optimisticValue.modelPhase === "settled");
+		const effortProjectionMatch =
+			optimisticValue.effort !== null &&
+			projection.effort === optimisticValue.effort &&
+			(projection.effort !== optimisticValue.effortBaseValue ||
+				optimisticValue.effortPhase === "queued" ||
+				optimisticValue.effortPhase === "settled");
+		/* A synchronously-acked pick is refuted only when the projection's VALUE
+		 * moved somewhere else: a version bump that leaves the selector/effort
+		 * where it was proves nothing (a heartbeat, another field's change), so
+		 * the pending mark stays until the value moves or the confirmation window
+		 * runs out — never an early failure and never a false green. */
+		const modelSettledMoved =
+			optimisticValue.model !== null &&
+			optimisticValue.modelPhase === "settled" &&
+			modelKey !== optimisticValue.modelBaseKey;
+		const effortSettledMoved =
+			optimisticValue.effort !== null &&
+			optimisticValue.effortPhase === "settled" &&
+			projection.effort !== optimisticValue.effortBaseValue;
+
+		if (optimisticValue.model !== null) {
+			const token = optimisticValue.modelToken;
+			const requestId = optimisticValue.modelRequestId ?? "";
+			const model = optimisticValue.model;
+			if (modelOutcome !== null) {
+				clearTimer("model");
+				apply(owner, (cur) => dropModel(cur, token));
+				emit(owner, {
+					kind: "model",
+					ok: modelOutcome.ok,
+					requestId,
+					via: "result",
+					message: modelOutcome.message,
+					model,
+					effort: null,
+					failure: null,
+				});
+			} else if (modelProjectionMatch) {
+				clearTimer("model");
+				apply(owner, (cur) => dropModel(cur, token));
+				emit(owner, {
+					kind: "model",
+					ok: true,
+					requestId,
+					via: "projection",
+					message: null,
+					model,
+					effort: null,
+					failure: null,
+				});
+			} else if (modelSettledMoved) {
+				clearTimer("model");
+				apply(owner, (cur) => dropModel(cur, token));
+				emit(owner, {
+					kind: "model",
+					ok: false,
+					requestId,
+					via: "projection",
+					message: null,
+					model,
+					effort: null,
+					failure: null,
+				});
+			}
+		}
+
+		if (optimisticValue.effort !== null) {
+			const token = optimisticValue.effortToken;
+			const requestId = optimisticValue.effortRequestId ?? "";
+			const effort = optimisticValue.effort;
+			if (effortOutcome !== null) {
+				clearTimer("effort");
+				apply(owner, (cur) => dropEffort(cur, token));
+				emit(owner, {
+					kind: "effort",
+					ok: effortOutcome.ok,
+					requestId,
+					via: "result",
+					message: effortOutcome.message,
+					model: null,
+					effort,
+					failure: null,
+				});
+			} else if (effortProjectionMatch) {
+				clearTimer("effort");
+				apply(owner, (cur) => dropEffort(cur, token));
+				emit(owner, {
+					kind: "effort",
+					ok: true,
+					requestId,
+					via: "projection",
+					message: null,
+					model: null,
+					effort,
+					failure: null,
+				});
+			} else if (effortSettledMoved) {
+				clearTimer("effort");
+				apply(owner, (cur) => dropEffort(cur, token));
+				emit(owner, {
+					kind: "effort",
+					ok: false,
+					requestId,
+					via: "projection",
+					message: null,
+					model: null,
+					effort,
+					failure: null,
+				});
+			}
+		}
+	}, [
+		owner,
+		projection,
+		projection?.model_selector,
+		projection?.model_label,
+		projection?.effort,
+		projection?.settings_results,
+		apply,
+		clearTimer,
+		emit,
+	]);
+
+	const sendModel = useCallback(
+		async (model: ModelEntry): Promise<void> => {
+			const dispatch = live.current.dispatch;
+			const forOwner = owner;
+			const token = ++tokenRef.current;
+			const syncId = syncRandomUuid();
+			const base = projectionRef.current;
+			const baseKey = base ? modelKeyOf(base) : "";
+			apply(forOwner, (cur) => ({
+				...cur,
+				model,
+				modelBaseKey: baseKey,
+				modelToken: token,
+				modelRequestId: syncId,
+				modelPhase: "in-flight",
+			}));
+			clearTimer("model");
+			try {
+				const requestId = await resolveRequestId(syncId);
+				if (syncId === null) {
+					apply(forOwner, (cur) =>
+						cur.modelToken === token && cur.model !== null
+							? { ...cur, modelRequestId: requestId }
+							: cur,
+					);
+				}
+				if (dispatch === null)
+					throw new Error("model switch transport unavailable");
+				const ack = await dispatch({
+					op: "set_model",
+					provider: model.provider,
+					model_id: model.model_id,
+					defer_ok: true,
+					request_id: requestId,
+				});
+				if (ownerRef.current !== forOwner) return;
+				const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
+				const outcome = matchingResult(
+					projectionRef.current,
+					"model",
+					requestId,
+				);
+				if (outcome !== null) {
+					clearTimer("model");
+					apply(forOwner, (cur) => dropModel(cur, token));
+					emit(forOwner, {
+						kind: "model",
+						ok: outcome.ok,
+						requestId,
+						via: "result",
+						message: outcome.message,
+						model,
+						effort: null,
+						failure: null,
+					});
+					return;
+				}
+				// The projection may already show the requested model (a switch to
+				// the value in effect, or a prompt carrying it): that IS confirmation.
+				const current = projectionRef.current;
+				if (current !== null && modelMatchesProjection(model, current)) {
+					apply(forOwner, (cur) => dropModel(cur, token));
+					emit(forOwner, {
+						kind: "model",
+						ok: true,
+						requestId,
+						via: "projection",
+						message: null,
+						model,
+						effort: null,
+						failure: null,
+					});
+					return;
+				}
+				apply(forOwner, (cur) =>
+					cur.modelToken === token && cur.model !== null
+						? {
+								...cur,
+								modelPhase: queued ? "queued" : "settled",
+								modelRequestId: requestId,
+							}
+						: cur,
+				);
+				// A queued switch legitimately waits for the next provider call; a
+				// synchronous ack has already applied (or refused) and only needs the
+				// projection frame to show it — bound that wait.
+				if (!queued) armModelTimer(forOwner, token, requestId);
+			} catch (error) {
+				clearTimer("model");
+				apply(forOwner, (cur) => dropModel(cur, token));
+				emit(forOwner, {
+					kind: "model",
+					ok: false,
+					requestId: syncId ?? "",
+					via: "refusal",
+					message: isRelayError(error)
+						? error.displayableMessage.trim() || null
+						: null,
+					model,
+					effort: null,
+					failure: error,
+				});
+				throw error;
+			}
+		},
+		[apply, armModelTimer, clearTimer, emit, owner],
+	);
+
+	const sendEffort = useCallback(
+		async (effort: string): Promise<void> => {
+			const dispatch = live.current.dispatch;
+			const forOwner = owner;
+			const token = ++tokenRef.current;
+			const syncId = syncRandomUuid();
+			const base = projectionRef.current;
+			const baseEffort = base?.effort ?? "";
+			apply(forOwner, (cur) => ({
+				...cur,
+				effort,
+				effortBaseValue: baseEffort,
+				effortToken: token,
+				effortRequestId: syncId,
+				effortPhase: "in-flight",
+			}));
+			clearTimer("effort");
+			try {
+				const requestId = await resolveRequestId(syncId);
+				if (syncId === null) {
+					apply(forOwner, (cur) =>
+						cur.effortToken === token && cur.effort !== null
+							? { ...cur, effortRequestId: requestId }
+							: cur,
+					);
+				}
+				if (dispatch === null)
+					throw new Error("effort switch transport unavailable");
+				const ack = await dispatch({
+					op: "set_effort",
+					effort,
+					defer_ok: true,
+					request_id: requestId,
+				});
+				if (ownerRef.current !== forOwner) return;
+				const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
+				const outcome = matchingResult(
+					projectionRef.current,
+					"effort",
+					requestId,
+				);
+				if (outcome !== null) {
+					clearTimer("effort");
+					apply(forOwner, (cur) => dropEffort(cur, token));
+					emit(forOwner, {
+						kind: "effort",
+						ok: outcome.ok,
+						requestId,
+						via: "result",
+						message: outcome.message,
+						model: null,
+						effort,
+						failure: null,
+					});
+					return;
+				}
+				apply(forOwner, (cur) =>
+					cur.effortToken === token && cur.effort !== null
+						? {
+								...cur,
+								effortPhase: queued ? "queued" : "settled",
+								effortRequestId: requestId,
+							}
+						: cur,
+				);
+				if (!queued) armEffortTimer(forOwner, token, requestId);
+			} catch (error) {
+				clearTimer("effort");
+				apply(forOwner, (cur) => dropEffort(cur, token));
+				emit(forOwner, {
+					kind: "effort",
+					ok: false,
+					requestId: syncId ?? "",
+					via: "refusal",
+					message: isRelayError(error)
+						? error.displayableMessage.trim() || null
+						: null,
+					model: null,
+					effort,
+					failure: error,
+				});
+				throw error;
+			}
+		},
+		[apply, armEffortTimer, clearTimer, emit, owner],
+	);
+
+	return {
+		optimisticModel: optimistic.model,
+		optimisticEffort: optimistic.effort,
+		modelPhase: optimistic.modelPhase,
+		effortPhase: optimistic.effortPhase,
+		switchModel: sendModel,
+		switchEffort: sendEffort,
+	};
+}

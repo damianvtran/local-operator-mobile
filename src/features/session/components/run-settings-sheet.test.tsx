@@ -397,6 +397,64 @@ describe("the session's run-settings sheet (issue #325)", () => {
 	});
 });
 
+const optionRowMarkup = (html: string, id: string): string => {
+	const marker = `data-testid="${modelOptionId(id)}"`;
+	const start = html.indexOf(marker);
+	if (start < 0) return "";
+	return html.slice(start, html.indexOf("</button>", start));
+};
+const rungRowMarkup = (html: string, rung: string): string => {
+	const marker = `data-testid="${effortRungId(rung)}"`;
+	const start = html.indexOf(marker);
+	if (start < 0) return "";
+	return html.slice(start, html.indexOf("</button>", start));
+};
+
+describe("a staged live switch is visibly pending (issue #590)", () => {
+	it("marks the picked model row pending (… , not ✓) until the runtime confirms it", () => {
+		const pending = draw({
+			selectedModel: "anthropic/claude-haiku-4-5",
+			pendingModel: "anthropic/claude-haiku-4-5",
+		});
+		const row = optionRowMarkup(pending, "claude-haiku-4-5");
+		expect(row).toContain("…");
+		expect(row).not.toContain("✓");
+		expect(optionRowMarkup(pending, "claude-opus-5")).not.toContain("…");
+		const settled = draw({ selectedModel: "anthropic/claude-haiku-4-5" });
+		expect(optionRowMarkup(settled, "claude-haiku-4-5")).toContain("✓");
+		expect(optionRowMarkup(settled, "claude-haiku-4-5")).not.toContain("…");
+	});
+
+	it("marks the picked effort rung pending until confirmed", () => {
+		const pending = draw({
+			selectedEffort: "medium",
+			pendingEffort: "medium",
+		});
+		expect(rungRowMarkup(pending, "medium")).toContain("…");
+		expect(rungRowMarkup(pending, "high")).not.toContain("…");
+		const settled = draw({ selectedEffort: "medium" });
+		expect(rungRowMarkup(settled, "medium")).not.toContain("…");
+	});
+
+	it("keeps a disconnected model row inert, disabled and labelled 'not connected'", () => {
+		const offline = {
+			...model("claude-haiku-4-5", "Haiku 4.5"),
+			connected: false,
+		};
+		const html = draw({
+			models: [model("claude-opus-5", "Opus 5"), offline],
+		});
+		const row = optionRowMarkup(html, "claude-haiku-4-5");
+		expect(row).toContain("disabled");
+		expect(row).toContain("not connected");
+		expect(row).not.toContain("✓");
+		// The connected sibling stays pickable.
+		expect(optionRowMarkup(html, "claude-opus-5")).not.toContain(
+			"not connected",
+		);
+	});
+});
+
 describe("the session sheet records picks in the frecency ledger", () => {
 	it("records a concrete pick by the model's own selector and commits it", () => {
 		ledger.remembered.length = 0;

@@ -1,5 +1,5 @@
 import { useIsFocused, useRouter } from "expo-router";
-import { memo, useEffect, useMemo } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { ScrollView, Text, View, type ViewStyle } from "react-native";
 import type { TranscriptEntry } from "@/contracts";
 import type { HomeHeaderFactsUpdate } from "@/features/home/home-session-header";
@@ -17,6 +17,7 @@ import { LiveTurnBar } from "@/features/session/components/turn-bar";
 import { headerHealth } from "@/features/session/health";
 import type { ImageLoader } from "@/features/session/image-cache";
 import type { LiveBarSpec } from "@/features/session/live-bar";
+import type { LiveSettingsProjection } from "@/features/session/live-settings";
 import {
 	type LiveTeamOwner,
 	useLiveTeamOwner,
@@ -155,6 +156,13 @@ export function StartupPreview({
 	);
 }
 
+/** Settings-projection report from the adopted transcript's one runtime. */
+export type StartupSettingsProjectionUpdate = {
+	readonly sessionId: string;
+	readonly computerId: string | null;
+	readonly projection: LiveSettingsProjection | null;
+};
+
 const NO_ECHOES: readonly PendingEcho[] = [];
 
 /** Adopt the actual session above the existing editor, not in place of it.
@@ -171,6 +179,7 @@ export function StartupTranscript({
 	startingAs = null,
 	onHeaderFacts,
 	headerComputerId = null,
+	onSettingsProjection,
 }: {
 	sessionId: string;
 	onStreaming: (running: boolean) => void;
@@ -190,9 +199,68 @@ export function StartupTranscript({
 	onHeaderFacts?: (update: HomeHeaderFactsUpdate) => void;
 	/** Computer scope (`tunnelId`) tagging reported facts across computer switches. */
 	headerComputerId?: string | null;
+	/** Reports the ONE runtime's live settings projection (only the fields a
+	 *  model/effort switch reads) to Home, so Home's adopted-session picker
+	 *  speaks the same deferred-settings contract as the session screen
+	 *  (`features/session/live-settings.ts`). Primitives only — the whole
+	 *  projection changes identity on every streamed tick. */
+	onSettingsProjection?: (update: StartupSettingsProjectionUpdate) => void;
 }) {
 	const focused = useIsFocused();
 	const runtime = useSessionRuntime(sessionId, focused);
+	/* Stable identity for the settings-relevant projection primitives: a streamed
+	 * token makes a fresh `projection` object whose fields are unchanged, and Home
+	 * must not re-render per token. */
+	const settingsProjection = useRef<{
+		key: string;
+		value: LiveSettingsProjection | null;
+	}>({ key: "unset", value: null });
+	{
+		const p = runtime.projection;
+		const key =
+			p === null
+				? "null"
+				: JSON.stringify([
+						p.model_selector,
+						p.model_label,
+						p.effort,
+						p.settings_results ?? null,
+					]);
+		if (key !== settingsProjection.current.key)
+			settingsProjection.current = {
+				key,
+				value:
+					p === null
+						? null
+						: {
+								// Tolerate a partial runtime fixture: the lane reads these as strings.
+								model_selector: p.model_selector ?? "",
+								model_label: p.model_label ?? "",
+								effort: p.effort ?? "",
+								...(p.settings_results !== undefined
+									? { settings_results: p.settings_results }
+									: {}),
+							},
+			};
+	}
+	const reportedSettings = settingsProjection.current.value;
+	useEffect(() => {
+		onSettingsProjection?.({
+			sessionId,
+			computerId: headerComputerId ?? null,
+			projection: reportedSettings,
+		});
+	}, [sessionId, headerComputerId, reportedSettings, onSettingsProjection]);
+	useEffect(() => {
+		if (onSettingsProjection === undefined) return;
+		return () => {
+			onSettingsProjection({
+				sessionId,
+				computerId: headerComputerId ?? null,
+				projection: null,
+			});
+		};
+	}, [sessionId, headerComputerId, onSettingsProjection]);
 	const checklist = useSessionChecklist(sessionId, runtime.source, focused);
 	const liveTeam = useLiveTeamOwner(sessionId, runtime, "adopted");
 	useEffect(() => {

@@ -457,7 +457,15 @@ States to specify for every element below: **loading** (history fetch),
      sent automatically.
 7. **Model / effort sheet:** list from `/api/models`, grouped by provider, with
    connected/disconnected state, ranked as the daemon ranks; effort as discrete
-   rungs from the projection's ladder. Selected state visible on the chips.
+   rungs from the projection's ladder. Selected state visible on the chips. A
+   pick on a running chat closes the sheet at once, moves the chips and the ✓
+   optimistically, and marks the picked row pending (`…`, busy) until the
+   runtime confirms it (`settings_results` for the pick, or the projection
+   showing the requested value); a refusal reverts the optimistic value and
+   shows the runtime's sentence on the composer error line. Disconnected rows
+   are inert, disabled and labelled "not connected"; a pick is never dropped
+   silently. A switch made after Send dispatches only once the send's reply has
+   settled.
 8. **Slash commands:** the list from `/api/commands` with fuzzy filtering, each
    row showing the command and its argument hint; argument-taking commands
    hand back to the composer with a trailing space.

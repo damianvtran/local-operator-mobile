@@ -4,25 +4,20 @@ import {
 	parseKnownSlashDraft,
 } from "@/features/session/slash";
 import type { RelayEndpoints } from "@/relay";
-
-const tails = new WeakMap<object, Promise<unknown>>();
+import { enqueueSessionCommand } from "@/relay/session-command-chain";
 
 /**
  * Run one chat's model commands in the order they were made.
  *
- * Two quick switches are two HTTP requests, and nothing on the way to the
- * runtime promises they arrive in the order they were sent, so the second waits
- * for the first to settle. Keyed by the chat's coordinator, so a hung request
- * holds up no other chat and the order survives Home remounting.
+ * Kept as the Home-facing spelling of the per-session command chain
+ * (`@/relay/session-command-chain`): a model switch and a prompt/steer on the
+ * same session share ONE ordered lane, so a switch made while a send is in
+ * flight dispatches only once the send's reply has settled.
  */
 export const enqueueModelCommand = <T>(
 	chat: object,
 	run: () => Promise<T>,
-): Promise<T> => {
-	const next = (tails.get(chat) ?? Promise.resolve()).then(run, run);
-	tails.set(chat, next);
-	return next;
-};
+): Promise<T> => enqueueSessionCommand(chat, run);
 
 /**
  * Whether Home's primary refuses this draft.

@@ -108,12 +108,17 @@ export const ModelOptionRow = ({
 	onPress,
 	badge = null,
 	disabled: lockedOut = false,
+	pending = false,
 	showRoute = false,
 }: {
 	model: ModelEntry;
 	selected: boolean;
 	onPress: () => void;
 	badge?: string | null;
+	/** A live switch to this row is staged and awaiting the runtime's verdict:
+	 *  the optimistic selection already sits here, so the ✓ is drawn as a
+	 *  pending mark and the row reports `busy` until it confirms or reverts. */
+	pending?: boolean;
 	/** The whole picker is read-only (a started conversation's options are
 	 *  fixed). Separate from `disconnected`: that one changes the label's ink and
 	 *  words, this one only the press. */
@@ -141,6 +146,7 @@ export const ModelOptionRow = ({
 			accessibilityState={state({
 				selected: isSelected,
 				disabled: inert,
+				busy: pending,
 			})}
 			disabled={inert}
 			onPress={onPress}
@@ -183,7 +189,11 @@ export const ModelOptionRow = ({
 				{/* `center`: the row is `items-center`, and the badge's default
 				 *  `self-start` would pin it to the row's top edge (design D1). */}
 				{badge !== null ? <Badge label={badge} align="center" /> : null}
-				{isSelected ? (
+				{pending ? (
+					<Text className="shrink-0 text-ink-muted" aria-hidden>
+						…
+					</Text>
+				) : isSelected ? (
 					<Text className="shrink-0 text-accent" aria-hidden>
 						✓
 					</Text>
@@ -206,6 +216,7 @@ export const EffortRungRow = ({
 	onPress,
 	badge = null,
 	disabled = false,
+	pending = false,
 	compact = false,
 	testID,
 }: {
@@ -213,6 +224,8 @@ export const EffortRungRow = ({
 	label: string;
 	selected: boolean;
 	onPress: () => void;
+	/** The rung a staged effort switch is waiting on: optimistic dot + busy. */
+	pending?: boolean;
 	/** Defaults to the rung's own id; the home's "this computer's level" row is
 	 *  not a rung and names itself. */
 	testID?: string;
@@ -231,7 +244,10 @@ export const EffortRungRow = ({
 		 *  (UX U9, QA Q3). `aria-checked` is the ARIA state for role=radio; native
 		 *  ignores it in favour of the state above, so the two are written together,
 		 *  as `segmented.tsx` does. */
-		accessibilityState={{ ...state({ selected, disabled }), checked: selected }}
+		accessibilityState={{
+			...state({ selected, disabled, busy: pending }),
+			checked: selected,
+		}}
 		aria-checked={selected}
 		disabled={disabled}
 		onPress={onPress}
@@ -271,6 +287,11 @@ export const EffortRungRow = ({
 				{label}
 			</Text>
 			{badge !== null ? <Badge label={badge} align="center" /> : null}
+			{pending ? (
+				<Text className="text-meta text-ink-muted" aria-hidden>
+					…
+				</Text>
+			) : null}
 		</View>
 	</Pressable>
 );
@@ -414,6 +435,8 @@ export type ModelRowState = {
 	selected: boolean;
 	badge: string | null;
 	disabled: boolean;
+	/** A live switch to this row is staged and not yet confirmed. */
+	pending?: boolean;
 };
 
 /**
@@ -426,6 +449,7 @@ const ModelListRow = memo(function ModelListRow({
 	selected,
 	badge,
 	disabled,
+	pending = false,
 	pick,
 	showRoute = false,
 }: {
@@ -433,6 +457,7 @@ const ModelListRow = memo(function ModelListRow({
 	selected: boolean;
 	badge: string | null;
 	disabled: boolean;
+	pending?: boolean;
 	pick: (model: ModelEntry) => void;
 	showRoute?: boolean;
 }) {
@@ -443,6 +468,7 @@ const ModelListRow = memo(function ModelListRow({
 			selected={selected}
 			badge={badge}
 			disabled={disabled}
+			pending={pending}
 			onPress={onPress}
 			showRoute={showRoute}
 		/>
@@ -607,6 +633,9 @@ type ModelSheetProps = {
 	rowStates?: ReadonlyMap<string, ModelRowState>;
 	/** The selected selector for hosts without `rowStates` (the session). */
 	selectedModel?: string;
+	/** The selector whose live switch is pending confirmation (same meaning as
+	 *  `ModelRowState.pending`, for hosts without `rowStates`). */
+	pendingSelector?: string;
 	onPickModel: (model: ModelEntry) => void;
 	loading?: boolean;
 	failed?: boolean;
@@ -666,6 +695,7 @@ export const ModelSheet = memo(function ModelSheet({
 	models,
 	rowStates,
 	selectedModel = "",
+	pendingSelector,
 	onPickModel,
 	loading = false,
 	failed = false,
@@ -757,18 +787,22 @@ export const ModelSheet = memo(function ModelSheet({
 				: selectorOf(item) === selectedModel;
 			const badge = rowStates ? (rowState?.badge ?? null) : null;
 			const disabled = rowStates ? (rowState?.disabled ?? false) : false;
+			const pending = rowStates
+				? (rowState?.pending ?? false)
+				: item.selector === pendingSelector;
 			return (
 				<ModelListRow
 					model={item}
 					selected={selected}
 					badge={badge}
 					disabled={disabled}
+					pending={pending}
 					pick={pick}
 					showRoute={section.kind === "recents" || section.kind === "results"}
 				/>
 			);
 		},
-		[rowStates, selectedModel, pick],
+		[rowStates, selectedModel, pendingSelector, pick],
 	);
 
 	if (!visible && !bodyMounted) {
@@ -940,6 +974,10 @@ type SessionRunSettingsSheetProps = {
 	/** The projection's `model_selector` (`provider/model_id`). */
 	selectedModel: string;
 	selectedEffort: string;
+	/** The selector / rung a staged live switch is waiting on: drawn optimistically
+	 *  selected with a pending mark until confirmed or refused. */
+	pendingModel?: string | null;
+	pendingEffort?: string | null;
 	loading?: boolean;
 	/** The stored catalogue could not be read (an ended chat, PR #350). */
 	failed?: boolean;
@@ -972,6 +1010,8 @@ function sameSessionSheetProps(
 		prev.models === next.models &&
 		prev.selectedModel === next.selectedModel &&
 		prev.selectedEffort === next.selectedEffort &&
+		prev.pendingModel === next.pendingModel &&
+		prev.pendingEffort === next.pendingEffort &&
 		prev.loading === next.loading &&
 		prev.failed === next.failed &&
 		(prev.onRetry === undefined) === (next.onRetry === undefined) &&
@@ -1003,6 +1043,8 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 	models,
 	selectedModel,
 	selectedEffort,
+	pendingModel = null,
+	pendingEffort = null,
 	loading = false,
 	failed = false,
 	onRetry,
@@ -1066,6 +1108,7 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 						label={effortLabel(rung)}
 						compact
 						selected={rung === drawnEffort}
+						pending={pendingEffort === rung}
 						onPress={() => pickEffort(rung)}
 					/>
 				))}
@@ -1111,6 +1154,7 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 			}
 			models={models}
 			selectedModel={selectedModel}
+			pendingSelector={pendingModel ?? undefined}
 			onPickModel={pickModel}
 			loading={loading}
 			failed={failed}

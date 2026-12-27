@@ -6,8 +6,14 @@ import {
 	effortAfterModelChange,
 	effortOffer,
 } from "@/features/home/picker-model";
+import { useLiveSettingsSwitch } from "@/features/session/live-settings";
 import { OUTBOX_POLICY } from "@/features/session/outbox";
-import { isRelayError, type RelayEndpoints } from "@/relay";
+import {
+	type CommandBody,
+	enqueueSessionCommand,
+	isRelayError,
+	type RelayEndpoints,
+} from "@/relay";
 import { catalogueStore, readCatalogue } from "@/state/catalogue-store";
 
 export type StoredModelChoice = { model: ModelEntry; effort: string | null };
@@ -112,87 +118,7 @@ export async function applyStoredModel(
 	assertCurrent();
 }
 
-/** `detail` returned by `POST /api/sessions/{id}/command` when a runtime
- *  accepts a `defer_ok` switch immediately before executing its body
- *  (mirrors `local_operator/mobile/web/src/lib/settings-defer.ts`). */
-export const QUEUED_SETTINGS_DETAIL = "queued";
-
-type OptimisticPhase = "idle" | "in-flight" | "queued" | "settled";
-
-interface OptimisticSettings {
-	model: ModelEntry | null;
-	effort: string | null;
-	/** Snapshot key and deferred `request_id` for each staged optimistic pick.
-	 *  - `"in-flight"`: HTTP POST pending.
-	 *  - `"queued"`: runtime acked `detail: "queued"`; stays visible across
-	 *    unrelated repaints until `projection.settings_results[kind]` arrives
-	 *    with a matching `request_id` (or the projection already displays it).
-	 *  - `"settled"`: legacy synchronous ack (without `detail: "queued"`). */
-	modelBaseVersion: number | null;
-	modelBaseKey: string;
-	modelToken: number;
-	modelRequestId: string | null;
-	modelPhase: OptimisticPhase;
-	effortBaseVersion: number | null;
-	effortBaseValue: string;
-	effortToken: number;
-	effortRequestId: string | null;
-	effortPhase: OptimisticPhase;
-}
-
-const EMPTY_OPTIMISTIC: OptimisticSettings = {
-	model: null,
-	effort: null,
-	modelBaseVersion: null,
-	modelBaseKey: "",
-	modelToken: 0,
-	modelRequestId: null,
-	modelPhase: "idle",
-	effortBaseVersion: null,
-	effortBaseValue: "",
-	effortToken: 0,
-	effortRequestId: null,
-	effortPhase: "idle",
-};
-
-const syncRandomUuid = (): string | null => {
-	const cryptoObj = globalThis.crypto;
-	if (cryptoObj && typeof cryptoObj.randomUUID === "function") {
-		return cryptoObj.randomUUID();
-	}
-	return null;
-};
-
-const resolveRequestId = async (existing: string | null): Promise<string> => {
-	if (existing !== null) return existing;
-	const { randomUUID } = await import("expo-crypto");
-	return randomUUID();
-};
-
-const resultDetail = (ack: unknown): string | undefined =>
-	typeof ack === "object" &&
-	ack !== null &&
-	"detail" in ack &&
-	typeof (ack as { detail?: unknown }).detail === "string"
-		? (ack as { detail: string }).detail
-		: undefined;
-
-const modelMatchesProjection = (
-	model: ModelEntry,
-	projection: SessionProjection,
-): boolean => {
-	const sel = projection.model_selector;
-	const label = projection.model_label;
-	const full = `${model.provider}/${model.model_id}`;
-	return (
-		(sel.length > 0 && (sel === model.selector || sel === full)) ||
-		(label.length > 0 &&
-			(label === model.selector ||
-				label === full ||
-				label === model.model_id ||
-				label === model.name))
-	);
-};
+export { QUEUED_SETTINGS_DETAIL } from "@/features/session/live-settings";
 
 export function useStoredModel(input: {
 	client: RelayEndpoints | null;
@@ -248,6 +174,12 @@ export function useStoredModel(input: {
 	const [settingsError, setSettingsError] = useState<"model" | "effort" | null>(
 		null,
 	);
+	/* The runtime's own sentence for that failure (a deferred `settings_results`
+	 * `message`/`code`, or the refused command's displayable message), when it
+	 * sent one; the screen falls back to its generic copy when null. */
+	const [settingsErrorText, setSettingsErrorText] = useState<string | null>(
+		null,
+	);
 	// Retain revoked intent as a refusal rather than silently sending with a
 	// different model. The screen hides it, but Send must still explain failure.
 	const choiceRef = useRef(choice);
@@ -289,106 +221,6 @@ export function useStoredModel(input: {
 			.fetchModels(resolvedScope, client, { force: isExplicitRetry });
 	}, [client, resolvedScope, enabled, epoch]);
 
-	// Owner-scoped optimistic chip values for live `set_model` / `set_effort`
-	// switches (`defer_ok: true`). Cleared automatically on owner switch, on the
-	// next reconciling server projection, or on RPC failure (token-fenced so an
-	// older failure never reverts a newer pick).
-	const [optimisticState, setOptimisticState] = useState<{
-		owner: object;
-		value: OptimisticSettings;
-	}>({ owner, value: EMPTY_OPTIMISTIC });
-	const optimistic =
-		optimisticState.owner === owner ? optimisticState.value : EMPTY_OPTIMISTIC;
-	const optimisticTokenRef = useRef(0);
-	const projectionRef = useRef(projection);
-	projectionRef.current = projection;
-
-	useEffect(() => {
-		if (projection === null) return;
-		if (optimistic.model === null && optimistic.effort === null) return;
-		const modelKey = `${projection.model_selector}|${projection.model_label}`;
-		const results = projection.settings_results;
-		const modelOutcome =
-			optimistic.modelRequestId !== null &&
-			results?.model?.request_id === optimistic.modelRequestId
-				? results.model
-				: null;
-		const effortOutcome =
-			optimistic.effortRequestId !== null &&
-			results?.effort?.request_id === optimistic.effortRequestId
-				? results.effort
-				: null;
-
-		const clearModel =
-			optimistic.model !== null &&
-			(modelOutcome !== null ||
-				(modelKey !== optimistic.modelBaseKey &&
-					modelMatchesProjection(optimistic.model, projection)) ||
-				(optimistic.modelPhase === "settled" &&
-					(modelKey !== optimistic.modelBaseKey ||
-						(!projection.streaming &&
-							optimistic.modelBaseVersion !== null &&
-							projection.version !== optimistic.modelBaseVersion))));
-		const clearEffort =
-			optimistic.effort !== null &&
-			(effortOutcome !== null ||
-				(projection.effort !== optimistic.effortBaseValue &&
-					projection.effort === optimistic.effort) ||
-				(optimistic.effortPhase === "settled" &&
-					(projection.effort !== optimistic.effortBaseValue ||
-						(!projection.streaming &&
-							optimistic.effortBaseVersion !== null &&
-							projection.version !== optimistic.effortBaseVersion))));
-
-		if (!clearModel && !clearEffort) return;
-
-		setOptimisticState((prev) => {
-			if (prev.owner !== owner) return prev;
-			const cur = prev.value;
-			const dropModel = clearModel && cur.modelToken === optimistic.modelToken;
-			const dropEffort =
-				clearEffort && cur.effortToken === optimistic.effortToken;
-			if (!dropModel && !dropEffort) return prev;
-			return {
-				owner,
-				value: {
-					...cur,
-					...(dropModel
-						? { model: null, modelPhase: "idle", modelRequestId: null }
-						: undefined),
-					...(dropEffort
-						? { effort: null, effortPhase: "idle", effortRequestId: null }
-						: undefined),
-				},
-			};
-		});
-		if (modelOutcome !== null && !modelOutcome.ok) {
-			setSettingsError("model");
-		} else if (effortOutcome !== null && !effortOutcome.ok) {
-			setSettingsError("effort");
-		}
-	}, [
-		owner,
-		optimistic.model,
-		optimistic.modelToken,
-		optimistic.modelRequestId,
-		optimistic.modelPhase,
-		optimistic.modelBaseKey,
-		optimistic.modelBaseVersion,
-		optimistic.effort,
-		optimistic.effortToken,
-		optimistic.effortRequestId,
-		optimistic.effortPhase,
-		optimistic.effortBaseValue,
-		optimistic.effortBaseVersion,
-		projection,
-		projection?.version,
-		projection?.streaming,
-		projection?.model_selector,
-		projection?.model_label,
-		projection?.effort,
-		projection?.settings_results,
-	]);
 	const pick = useCallback(
 		(model: ModelEntry, effort?: string | null) => {
 			if (!enabled || model.connected === false) return;
@@ -537,6 +369,7 @@ export function useStoredModel(input: {
 							// The newest stored choice is now the runtime's: any earlier
 							// picker failure on this lane no longer applies (U2).
 							setSettingsError(null);
+							setSettingsErrorText(null);
 						}
 					} catch (error) {
 						check();
@@ -561,6 +394,7 @@ export function useStoredModel(input: {
 	const recordingFailure = useCallback(
 		async (kind: "model" | "effort", run: () => Promise<void>) => {
 			setSettingsError(null);
+			setSettingsErrorText(null);
 			try {
 				await run();
 			} catch (error) {
@@ -588,10 +422,41 @@ export function useStoredModel(input: {
 	}, [ended, owner, prepare, recordingFailure]);
 	// Both sheet callbacks use this same intent lane after Resume. A failed
 	// effort ACK must never resurrect model A over a later explicit model B.
+	const liveSwitch = useLiveSettingsSwitch({
+		owner,
+		projection: projection ?? null,
+		/* The shared lane owns the wire body (`defer_ok` + `request_id`) and the
+		 * optimistic state; this supplies transport + ordering. The switch is
+		 * queued on the same per-session chain as the composer's sends
+		 * (`enqueueSessionCommand`), so a pick made after Send dispatches only
+		 * once the prompt/steer reply has settled and the two can never
+		 * interleave on the runtime. */
+		dispatch: (body) => {
+			const endpoints = assertOwner();
+			return enqueueSessionCommand(sessionId, () => {
+				assertOwner();
+				return endpoints.command(sessionId, body as CommandBody);
+			});
+		},
+		onOutcome: (outcome) => {
+			if (!mounted.current || currentOwner.current !== owner) return;
+			setSettingsErrorText(outcome.ok ? null : outcome.message);
+			if (outcome.ok) setSettingsError(null);
+			else setSettingsError(outcome.kind);
+		},
+	});
+
+	// Both sheet callbacks use this same intent lane after Resume. A failed
+	// effort ACK must never resurrect model A over a later explicit model B.
 	const selectModel = useCallback(
 		async (model: ModelEntry) =>
 			recordingFailure("model", async () => {
-				const endpoints = assertOwner();
+				assertOwner();
+				/* A disconnected row is inert in the sheet; this guard keeps the
+				 * live lane honest if a pick still reaches it, with feedback
+				 * instead of a silent no-op. */
+				if (model.connected === false)
+					throw new Error("model is not connected");
 				if (live.current.enabled) {
 					pick(model);
 					return;
@@ -610,115 +475,23 @@ export function useStoredModel(input: {
 						),
 					});
 					await prepare();
-				} else {
-					const token = ++optimisticTokenRef.current;
-					const syncId = syncRandomUuid();
-					const base = projectionRef.current;
-					const baseKey = base
-						? `${base.model_selector}|${base.model_label}`
-						: "";
-					const baseVersion = base?.version ?? null;
-					const offer = effortOffer({
-						supported: true,
-						chosenModel: model,
-						models: [model],
-						catalogueDefault: undefined,
-					});
-					setOptimisticState((prev) => {
-						const cur = prev.owner === owner ? prev.value : EMPTY_OPTIMISTIC;
-						const nextEffort =
-							cur.effort !== null
-								? effortAfterModelChange(cur.effort, offer)
-								: null;
-						return {
-							owner,
-							value: {
-								...cur,
-								model,
-								modelBaseVersion: baseVersion,
-								modelBaseKey: baseKey,
-								modelToken: token,
-								modelRequestId: syncId,
-								modelPhase: "in-flight",
-								...(cur.effort !== null ? { effort: nextEffort } : undefined),
-							},
-						};
-					});
-					try {
-						const requestId = await resolveRequestId(syncId);
-						if (syncId === null) {
-							setOptimisticState((prev) => {
-								if (prev.owner !== owner || prev.value.modelToken !== token)
-									return prev;
-								return {
-									owner,
-									value: { ...prev.value, modelRequestId: requestId },
-								};
-							});
-						}
-						const ack = await endpoints.command(sessionId, {
-							op: "set_model",
-							provider: model.provider,
-							model_id: model.model_id,
-							defer_ok: true,
-							request_id: requestId,
-						});
-						assertOwner();
-						const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
-						const outcome = projectionRef.current?.settings_results?.model;
-						if (outcome && outcome.request_id === requestId) {
-							setOptimisticState((prev) => {
-								if (prev.owner !== owner || prev.value.modelToken !== token)
-									return prev;
-								return {
-									owner,
-									value: {
-										...prev.value,
-										model: null,
-										modelPhase: "idle",
-										modelRequestId: null,
-									},
-								};
-							});
-							if (!outcome.ok) setSettingsError("model");
-							return;
-						}
-						setOptimisticState((prev) => {
-							if (prev.owner !== owner || prev.value.modelToken !== token)
-								return prev;
-							return {
-								owner,
-								value: {
-									...prev.value,
-									modelPhase: queued ? "queued" : "settled",
-									modelRequestId: requestId,
-								},
-							};
-						});
-					} catch (error) {
-						setOptimisticState((prev) => {
-							if (prev.owner !== owner || prev.value.modelToken !== token)
-								return prev;
-							return {
-								owner,
-								value: {
-									...prev.value,
-									model: null,
-									modelPhase: "idle",
-									modelRequestId: null,
-								},
-							};
-						});
-						throw error;
-					}
+					return;
 				}
+				await liveSwitch.switchModel(model);
 			}),
-		[assertOwner, owner, pick, remember, prepare, sessionId, recordingFailure],
+		[
+			assertOwner,
+			pick,
+			remember,
+			prepare,
+			recordingFailure,
+			liveSwitch.switchModel,
+		],
 	);
 	const selectEffort = useCallback(
 		async (effort: string, model?: ModelEntry | null) =>
 			recordingFailure("effort", async () => {
-				const endpoints = assertOwner();
+				assertOwner();
 				if (live.current.enabled) {
 					if (model) pick(model, effort);
 					return;
@@ -726,96 +499,18 @@ export function useStoredModel(input: {
 				if (pendingRef.current) {
 					remember({ ...pendingRef.current, effort });
 					await prepare();
-				} else {
-					const token = ++optimisticTokenRef.current;
-					const syncId = syncRandomUuid();
-					const base = projectionRef.current;
-					const baseVersion = base?.version ?? null;
-					const baseEffort = base?.effort ?? "";
-					setOptimisticState((prev) => {
-						const cur = prev.owner === owner ? prev.value : EMPTY_OPTIMISTIC;
-						return {
-							owner,
-							value: {
-								...cur,
-								effort,
-								effortBaseVersion: baseVersion,
-								effortBaseValue: baseEffort,
-								effortToken: token,
-								effortRequestId: syncId,
-								effortPhase: "in-flight",
-							},
-						};
-					});
-					try {
-						const requestId = await resolveRequestId(syncId);
-						if (syncId === null) {
-							setOptimisticState((prev) => {
-								if (prev.owner !== owner || prev.value.effortToken !== token)
-									return prev;
-								return {
-									owner,
-									value: { ...prev.value, effortRequestId: requestId },
-								};
-							});
-						}
-						const ack = await endpoints.command(sessionId, {
-							op: "set_effort",
-							effort,
-							defer_ok: true,
-							request_id: requestId,
-						});
-						assertOwner();
-						const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
-						const outcome = projectionRef.current?.settings_results?.effort;
-						if (outcome && outcome.request_id === requestId) {
-							setOptimisticState((prev) => {
-								if (prev.owner !== owner || prev.value.effortToken !== token)
-									return prev;
-								return {
-									owner,
-									value: {
-										...prev.value,
-										effort: null,
-										effortPhase: "idle",
-										effortRequestId: null,
-									},
-								};
-							});
-							if (!outcome.ok) setSettingsError("effort");
-							return;
-						}
-						setOptimisticState((prev) => {
-							if (prev.owner !== owner || prev.value.effortToken !== token)
-								return prev;
-							return {
-								owner,
-								value: {
-									...prev.value,
-									effortPhase: queued ? "queued" : "settled",
-									effortRequestId: requestId,
-								},
-							};
-						});
-					} catch (error) {
-						setOptimisticState((prev) => {
-							if (prev.owner !== owner || prev.value.effortToken !== token)
-								return prev;
-							return {
-								owner,
-								value: {
-									...prev.value,
-									effort: null,
-									effortPhase: "idle",
-									effortRequestId: null,
-								},
-							};
-						});
-						throw error;
-					}
+					return;
 				}
+				await liveSwitch.switchEffort(effort);
 			}),
-		[assertOwner, owner, pick, remember, prepare, sessionId, recordingFailure],
+		[
+			assertOwner,
+			pick,
+			remember,
+			prepare,
+			recordingFailure,
+			liveSwitch.switchEffort,
+		],
 	);
 	const resume = useCallback(async () => {
 		const endpoints = assertOwner();
@@ -848,15 +543,20 @@ export function useStoredModel(input: {
 	return {
 		resume,
 		pending,
-		optimisticModel: optimistic.model,
-		optimisticEffort: optimistic.effort,
+		optimisticModel: liveSwitch.optimisticModel,
+		optimisticEffort: liveSwitch.optimisticEffort,
 		pick,
 		selectModel,
 		selectEffort,
 		prepare,
 		sendFailed,
 		settingsError,
-		clearSettingsError: () => setSettingsError(null),
+		/** The runtime's sentence for `settingsError`, when it sent one. */
+		settingsErrorText,
+		clearSettingsError: () => {
+			setSettingsError(null);
+			setSettingsErrorText(null);
+		},
 		models: client !== null ? catalogueSlice.items : [],
 		loading: !missingClient && (catalogueSlice.loading || waitingInitialFetch),
 		failed: missingClient || catalogueSlice.failed,

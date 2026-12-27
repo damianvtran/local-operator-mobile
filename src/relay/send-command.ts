@@ -59,6 +59,7 @@ import {
 	runCommandOperation,
 } from "./command-lifecycle";
 import type { RelayEndpoints } from "./endpoints";
+import { enqueueSessionCommand } from "./session-command-chain";
 import { isRelayError, RelayError, transportError } from "./errors";
 import {
 	type ChildTarget,
@@ -499,12 +500,22 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 					};
 		const photos =
 			!sent.child && sent.images?.length && client.photoUploadAvailable;
-		if (!photos && input.timeoutMs === undefined && !beforeDispatch)
-			return client.command(wireSession, body);
-		return client.command(wireSession, body, {
-			timeoutMs: input.timeoutMs,
-			...(photos ? { stagedPhotos: sent.stagedPhotos === true } : {}),
-			...(beforeDispatch ? { beforeDispatch } : {}),
+		/* Every prompt/steer is dispatched on the SAME per-session command chain
+		 * the live settings lane queues `set_model`/`set_effort` on: a switch made
+		 * after this send waits for the send's reply to settle, and one made before
+		 * it is dispatched first — the two can never interleave on the runtime
+		 * (issue #590: Send then switch raced and the send failed with the
+		 * provider's own 400 while the switch still looked successful). The send is
+		 * only queued at the wire call so its durable hold, retries and background
+		 * hand-off stay outside the lane. */
+		return enqueueSessionCommand(wireSession, () => {
+			if (!photos && input.timeoutMs === undefined && !beforeDispatch)
+				return client.command(wireSession, body);
+			return client.command(wireSession, body, {
+				timeoutMs: input.timeoutMs,
+				...(photos ? { stagedPhotos: sent.stagedPhotos === true } : {}),
+				...(beforeDispatch ? { beforeDispatch } : {}),
+			});
 		});
 	};
 	try {

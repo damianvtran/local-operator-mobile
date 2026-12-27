@@ -170,9 +170,13 @@ describe("once the chat exists", () => {
 	});
 });
 
-describe("a switch moves the label only once the chat runs the new model", () => {
+describe("a pick moves the label at once; only the runtime's verdict settles it", () => {
+	type Projection = NonNullable<
+		Parameters<typeof useHomeModel>[0]["projection"]
+	>;
 	type Pending = {
 		sessionId: string;
+		body: Record<string, unknown>;
 		resolve: (value: unknown) => void;
 		reject: (error: unknown) => void;
 	};
@@ -183,15 +187,25 @@ describe("a switch moves the label only once the chat runs the new model", () =>
 	let open: Pending[];
 	let chat: { coordinator: object; sessionId: string };
 	let sessions: ReturnType<typeof row>[];
+	let projection: Projection | null;
 	let model: ReturnType<typeof useHomeModel>;
 	let settings: ReturnType<typeof read>;
 
 	const client = {
-		command: (sessionId: string) =>
+		command: (sessionId: string, body: Record<string, unknown>) =>
 			new Promise((resolve, reject) => {
-				open.push({ sessionId, resolve, reject });
+				open.push({ sessionId, body, resolve, reject });
 			}),
 	} as unknown as RelayEndpoints;
+	const proj = (
+		selector: string,
+		extra: Partial<Projection> = {},
+	): Projection => ({
+		model_selector: selector,
+		model_label: selector,
+		effort: "medium",
+		...extra,
+	});
 	function Host(props: { chat: typeof chat; sessions: typeof sessions }) {
 		model = useHomeModel({
 			...props.chat,
@@ -202,25 +216,36 @@ describe("a switch moves the label only once the chat runs the new model", () =>
 			setDraft: () => undefined,
 			unavailable: "unavailable",
 			announce: () => undefined,
+			projection,
+			confirmWindowMs: 40,
 		});
 		// The pick for a start, which outlives it and which neither chat runs.
 		settings = read({
 			sessionId: props.chat.sessionId,
 			sessions: props.sessions,
 			chosenModel: gamma,
+			projection:
+				projection === null
+					? null
+					: {
+							model_selector: projection.model_selector,
+							model_label: projection.model_label,
+							effort: projection.effort,
+						},
+			optimistic: { model: model.optimisticModel, effort: null },
 		});
 		return null;
 	}
-	const show = (next: typeof chat) => {
+	const show = (next: typeof chat, nextProjection = projection) => {
 		chat = next;
+		projection = nextProjection;
 		return act(async () =>
 			root.render(createElement(Host, { chat, sessions })),
 		);
 	};
-	/** The computer's list frame: the row now names what the chat runs. */
 	const frame = (id: string, label: string) => {
 		sessions = sessions.map((item) =>
-			item.session_id === id ? row(id, label) : item,
+			item.session_id === id ? row(id, label, "medium") : item,
 		);
 		return show(chat);
 	};
@@ -240,7 +265,11 @@ describe("a switch moves the label only once the chat runs the new model", () =>
 		chatA = { coordinator: {}, sessionId: "a" };
 		chatB = { coordinator: {}, sessionId: "b" };
 		open = [];
-		sessions = [row("a", "test/alpha"), row("b", "test/mock")];
+		projection = null;
+		sessions = [
+			row("a", "test/alpha", "medium"),
+			row("b", "test/mock", "medium"),
+		];
 		dom = installDomShim();
 		root = createRoot(dom.container as Element);
 		await show(chatA);
@@ -250,36 +279,118 @@ describe("a switch moves the label only once the chat runs the new model", () =>
 		dom.dispose();
 	});
 
-	it("keeps the old model while the pick is pending, then follows the chat", async () => {
+	it("moves the label optimistically, sends the deferred contract, and follows the chat", async () => {
 		await pick(beta);
 		expect(open).toHaveLength(1);
-		expect(shown(settings)).toEqual(ALPHA);
-		await settle(() => open[0]?.resolve({ ok: true, detail: "model: beta" }));
-		await frame("a", "test/beta");
+		expect(open[0]?.body).toMatchObject({
+			op: "set_model",
+			provider: "test",
+			model_id: "beta",
+			defer_ok: true,
+			request_id: expect.any(String),
+		});
+		// The press moves the chip and the tick at once — the pending feedback.
 		expect(shown(settings)).toEqual(BETA);
+		expect(model.notice).toBeNull();
+		expect(model.error).toBeNull();
+		expect(model.modelPending).toBe(true);
+		// A queued ack is PENDING, not success: the notice stays empty.
+		await settle(() => open[0]?.resolve({ ok: true, detail: "queued" }));
+		expect(model.notice).toBeNull();
+		expect(shown(settings)).toEqual(BETA);
+		const requestId = String(open[0]?.body.request_id);
+		// A projection frame whose selector moved to the picked model confirms it
+		// (the TUI-hosted fallback) and clears the pending mark.
+		await show(chatA, proj("test/beta", {}));
+		expect(model.modelPending).toBe(false);
+		expect(model.notice).toBe("Model, QA Beta");
+		expect(shown(settings)).toEqual(BETA);
+		expect(requestId).not.toBe("");
 	});
-	it("keeps the old model after a refusal or a lost request", async () => {
+
+	it("refuses without moving the label, and a lost request reverts too", async () => {
+		await show(chatA, proj("test/alpha"));
 		await pick(beta);
+		const requestId = String(open[0]?.body.request_id);
+		await settle(() => open[0]?.resolve({ ok: true, detail: "queued" }));
 		await settle(() =>
-			open[0]?.resolve({ ok: true, refused: true, detail: "no" }),
+			show(
+				chatA,
+				proj("test/alpha", {
+					settings_results: {
+						model: {
+							request_id: requestId,
+							ok: false,
+							code: "model_unavailable",
+							message: "Provider offline",
+						},
+					},
+				}),
+			),
 		);
-		expect(model.error).toBe("no");
+		expect(model.error).toBe("Provider offline");
+		expect(model.notice).toBeNull();
 		expect(shown(settings)).toEqual(ALPHA);
+
+		// A lost HTTP request: no outcome is claimed, and the label reverts.
 		await settle(() => model.pick(beta));
+		expect(shown(settings)).toEqual(BETA);
 		await settle(() => open[1]?.reject(new RelayError("transport", "lost")));
 		expect(shown(settings)).toEqual(ALPHA);
 	});
+
+	it("reads success only from settings_results ok:true — never from a sync ack's read-back", async () => {
+		await show(chatA, proj("test/alpha"));
+		await pick(beta);
+		const requestId = String(open[0]?.body.request_id);
+		// A TUI-hosted owner answers synchronously with the READ-BACK, even when
+		// it refused: no notice, still pending, no green.
+		await settle(() => open[0]?.resolve({ ok: true, detail: "model: alpha" }));
+		expect(model.notice).toBeNull();
+		expect(model.error).toBeNull();
+		expect(model.modelPending).toBe(true);
+		expect(shown(settings)).toEqual(BETA);
+		// The projection showing the requested model is the proof; the ok result
+		// for this request is the deferred contract's proof.
+		await show(
+			chatA,
+			proj("test/beta", {
+				settings_results: { model: { request_id: requestId, ok: true } },
+			}),
+		);
+		expect(model.notice).toBe("Model, QA Beta");
+		expect(model.error).toBeNull();
+		expect(model.modelPending).toBe(false);
+		expect(shown(settings)).toEqual(BETA);
+	});
+
+	it("a synchronous ack whose selector never moves times out as an error, never green", async () => {
+		await show(chatA, proj("test/alpha"));
+		await pick(beta);
+		await settle(() => open[0]?.resolve({ ok: true, detail: "model: beta" }));
+		expect(model.notice).toBeNull();
+		// Let the confirmation window elapse with the projection still on alpha.
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 80));
+		});
+		expect(model.notice).toBeNull();
+		expect(model.error).toBe("unavailable");
+		expect(model.modelPending).toBe(false);
+		expect(shown(settings)).toEqual(ALPHA);
+	});
+
 	it("never shows one chat's model on another, though its reply lands there", async () => {
 		await pick(beta);
-		await show(chatB);
+		await show(chatB, null);
 		expect(shown(settings)).toEqual(MOCK);
-		await settle(() => open[0]?.resolve({ ok: true, detail: "model: beta" }));
+		await settle(() => open[0]?.resolve({ ok: true, detail: "queued" }));
+		expect(model.notice).toBeNull();
 		expect(shown(settings)).toEqual(MOCK);
 		await frame("a", "test/beta");
 		expect(shown(settings)).toEqual(MOCK);
-		await show(chatA);
+		await show(chatA, null);
 		expect(shown(settings)).toEqual(BETA);
-		await show(chatB);
+		await show(chatB, null);
 		expect(shown(settings)).toEqual(MOCK);
 	});
 });

@@ -578,9 +578,11 @@ function Session() {
 	 * names are applied; the screen only words it. */
 	const chipError =
 		storedModel.settingsError === "model"
-			? t("mobile.session.chip.model_change_failed")
+			? (storedModel.settingsErrorText ??
+				t("mobile.session.chip.model_change_failed"))
 			: storedModel.settingsError === "effort"
-				? t("mobile.session.chip.effort_change_failed")
+				? (storedModel.settingsErrorText ??
+					t("mobile.session.chip.effort_change_failed"))
 				: null;
 	/** The composer's field, handed to the More sheet. */
 	const composerFieldRef = useRef<TextInput | null>(null);
@@ -2607,6 +2609,8 @@ function Session() {
 					projection?.effort ??
 					""
 				}
+				pendingModel={storedModel.optimisticModel?.selector ?? null}
+				pendingEffort={storedModel.optimisticEffort}
 				loading={storedPicker && storedModel.loading}
 				failed={storedPicker && storedModel.failed}
 				onRetry={storedPicker ? storedModel.retry : undefined}
