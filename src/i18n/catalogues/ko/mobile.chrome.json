@@ -31,6 +31,7 @@
 	"mobile.chrome.composer.run_settings": "{model}, {effort}",
 	"mobile.chrome.composer.run_settings_hint": "모델과 추론 강도 선택",
 	"mobile.chrome.composer.run_settings_title": "모델 및 추론 강도",
+	"mobile.chrome.composer.run_settings_switching": "전환 중…",
 	"mobile.chrome.composer.row_folder": "폴더",
 	"mobile.chrome.composer.row_identity": "에이전트 또는 팀",
 	"mobile.chrome.destination.bell_count": "알림, {count, plural, other {대기 중 #개}}"

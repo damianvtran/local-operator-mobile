@@ -610,7 +610,8 @@ describe("customMarkInset: the non-default dot sits on the glyph's corner at eit
 const SCREEN_ERROR_HELPER_IMPORT =
 	/from "@\/features\/session\/composer-controls"/;
 const SCREEN_ERROR_LINE_CALL =
-	/error=\{sessionComposerErrorLine\(\{\s*pending,\s*composerError:\s*composer\.error,\s*chipError,\s*teamError:\s*liveTeamPicker\.error,?\s*\}\)\}/;
+	/const composerErrorLine = sessionComposerErrorLine\(\{\s*pending,\s*composerError:\s*composer\.error,\s*chipError,\s*teamError:\s*liveTeamPicker\.error,?\s*\}\)/;
+const SCREEN_ERROR_LINE_RENDER = /error=\{composerErrorLine\}/;
 const LEGACY_SCREEN_ERROR_ORDER =
 	/composer\.error \?\? chipError \?\? liveTeamPicker\.error/;
 
@@ -679,6 +680,7 @@ describe("sessionComposerErrorLine: latest attempt owns the session error line (
 		);
 		expect(raw).toMatch(SCREEN_ERROR_HELPER_IMPORT);
 		expect(raw).toMatch(SCREEN_ERROR_LINE_CALL);
+		expect(raw).toMatch(SCREEN_ERROR_LINE_RENDER);
 		expect(raw).not.toMatch(LEGACY_SCREEN_ERROR_ORDER);
 		const pickerHook = raw.slice(raw.indexOf("useLiveTeamPicker(teamOwner"));
 		expect(pickerHook.slice(0, pickerHook.indexOf("});"))).toContain(

@@ -457,7 +457,25 @@ States to specify for every element below: **loading** (history fetch),
      sent automatically.
 7. **Model / effort sheet:** list from `/api/models`, grouped by provider, with
    connected/disconnected state, ranked as the daemon ranks; effort as discrete
-   rungs from the projection's ladder. Selected state visible on the chips.
+   rungs from the projection's ladder. Selected state is the composer's
+   model-and-effort control. A pick on a running chat closes the sheet at once
+   and shows the switch in flight where the reader is looking: the composer's
+   run-settings control swaps its glyph for a small spinner and reports busy,
+   and its spoken name (and, when the control sits in More, the More row's
+   value) carries "Switching…". Reopening the sheet before the verdict shows
+   the picked row optimistically selected with an accent spinner in the ✓ slot,
+   the summary line with a quiet "Switching…" pending line under it, and the
+   same pending word in the row's and rung's accessible names (`busy` plus
+   `aria-busy` on web). The runtime confirms it (`settings_results` for the
+   pick, or the projection showing the requested value); the composer then says
+   "Switched to {model}" on Home and the session screen alike, and the pending
+   marks clear. A refusal reverts the optimistic value and shows the runtime's
+   sentence on the composer error line — a success notice is not drawn while an
+   error line is showing. Disconnected rows are inert, disabled and labelled
+   "not connected"; a pick is never dropped silently. A switch made after Send
+   dispatches only once the send's reply has settled; a message still queued on
+   the phone behind an in-flight send can be overtaken by a switch
+   (`relay/contract.md` §4.2.1, residual window).
 8. **Slash commands:** the list from `/api/commands` with fuzzy filtering, each
    row showing the command and its argument hint; argument-taking commands
    hand back to the composer with a trailing space.

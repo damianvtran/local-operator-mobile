@@ -578,9 +578,11 @@ function Session() {
 	 * names are applied; the screen only words it. */
 	const chipError =
 		storedModel.settingsError === "model"
-			? t("mobile.session.chip.model_change_failed")
+			? (storedModel.settingsErrorText ??
+				t("mobile.session.chip.model_change_failed"))
 			: storedModel.settingsError === "effort"
-				? t("mobile.session.chip.effort_change_failed")
+				? (storedModel.settingsErrorText ??
+					t("mobile.session.chip.effort_change_failed"))
 				: null;
 	/** The composer's field, handed to the More sheet. */
 	const composerFieldRef = useRef<TextInput | null>(null);
@@ -876,6 +878,22 @@ function Session() {
 	const pending = runtime.turnActionsReady
 		? blockingPending(projection?.pending ?? null, projection?.asks)
 		: null;
+
+	/* The one error line the composer paints (a blocking ask suppresses it; then
+	 * the composer's own error, a failed team switch, a refused model/effort
+	 * pick). The success notice yields to it — never a green wash over a red
+	 * line (design D3) — and a fresher composer notice wins over the model-
+	 * switch acknowledgement. */
+	const composerErrorLine = sessionComposerErrorLine({
+		pending,
+		composerError: composer.error,
+		chipError,
+		teamError: liveTeamPicker.error,
+	});
+	const composerNotice =
+		composerErrorLine !== null
+			? null
+			: (composer.notice ?? storedModel.settingsNotice);
 
 	/* The header dot's sheet + the session menu, held here (not in the control) so
 	 *  the acceptance line survives the sheet closing, and so the `S5/health-sheet`
@@ -2266,7 +2284,7 @@ function Session() {
 								? t("mobile.session.composer.retained_instruction")
 								: null
 						}
-						notice={composer.notice}
+						notice={composerNotice}
 						attachNotice={composer.attachNotice}
 						onDismissAttachNotice={composer.dismissAttachNotice}
 						onRetry={composer.retry}
@@ -2279,12 +2297,7 @@ function Session() {
 								: null
 						}
 						ended={ended}
-						error={sessionComposerErrorLine({
-							pending,
-							composerError: composer.error,
-							chipError,
-							teamError: liveTeamPicker.error,
-						})}
+						error={composerErrorLine}
 						queuedCount={queuedCount}
 						queueOnCard={!dockCountsHost}
 						/* The context % and spend ride the meta line on a phone (D-S3);
@@ -2299,6 +2312,12 @@ function Session() {
 						modelChip={chipLabels.model}
 						effortChip={chipLabels.effort}
 						onOpenRunSettings={openRunSettings}
+						/* A live model/effort switch awaiting its verdict: the run-settings
+						 * control becomes a spinner and reports busy (design D1). */
+						runSettingsPending={
+							storedModel.optimisticModel !== null ||
+							storedModel.optimisticEffort !== null
+						}
 						identityRow={liveTeamPicker.row}
 						/* The folder a running conversation is in, read-only: the
 						 *  relay takes a folder only at start (issue #325). The
@@ -2607,6 +2626,8 @@ function Session() {
 					projection?.effort ??
 					""
 				}
+				pendingModel={storedModel.optimisticModel?.selector ?? null}
+				pendingEffort={storedModel.optimisticEffort}
 				loading={storedPicker && storedModel.loading}
 				failed={storedPicker && storedModel.failed}
 				onRetry={storedPicker ? storedModel.retry : undefined}

@@ -1557,7 +1557,10 @@ describe("Slice 3A — Wave 1 review regressions (B1, B2, M1–M4)", () => {
 			expect(sm.optimisticEffort).toBeNull();
 			expect(sm.settingsError).toBeNull();
 
-			// 3. Legacy synchronous 200 ack (detail !== "queued") reconciles on idle version bump.
+			// 3. Legacy synchronous 200 ack (detail !== "queued"): an idle version
+			// bump that leaves the effort where it was proves NOTHING, so the
+			// pending pick stays until the projection shows the requested effort
+			// (or the confirmation window runs out) — never an early clear.
 			let pLegacy!: Promise<void>;
 			await act(async () => {
 				pLegacy = sm.selectEffort("medium", MODEL_A);
@@ -1579,7 +1582,15 @@ describe("Slice 3A — Wave 1 review regressions (B1, B2, M1–M4)", () => {
 			await act(async () =>
 				root.render(createElement(Screen, { proj: projection })),
 			);
+			expect(sm.optimisticEffort).toBe("medium");
+			expect(sm.settingsError).toBeNull();
+			// The projection now shows the picked rung: confirmed, cleared.
+			projection = { ...projection, version: 7, effort: "medium" };
+			await act(async () =>
+				root.render(createElement(Screen, { proj: projection })),
+			);
 			expect(sm.optimisticEffort).toBeNull();
+			expect(sm.settingsError).toBeNull();
 		} finally {
 			await act(async () => root.unmount());
 			dom.dispose();

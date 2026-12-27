@@ -31,6 +31,7 @@
 	"mobile.chrome.composer.run_settings": "{model}, {effort}",
 	"mobile.chrome.composer.run_settings_hint": "Escolha o modelo e o esforço",
 	"mobile.chrome.composer.run_settings_title": "Modelo e esforço",
+	"mobile.chrome.composer.run_settings_switching": "Alterando…",
 	"mobile.chrome.composer.row_folder": "Pasta",
 	"mobile.chrome.composer.row_identity": "Agente ou equipe",
 	"mobile.chrome.destination.bell_count": "Notificações, {count, plural, one {# item aguardando} other {# itens aguardando}}"

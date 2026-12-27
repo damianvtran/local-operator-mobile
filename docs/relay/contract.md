@@ -670,8 +670,8 @@ Ops the phone can reach, with the shape the relay validates:
 | `steer` | `{command_id, text, images?}` | idempotent mid-turn injection |
 | `abort` | `{}` | the stop button; **never kills the session** |
 | `cancel` | `{mode?: "graceful"\|"immediate"}` | supervised-agent counterpart of `abort`; default `graceful` lands at a tool boundary |
-| `set_model` | `{provider, model_id}` | |
-| `set_effort` | `{effort}` | one rung of the model's ladder; on a model with no ladder → `422 {"error": "<model> has no reasoning-effort levels; drop --effort"}` |
+| `set_model` | `{provider, model_id, defer_ok?, request_id?}` | a live switch; see §4.2.1 for the deferred contract and why a reply's `detail` is not its outcome |
+| `set_effort` | `{effort, defer_ok?, request_id?}` | one rung of the model's ladder; on a model with no ladder → `422 {"error": "<model> has no reasoning-effort levels; drop --effort"}`; deferred contract in §4.2.1 |
 | `slash` | `{command, args}` | off-terminal subset; many commands answer `422 {"error": "/<name> is terminal-only here"}` |
 | `slash_result` | `{command, args, images?}` | the **routed** slash op — the one authority-increasing commands need (`/approvals auto`, `/mcp reauth`) |
 | `approval_answer` | `{request_id, approved: bool, remember?: bool}` | |
@@ -703,6 +703,80 @@ Other live refusals worth pinning as copy: `422 {"error": "unknown op: 'frobnica
 (`command-invalid-uuid.json`), `422 {"error": "command_id must be a UUID string"}`
 (`command-missing-command-id.json` — a different sentence for the *missing* case
 than for the *malformed* one).
+
+#### 4.2.1 Deferred settings switches (`set_model` / `set_effort`)
+
+A settings switch is the one command whose effect is allowed to wait for the
+session's next provider call (it must not block a running turn or a tool step).
+Two contracts exist, and a client must tell them apart:
+
+**Deferred (current runtimes).** A `set_model` / `set_effort` body may carry
+`defer_ok: true` **and** a client-minted `request_id` (non-empty string). A
+runtime whose handle accepts a `request_id` (the serving runtime) then answers
+immediately — before the switch body has run — with
+`200 {"ok": true, "detail": "queued"}`. That receipt means *accepted*, not
+*applied*. The outcome arrives later on the session projection as
+`SessionProjection.settings_results[kind]` (`kind` = `"model"` | `"effort"`; see
+§6.7):
+
+```json
+"settings_results": {
+  "model": { "request_id": "<the client's id>", "ok": false,
+             "code": "model_unavailable", "message": "Provider offline" }
+}
+```
+
+`request_id` is the at-most-once match key — one id per pick, compared
+verbatim; results for another id (a previous pick, another device) are ignored.
+`ok: true` is success (the repaint shows the new value); `ok: false` is a
+refusal and `message` (else `code`) is the runtime's sentence. `settings_results`
+is sparse and omitted when empty; it is published by the runtime for its
+`request_id`-carrying switches only.
+
+**Synchronous (older runtimes, and owners without `request_id`).** A runtime or
+owner that does not accept `request_id` (the TUI-hosted owner,
+`TuiSessionHandle`, whose switch runs the app's `/model` slash command) ignores
+`defer_ok`/`request_id` and answers when its body has run. **That reply's
+`detail` is a read-back of the served model (`model: <label>`), not an outcome:
+it reads the same whether the switch landed or was refused, and the owner
+publishes no `settings_results`.** Likewise a runtime that predates `defer_ok`
+answers synchronously with the old receipt.
+
+**Client rules (both cases):**
+
+- Never treat an ack's `detail` as success for a settings switch — success is
+  `settings_results[kind].ok === true` for the request's `request_id`, or the
+  projection's `model_selector` / `effort` actually showing the requested value.
+- A `detail: "queued"` ack is pending, not success, and has no timeout: a queued
+  switch legitimately waits for the session's next provider call, however long
+  the turn runs.
+- For a synchronous ack, confirm through the projection's own
+  `model_selector` / `effort` inside a bounded window (mobile uses 15 s — the
+  relay's own command reply window, §4.1); if the value never moves, revert the
+  optimistic selection and report the failure. A version bump that leaves the
+  value where it was proves nothing either way.
+- Surface a refusal as the runtime's own sentence (`message` / the HTTP error's
+  error text) on the error line; never paint a green success over a read-back.
+- **Ordering against a send.** `prompt`/`steer` ride the runtime's op chain while
+  a switch rides its own lane, which does not wait on that chain; two HTTP
+  requests from the phone have no ordering promise end to end. A client that
+  offers a model switch while a send is in flight must serialise its own
+  requests per session (the mobile app dispatches sends and switches through
+  one per-session command chain, `src/relay/session-command-chain.ts`), so a
+  switch made after Send is dispatched only once the prompt/steer reply has
+  settled. The runtime still applies a switch at the next provider call.
+  **Residual window (mobile).** The mobile chain is entered when a send reaches
+  the wire (`sendPersistedCommand`, after its durable hold), not at the
+  reader's press. A message still queued *on the phone* behind an in-flight
+  send (the outbox / startup queue keeps its own durable envelope and retry
+  timing) therefore joins the chain only once the earlier send has settled, so
+  a switch picked while that message waits can be dispatched ahead of it: wire
+  order `prompt#1, set_model, prompt#2`. The switch still never interleaves
+  with the in-flight send, and the queued message is dispatched only after the
+  switch's reply has settled. Closing the window would mean reserving a chain
+  slot when the reader presses Send, which couples the durable queue/retry path
+  to the transport chain; that is deliberately not done here (PR #586 review
+  m2).
 
 ### 4.3 Shape validation, per op
 
@@ -1403,6 +1477,7 @@ both readings: flag first, count-change for a relay that predates the receipt.
 | `cost_knowledge` | string | `unknown\|exact\|partial\|floor` for the parent figure |
 | `context_tokens`, `context_window`, `context_is_estimate` | int, int, bool (all nullable) | `context_window` `null`/`0` = unknown, so no percentage is possible; the client spells `12.4k/—` |
 | `version` | int | the epoch (§6.5) |
+| `settings_results` | `Record<string, SettingsResult>` | sparse (omitted when empty); keyed by kind (`"model"`, `"effort"`), each `{request_id, ok, code?, message?}` — the identified outcome of a `defer_ok` switch (§4.2.1). Only a runtime that accepts `request_id` publishes it; a TUI-hosted / older owner publishes nothing, so a client confirms those switches from `model_selector`/`effort` |
 | `attention` | object | added by the frame builder, not the dataclass (`daemon.py:1825`); `{conversation_id, completion_token, anchor_id, kind, reason, cause, notify, unseen, revision}` |
 
 The frame builder additionally **fills** `stop_reason`/`cut_off` from the durable

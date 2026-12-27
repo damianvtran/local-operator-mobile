@@ -180,6 +180,7 @@ export type CatalogueKey =
 	| "mobile.chrome.composer.row_usage"
 	| "mobile.chrome.composer.run_settings"
 	| "mobile.chrome.composer.run_settings_hint"
+	| "mobile.chrome.composer.run_settings_switching"
 	| "mobile.chrome.composer.run_settings_title"
 	| "mobile.chrome.destination.bell_count"
 	| "mobile.chrome.destination.inbox"
@@ -1293,6 +1294,7 @@ export type CatalogueKey =
 	| "mobile.session.chip.model_default"
 	| "mobile.session.chip.model_label"
 	| "mobile.session.chip.model_resume_hint"
+	| "mobile.session.chip.model_switched"
 	| "mobile.session.chip.model_unknown"
 	| "mobile.session.chip.model_unrecorded_hint"
 	| "mobile.session.composer.images_too_large"
@@ -2267,6 +2269,7 @@ export type NoParamKey =
 	| "mobile.chrome.composer.row_queue"
 	| "mobile.chrome.composer.row_usage"
 	| "mobile.chrome.composer.run_settings_hint"
+	| "mobile.chrome.composer.run_settings_switching"
 	| "mobile.chrome.composer.run_settings_title"
 	| "mobile.chrome.destination.inbox"
 	| "mobile.chrome.destination.past"
@@ -4006,6 +4009,7 @@ export type MessageParams = {
 	"mobile.chrome.composer.row_usage": NoParams;
 	"mobile.chrome.composer.run_settings": { effort: string | number; model: string | number };
 	"mobile.chrome.composer.run_settings_hint": NoParams;
+	"mobile.chrome.composer.run_settings_switching": NoParams;
 	"mobile.chrome.composer.run_settings_title": NoParams;
 	"mobile.chrome.destination.bell_count": { count: number };
 	"mobile.chrome.destination.inbox": NoParams;
@@ -5119,6 +5123,7 @@ export type MessageParams = {
 	"mobile.session.chip.model_default": NoParams;
 	"mobile.session.chip.model_label": { model: string | number };
 	"mobile.session.chip.model_resume_hint": NoParams;
+	"mobile.session.chip.model_switched": { model: string | number };
 	"mobile.session.chip.model_unknown": NoParams;
 	"mobile.session.chip.model_unrecorded_hint": NoParams;
 	"mobile.session.composer.images_too_large": NoParams;
@@ -6140,6 +6145,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.chrome.composer.row_usage": "Context",
 	"mobile.chrome.composer.run_settings": "{model}, {effort}",
 	"mobile.chrome.composer.run_settings_hint": "Choose the model and effort",
+	"mobile.chrome.composer.run_settings_switching": "Switching…",
 	"mobile.chrome.composer.run_settings_title": "Model and effort",
 	"mobile.chrome.destination.bell_count": "Notifications, {count, plural, one {# item waiting} other {# items waiting}}",
 	"mobile.chrome.destination.inbox": "Inbox",
@@ -7253,6 +7259,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.chip.model_default": "Default",
 	"mobile.session.chip.model_label": "Model, {model}",
 	"mobile.session.chip.model_resume_hint": "Resume this session to change the model",
+	"mobile.session.chip.model_switched": "Switched to {model}",
 	"mobile.session.chip.model_unknown": "Unknown",
 	"mobile.session.chip.model_unrecorded_hint": "This session has not recorded a model",
 	"mobile.session.composer.images_too_large": "Not sent. These photos are too large for this connection. Try fewer or smaller photos.",
@@ -8259,6 +8266,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.chrome.composer.row_usage": { role: "meta", note: "Row label in the composer's More sheet for how much of the model's context window is used; the reading is shown at the other end of the same row. A noun, no colon." },
 	"mobile.chrome.composer.run_settings": { role: "button", note: "Spoken name of the composer's icon-only model-and-effort button (screen readers; never painted). {model} and {effort} are two already-translated phrases, for example 'Model, Opus 5, chosen for this conversation' and 'Effort, High'. Only the joining punctuation and order are translatable: keep model first, use the list separator natural in your language." },
 	"mobile.chrome.composer.run_settings_hint": { role: "help", note: "Screen-reader hint on the composer's model-and-effort button: it opens one sheet listing the models and the reasoning-effort levels. 'Effort' is the same term as mobile.home.picker.effort_title. Imperative, no final full stop." },
+	"mobile.chrome.composer.run_settings_switching": { role: "status", note: "Shown beside the model and effort summary (and read at the end of the composer control's accessible label) while a model or effort change has been picked and the conversation runtime has not confirmed it yet. A short present-tense word with an ellipsis, like the 'Loading…' state." },
 	"mobile.chrome.composer.run_settings_title": { role: "heading", note: "Title of the sheet that holds both the model list and the reasoning-effort levels for a conversation. Use the same words as mobile.home.picker.model_title and mobile.home.picker.effort_title. Short: it is one line on a 320 pt phone." },
 	"mobile.chrome.destination.bell_count": { role: "button", note: "Accessible name of the bell button in the home header when something is waiting: unread updates plus questions the agent is waiting on. {count} is a positive integer; the bell shows a dot, not the number. No final full stop." },
 	"mobile.chrome.destination.inbox": { role: "button", note: "Label under the inbox icon in the sidebar's destinations strip (five equal slots, ~52 pt each, label at 11-12 pt). One short word; the slot truncates anything longer. Opens the notifications inbox." },
@@ -9372,6 +9380,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.chip.model_default": { role: "meta", note: "The model chip when the reader has chosen no model: the computer's configured default is what a start uses. One word, sentence case, no final full stop — it sits in a chip beside the folder name and must stay short enough for a 320 pt row." },
 	"mobile.session.chip.model_label": { role: "meta", note: "Spoken label of a conversation's model (the composer's run-settings button reads it). {model} is the model's name, untranslated. Use the same word for 'model' as mobile.home.chip.model_chosen." },
 	"mobile.session.chip.model_resume_hint": { role: "help", note: "Accessibility hint on the model chip of an ENDED session: the chip shows the model it last ran with but is disabled, because nothing can change a model until the session is resumed. Imperative, no final full stop." },
+	"mobile.session.chip.model_switched": { role: "status", note: "Success line under the composer once the conversation's model has actually switched. {model} is the model's name, untranslated. One short sentence, e.g. 'Switched to Opus 5'. This is visible status copy, not a spoken label." },
 	"mobile.session.chip.model_unknown": { role: "meta", note: "The model chip when the model list could not be read at all. One word, sentence case, no final full stop: the accessible name carries the explanation. Never renders as a model name." },
 	"mobile.session.chip.model_unrecorded_hint": { role: "help", note: "Accessibility hint on the model chip of an ended session when no model was ever recorded; the chip itself shows a dash. A statement, no final full stop." },
 	"mobile.session.composer.images_too_large": { role: "status", note: "The composer stopped the send locally before dispatch because the selected photos exceed the size limit for this connection. Nothing was sent and the photos stay attached. Suggest fewer or smaller photos. Do not imply a network or phone failure, uncertain delivery or an automatic retry." },
@@ -10392,6 +10401,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "السياق",
 		"mobile.chrome.composer.run_settings": "{model}، {effort}",
 		"mobile.chrome.composer.run_settings_hint": "اختيار النموذج وجهد الاستدلال",
+		"mobile.chrome.composer.run_settings_switching": "جارٍ التبديل…",
 		"mobile.chrome.composer.run_settings_title": "النموذج وجهد الاستدلال",
 		"mobile.chrome.destination.bell_count": "{count, plural, zero {الإشعارات، # عناصر بانتظارك} one {الإشعارات، عنصر بانتظارك} two {الإشعارات، عنصران بانتظارك} few {الإشعارات، # عناصر بانتظارك} many {الإشعارات، # عنصرًا بانتظارك} other {الإشعارات، # عنصر بانتظارك}}",
 		"mobile.chrome.destination.inbox": "الوارد",
@@ -11505,6 +11515,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "افتراضي",
 		"mobile.session.chip.model_label": "النموذج، {model}",
 		"mobile.session.chip.model_resume_hint": "استأنف هذه الجلسة لتغيير النموذج",
+		"mobile.session.chip.model_switched": "تم التبديل إلى {model}",
 		"mobile.session.chip.model_unknown": "غير معروف",
 		"mobile.session.chip.model_unrecorded_hint": "لم تسجّل هذه الجلسة أي نموذج",
 		"mobile.session.composer.images_too_large": "لم تُرسل. هذه الصور أكبر من أن يتحملها هذا الاتصال. جرّب عددًا أقل من الصور أو صورًا أصغر حجمًا.",
@@ -12509,6 +12520,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "Contexto",
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "Elige el modelo y el esfuerzo",
+		"mobile.chrome.composer.run_settings_switching": "Cambiando…",
 		"mobile.chrome.composer.run_settings_title": "Modelo y esfuerzo",
 		"mobile.chrome.destination.bell_count": "Notificaciones, {count, plural, one {# elemento en espera} other {# elementos en espera}}",
 		"mobile.chrome.destination.inbox": "Bandeja",
@@ -13622,6 +13634,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "Predeterminado",
 		"mobile.session.chip.model_label": "Modelo, {model}",
 		"mobile.session.chip.model_resume_hint": "Reanuda esta sesión para cambiar el modelo",
+		"mobile.session.chip.model_switched": "Cambiado a {model}",
 		"mobile.session.chip.model_unknown": "Desconocido",
 		"mobile.session.chip.model_unrecorded_hint": "Esta sesión no ha registrado ningún modelo",
 		"mobile.session.composer.images_too_large": "No enviado. Estas fotos son demasiado grandes para esta conexión. Prueba con menos fotos o con fotos más pequeñas.",
@@ -14626,6 +14639,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "Contexte",
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "Choisir le modèle et l’effort",
+		"mobile.chrome.composer.run_settings_switching": "Changement…",
 		"mobile.chrome.composer.run_settings_title": "Modèle et effort",
 		"mobile.chrome.destination.bell_count": "Notifications, {count, plural, one {# élément en attente} many {# d’éléments en attente} other {# éléments en attente}}",
 		"mobile.chrome.destination.inbox": "Boîte",
@@ -15739,6 +15753,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "Par défaut",
 		"mobile.session.chip.model_label": "Modèle, {model}",
 		"mobile.session.chip.model_resume_hint": "Reprenez cette session pour changer de modèle",
+		"mobile.session.chip.model_switched": "Passé à {model}",
 		"mobile.session.chip.model_unknown": "Inconnu",
 		"mobile.session.chip.model_unrecorded_hint": "Cette session n’a enregistré aucun modèle",
 		"mobile.session.composer.images_too_large": "Non envoyé. Ces photos sont trop volumineuses pour cette connexion. Essayez avec moins de photos ou des photos plus légères.",
@@ -16743,6 +16758,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "संदर्भ",
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "मॉडल और प्रयास चुनें",
+		"mobile.chrome.composer.run_settings_switching": "बदला जा रहा है…",
 		"mobile.chrome.composer.run_settings_title": "मॉडल और प्रयास",
 		"mobile.chrome.destination.bell_count": "सूचनाएँ, {count, plural, one {# आइटम प्रतीक्षा में} other {# आइटम प्रतीक्षा में}}",
 		"mobile.chrome.destination.inbox": "इनबॉक्स",
@@ -17856,6 +17872,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "डिफ़ॉल्ट",
 		"mobile.session.chip.model_label": "मॉडल, {model}",
 		"mobile.session.chip.model_resume_hint": "मॉडल बदलने के लिए यह सत्र फिर से शुरू करें",
+		"mobile.session.chip.model_switched": "{model} पर स्विच किया गया",
 		"mobile.session.chip.model_unknown": "अज्ञात",
 		"mobile.session.chip.model_unrecorded_hint": "इस सत्र ने कोई मॉडल दर्ज नहीं किया है",
 		"mobile.session.composer.images_too_large": "नहीं भेजा गया। इस कनेक्शन के लिए इन फ़ोटो का साइज़ बहुत बड़ा है। कम फ़ोटो या छोटे साइज़ की फ़ोटो भेजकर देखें।",
@@ -18860,6 +18877,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "컨텍스트",
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "모델과 추론 강도 선택",
+		"mobile.chrome.composer.run_settings_switching": "전환 중…",
 		"mobile.chrome.composer.run_settings_title": "모델 및 추론 강도",
 		"mobile.chrome.destination.bell_count": "알림, {count, plural, other {대기 중 #개}}",
 		"mobile.chrome.destination.inbox": "알림함",
@@ -19973,6 +19991,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "기본값",
 		"mobile.session.chip.model_label": "모델: {model}",
 		"mobile.session.chip.model_resume_hint": "모델을 변경하려면 이 세션을 재개하세요",
+		"mobile.session.chip.model_switched": "모델 전환 완료: {model}",
 		"mobile.session.chip.model_unknown": "알 수 없음",
 		"mobile.session.chip.model_unrecorded_hint": "이 세션에는 기록된 모델이 없어요",
 		"mobile.session.composer.images_too_large": "전송되지 않았어요. 이 연결로 보내기에는 사진이 너무 커요. 사진 수를 줄이거나 크기가 작은 사진을 선택하세요.",
@@ -20977,6 +20996,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "Contexto",
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "Escolha o modelo e o esforço",
+		"mobile.chrome.composer.run_settings_switching": "Alterando…",
 		"mobile.chrome.composer.run_settings_title": "Modelo e esforço",
 		"mobile.chrome.destination.bell_count": "Notificações, {count, plural, one {# item aguardando} other {# itens aguardando}}",
 		"mobile.chrome.destination.inbox": "Entrada",
@@ -22090,6 +22110,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "Padrão",
 		"mobile.session.chip.model_label": "Modelo, {model}",
 		"mobile.session.chip.model_resume_hint": "Retome esta sessão para alterar o modelo",
+		"mobile.session.chip.model_switched": "Alterado para {model}",
 		"mobile.session.chip.model_unknown": "Desconhecido",
 		"mobile.session.chip.model_unrecorded_hint": "Esta sessão não registrou um modelo",
 		"mobile.session.composer.images_too_large": "Não enviada. Estas fotos são grandes demais para esta conexão. Tente menos fotos ou fotos menores.",
@@ -23094,6 +23115,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "Контекст",
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "Выберите модель и усилие",
+		"mobile.chrome.composer.run_settings_switching": "Переключение…",
 		"mobile.chrome.composer.run_settings_title": "Модель и усилие",
 		"mobile.chrome.destination.bell_count": "Уведомления, {count, plural, one {# элемент ожидает} few {# элемента ожидают} many {# элементов ожидают} other {# элемента ожидают}}",
 		"mobile.chrome.destination.inbox": "Входящие",
@@ -24207,6 +24229,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "По умолчанию",
 		"mobile.session.chip.model_label": "Модель, {model}",
 		"mobile.session.chip.model_resume_hint": "Возобновите этот сеанс, чтобы сменить модель",
+		"mobile.session.chip.model_switched": "Переключено на {model}",
 		"mobile.session.chip.model_unknown": "Неизвестно",
 		"mobile.session.chip.model_unrecorded_hint": "Этот сеанс не сохранил модель",
 		"mobile.session.composer.images_too_large": "Не отправлено. Эти фото слишком велики для текущего подключения. Попробуйте отправить меньше фото или выбрать фото поменьше.",
@@ -25211,6 +25234,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "Контекст",
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "Виберіть модель і рівень міркування",
+		"mobile.chrome.composer.run_settings_switching": "Перемикання…",
 		"mobile.chrome.composer.run_settings_title": "Модель і рівень міркування",
 		"mobile.chrome.destination.bell_count": "Сповіщення, {count, plural, one {# елемент очікує} few {# елементи очікують} many {# елементів очікують} other {# елемента очікує}}",
 		"mobile.chrome.destination.inbox": "Вхідні",
@@ -26324,6 +26348,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "Типова",
 		"mobile.session.chip.model_label": "Модель, {model}",
 		"mobile.session.chip.model_resume_hint": "Поновіть цю сесію, щоб змінити модель",
+		"mobile.session.chip.model_switched": "Перемкнено на {model}",
 		"mobile.session.chip.model_unknown": "Невідомо",
 		"mobile.session.chip.model_unrecorded_hint": "Для цієї сесії модель не записано",
 		"mobile.session.composer.images_too_large": "Не надіслано. Ці фото завеликі для цього підключення. Спробуйте менше фото або менших розмірів.",
@@ -27328,6 +27353,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "سیاق",
 		"mobile.chrome.composer.run_settings": "{model}، {effort}",
 		"mobile.chrome.composer.run_settings_hint": "ماڈل اور استدلال کی شدت منتخب کریں",
+		"mobile.chrome.composer.run_settings_switching": "تبدیل ہو رہا ہے…",
 		"mobile.chrome.composer.run_settings_title": "ماڈل اور استدلال کی شدت",
 		"mobile.chrome.destination.bell_count": "اطلاعات، {count, plural, one {# آئٹم انتظار میں} other {# آئٹم انتظار میں}}",
 		"mobile.chrome.destination.inbox": "ان باکس",
@@ -28441,6 +28467,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "ڈیفالٹ",
 		"mobile.session.chip.model_label": "ماڈل، {model}",
 		"mobile.session.chip.model_resume_hint": "ماڈل بدلنے کے لیے یہ سیشن دوبارہ شروع کریں",
+		"mobile.session.chip.model_switched": "ماڈل {model} پر تبدیل ہو گیا",
 		"mobile.session.chip.model_unknown": "نامعلوم",
 		"mobile.session.chip.model_unrecorded_hint": "اس سیشن نے کوئی ماڈل درج نہیں کیا",
 		"mobile.session.composer.images_too_large": "نہیں بھیجا گیا۔ اس کنکشن کے لیے ان تصاویر کا سائز بہت بڑا ہے۔ کم تصاویر یا چھوٹے سائز کی تصاویر بھیج کر دیکھیں۔",
@@ -29445,6 +29472,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "Ngữ cảnh",
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "Chọn mô hình và mức suy luận",
+		"mobile.chrome.composer.run_settings_switching": "Đang chuyển…",
 		"mobile.chrome.composer.run_settings_title": "Mô hình và mức suy luận",
 		"mobile.chrome.destination.bell_count": "Thông báo, {count, plural, other {# mục đang chờ}}",
 		"mobile.chrome.destination.inbox": "Hộp thư",
@@ -30558,6 +30586,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "Mặc định",
 		"mobile.session.chip.model_label": "Mô hình, {model}",
 		"mobile.session.chip.model_resume_hint": "Tiếp tục phiên này để đổi mô hình",
+		"mobile.session.chip.model_switched": "Đã chuyển sang {model}",
 		"mobile.session.chip.model_unknown": "Không rõ",
 		"mobile.session.chip.model_unrecorded_hint": "Phiên này chưa ghi lại mô hình nào",
 		"mobile.session.composer.images_too_large": "Chưa gửi. Dung lượng ảnh đã chọn vượt quá giới hạn của kết nối này. Thử gửi ít ảnh hơn hoặc chọn ảnh có dung lượng nhỏ hơn.",
@@ -31562,6 +31591,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.row_usage": "上下文",
 		"mobile.chrome.composer.run_settings": "{model}，{effort}",
 		"mobile.chrome.composer.run_settings_hint": "选择模型和推理强度",
+		"mobile.chrome.composer.run_settings_switching": "正在切换……",
 		"mobile.chrome.composer.run_settings_title": "模型和推理强度",
 		"mobile.chrome.destination.bell_count": "通知，{count, plural, other {# 项待处理}}",
 		"mobile.chrome.destination.inbox": "收件箱",
@@ -32675,6 +32705,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_default": "默认",
 		"mobile.session.chip.model_label": "模型，{model}",
 		"mobile.session.chip.model_resume_hint": "恢复此会话以更改模型",
+		"mobile.session.chip.model_switched": "已切换到{model}",
 		"mobile.session.chip.model_unknown": "未知",
 		"mobile.session.chip.model_unrecorded_hint": "此会话未记录模型",
 		"mobile.session.composer.images_too_large": "未发送。这些照片太大，无法通过当前连接发送。试试少选几张，或选择更小的照片。",

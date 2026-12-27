@@ -970,10 +970,11 @@ describe("stored session model intent through the real composer", () => {
 	/* The live half of the same report, as a HOOK guard: the dropped press lived
 	 * in the session screen (`composer.sending` gate, pinned gone by
 	 * `run-settings-wiring.test.ts`), so this passes on the base too. It pins that
-	 * the lane itself never grows such a gate — a live pick is a `defer_ok`
-	 * switch the runtime orders on its own switch lane, so it goes out even
-	 * while a steer is still unanswered. */
-	it("a live pick goes out while a steer is still in flight", async () => {
+	 * the lane itself never grows such a gate — a live pick is queued and its
+	 * optimistic chip moves at once. And since issue #590 it dispatches on the
+	 * per-session command chain: behind an in-flight steer it reaches the wire
+	 * only once the steer's reply has settled, never interleaved with it. */
+	it("a live pick moves its chip at once but dispatches only after an in-flight steer settles", async () => {
 		storedSettings = true;
 		let answer!: () => void;
 		const calls: Record<string, unknown>[] = [];
@@ -996,19 +997,41 @@ describe("stored session model intent through the real composer", () => {
 		await act(async () => c().send());
 		await settle();
 		expect(c().sending).toBe(true);
-		await act(async () => storedModel.selectModel(model));
-		await act(async () => storedModel.selectEffort("high", model));
+		let selectingModel!: Promise<void>;
+		let selectingEffort!: Promise<void>;
+		await act(async () => {
+			selectingModel = storedModel.selectModel(model);
+			await Promise.resolve();
+		});
+		// The optimistic selection is immediate; the wire is still the steer only.
+		expect(storedModel.optimisticModel).toEqual(model);
+		expect(calls.map((call) => call.op)).toEqual(["steer"]);
+		await act(async () => {
+			selectingEffort = storedModel.selectEffort("high", model);
+			await Promise.resolve();
+		});
+		expect(storedModel.optimisticEffort).toBe("high");
+		expect(calls.map((call) => call.op)).toEqual(["steer"]);
+		await act(async () => answer());
+		await settle();
 		expect(calls.map((call) => call.op)).toEqual([
 			"steer",
 			"set_model",
 			"set_effort",
 		]);
-		expect(calls[1]).toMatchObject({ defer_ok: true, model_id: "model-a" });
-		expect(calls[2]).toMatchObject({ defer_ok: true, effort: "high" });
-		expect(storedModel.optimisticModel).toEqual(model);
-		expect(storedModel.optimisticEffort).toBe("high");
-		await act(async () => answer());
-		await settle();
+		expect(calls[1]).toMatchObject({
+			defer_ok: true,
+			request_id: expect.any(String),
+			model_id: "model-a",
+		});
+		expect(calls[2]).toMatchObject({
+			defer_ok: true,
+			request_id: expect.any(String),
+			effort: "high",
+		});
+		await act(async () => {
+			await Promise.all([selectingModel, selectingEffort]);
+		});
 	});
 });
 

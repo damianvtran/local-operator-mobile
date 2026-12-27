@@ -31,6 +31,7 @@
 	"mobile.chrome.composer.run_settings": "{model}، {effort}",
 	"mobile.chrome.composer.run_settings_hint": "اختيار النموذج وجهد الاستدلال",
 	"mobile.chrome.composer.run_settings_title": "النموذج وجهد الاستدلال",
+	"mobile.chrome.composer.run_settings_switching": "جارٍ التبديل…",
 	"mobile.chrome.composer.row_folder": "المجلد",
 	"mobile.chrome.composer.row_identity": "وكيل أو فريق",
 	"mobile.chrome.destination.bell_count": "{count, plural, zero {الإشعارات، # عناصر بانتظارك} one {الإشعارات، عنصر بانتظارك} two {الإشعارات، عنصران بانتظارك} few {الإشعارات، # عناصر بانتظارك} many {الإشعارات، # عنصرًا بانتظارك} other {الإشعارات، # عنصر بانتظارك}}"
