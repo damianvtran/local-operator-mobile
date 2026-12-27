@@ -328,6 +328,15 @@ describe("the composer's keyboard handlers run on the UI runtime", () => {
 		}
 	});
 
+	it("publishes nothing when the host passes no onMeasure (the Home composer)", () => {
+		/* Home renders <Composer> with no `onMeasure`/`onLift`/`limit` (home.tsx);
+		 *  `publishBox` must return before any host state is touched, so a Home
+		 *  composer cannot be held by session-only ceiling bookkeeping. */
+		expect(componentText).toContain(
+			"const publishBox = useCallback(() => { if (!onMeasure) return;",
+		);
+	});
+
 	it("publishes the settled box against the lift's own state, not a JS copy", () => {
 		expect(componentText).toContain(
 			"if (keyboardOverlap !== Math.round(motionState.value.overlap)) return;",

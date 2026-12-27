@@ -507,6 +507,45 @@ describe("keyboardMotionHandlers", () => {
 		s.onInteractive(height(210));
 		expect(s.offset.value).toBe(210);
 	});
+
+	it("a host with no lift bookkeeping (the Home composer) recovers a stuck lift on the terminal hide", () => {
+		/* The operator's 2026-12-26 screenshot is the Home composer that ADOPTED a
+		 *  running session: `<Composer>` there gets no `onMeasure`/`onLift`/`limit`
+		 *  (home.tsx), so `holdLift` and `publishSoon` have no host to tell. The
+		 *  lift is left ~336 pt up with the keyboard gone; its recovery must not
+		 *  depend on a host callback. Both are no-ops here, as they are on Home. */
+		const keyboardOffset = { value: 336 };
+		const motionState = { value: { ...KEYBOARD_MOTION_IDLE, overlap: 336 } };
+		const { applyFrame, controller } = keyboardMotionHandlers({
+			keyboardOffset,
+			motionState,
+			ios: true,
+			reducedMotion: false,
+			cancelAnimation: () => undefined,
+			withTiming: (to) => to,
+			runOnJS: (fn) => (revision) => fn(revision),
+			holdLift: () => undefined,
+			publishSoon: () => undefined,
+		});
+		controller.onStart(height(0));
+		controller.onMove(height(40));
+		applyFrame({ visible: false, overlap: 0, duration: 200 });
+		expect(keyboardOffset.value).toBe(0);
+		// The hide motion's own late frames cannot re-lift the dock.
+		controller.onMove(height(68));
+		controller.onEnd(height(394));
+		expect(keyboardOffset.value).toBe(0);
+		// A fresh keyboard is still honoured on the same host.
+		controller.onStart(height(336));
+		controller.onMove(height(180));
+		controller.onEnd(height(336));
+		expect(keyboardOffset.value).toBe(336);
+		expect(motionState.value).toMatchObject({
+			owner: "idle",
+			overlap: 0,
+			destination: 336,
+		});
+	});
 });
 
 describe("a lagging JS thread (two-runtime replay of the composer)", () => {
