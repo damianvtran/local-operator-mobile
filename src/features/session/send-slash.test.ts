@@ -93,6 +93,10 @@ describe("a tapped slash command is sent like any other send", () => {
 		 *  re-adds a notice effect must fail this spy even before typecheck. */
 		const setNotice = vi.fn();
 		const e = recordingEffects();
+		/* Bound to a variable first so TypeScript's fresh-literal excess-property
+		 *  check does not reject the extra spy prop; structural typing then admits
+		 *  it and proves at runtime that nothing calls it. */
+		const effects = { ...e.effects, setNotice };
 		const sent = await sendSlashCommand({
 			client: {
 				command: async () => ({
@@ -102,7 +106,7 @@ describe("a tapped slash command is sent like any other send", () => {
 			},
 			sessionId: "s1",
 			request: { command: "model", args: "deepseek/deepseek-flash" },
-			effects: { ...e.effects, setNotice },
+			effects,
 		});
 		expect(sent).toBe(true);
 		expect(setNotice).not.toHaveBeenCalled();
@@ -111,6 +115,7 @@ describe("a tapped slash command is sent like any other send", () => {
 
 		// Refusal still speaks on the error line (and keeps the draft).
 		const refusalRun = recordingEffects();
+		const refusalEffects = { ...refusalRun.effects, setNotice };
 		const refused = await sendSlashCommand({
 			client: {
 				command: async () => ({
@@ -121,7 +126,7 @@ describe("a tapped slash command is sent like any other send", () => {
 			},
 			sessionId: "s1",
 			request: { command: "model", args: "bad" },
-			effects: { ...refusalRun.effects, setNotice },
+			effects: refusalEffects,
 		});
 		expect(refused).toBe(false);
 		expect(setNotice).not.toHaveBeenCalled();

@@ -697,7 +697,10 @@ describe("touch feedback on a model row tap", () => {
 
 	it("never ticks for a disconnected model row or an effort rung", () => {
 		presses.clear();
-		const offline = { ...MODELS[1], connected: false };
+		const offline: ModelEntry = {
+			...model("claude-haiku-4-5", "Haiku 4.5"),
+			connected: false,
+		};
 		const html = draw({ models: [MODELS[0], offline] });
 		expect(optionRowMarkup(html, "claude-haiku-4-5")).toContain("disabled");
 
