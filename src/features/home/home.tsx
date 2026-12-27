@@ -1,4 +1,5 @@
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { Bell, BellDot } from "lucide-react-native";
 import {
 	useCallback,
@@ -763,6 +764,7 @@ export default function Home({
 		cloudAvailable,
 		capacity: cloudCapacity,
 		client: cloudClient,
+		refresh: refreshCloudCapacity,
 	} = useCloudCapacity();
 	const { radientAccountId } = useConnection();
 	const hasPairedComputer =
@@ -785,11 +787,9 @@ export default function Home({
 	});
 	const [cloudSpeedOpen, setCloudSpeedOpen] = useState(false);
 	const [cloudStarting, setCloudStarting] = useState(false);
-	const [cloudRefusal, setCloudRefusal] = useState<{
-		remedy: string;
-		remedyLabel: string | null;
-		remedyUrl: string | null;
-	} | null>(null);
+	const [cloudRefusal, setCloudRefusal] = useState<ReturnType<
+		typeof cloudRefusalCopy
+	> | null>(null);
 	const pendingFallbackRef = useRef<{
 		text: string;
 		onAccepted?: () => void;
@@ -1343,12 +1343,7 @@ export default function Home({
 		} catch (cause) {
 			const refusalCopy = cloudRefusalCopy(cause);
 			if (!refusalCopy.silent) {
-				setCloudRefusal({
-					remedy: refusalCopy.remedy,
-					remedyLabel: refusalCopy.remedyLabel,
-					remedyUrl: refusalCopy.remedyUrl,
-				});
-				setComposerError(refusalCopy.message);
+				setCloudRefusal(refusalCopy);
 			}
 		} finally {
 			setCloudStarting(false);
@@ -1718,26 +1713,65 @@ export default function Home({
 						/>
 					</View>
 				) : null}
-				{cloudRefusal !== null && cloudRefusal.remedyLabel !== null ? (
-					<View className="flex-row flex-wrap gap-2 px-4 pt-2">
-						<Button
-							size="sm"
-							variant="outline"
-							label={cloudRefusal.remedyLabel}
-							onPress={() => {
-								if (
-									(cloudRefusal.remedy === "add_credits" ||
-										cloudRefusal.remedy === "open_billing") &&
-									cloudRefusal.remedyUrl !== null
-								) {
-									void Linking.openURL(cloudRefusal.remedyUrl);
-									return;
-								}
-								setCloudRefusal(null);
-								sendFromHome(voice, send);
-							}}
-							testID="cloud-home-remedy-action"
-						/>
+				{cloudRefusal !== null &&
+				!cloudRefusal.silent &&
+				cloudRefusal.message !== "" ? (
+					/* Every typed cloud refusal states its own copy (even remedies with no
+					 * CTA, e.g. run_limit), never raw server prose; billing opens an in-app
+					 * WebBrowser sheet so returning re-reads capacity without losing draft. */
+					<View className="gap-1 px-4 pt-2" testID="cloud-home-refusal">
+						<Alert
+							severity="error"
+							action={
+								cloudRefusal.remedyLabel !== null
+									? {
+											label: cloudRefusal.remedyLabel,
+											onPress: () => {
+												if (
+													(cloudRefusal.remedy === "add_credits" ||
+														cloudRefusal.remedy === "open_billing") &&
+													cloudRefusal.remedyUrl !== null
+												) {
+													void WebBrowser.openBrowserAsync(
+														cloudRefusal.remedyUrl,
+													);
+													return;
+												}
+												if (cloudRefusal.remedy === "sign_in") {
+													setCloudRefusal(null);
+													router.push("/welcome");
+													return;
+												}
+												void (async () => {
+													await refreshCloudCapacity(true);
+													setCloudRefusal(null);
+													sendFromHome(voice, send);
+												})();
+											},
+											testID: "cloud-home-remedy-action",
+										}
+									: undefined
+							}
+							testID="cloud-home-refusal-alert"
+						>
+							{cloudRefusal.message}
+						</Alert>
+						{cloudRefusal.remedy === "add_credits" ||
+						cloudRefusal.remedy === "open_billing" ? (
+							<Button
+								size="sm"
+								variant="quiet"
+								label={t("mobile.cloud_session.remedy.try_again")}
+								onPress={() => {
+									void (async () => {
+										await refreshCloudCapacity(true);
+										setCloudRefusal(null);
+										sendFromHome(voice, send);
+									})();
+								}}
+								testID="cloud-home-refusal-check-again"
+							/>
+						) : null}
 					</View>
 				) : null}
 				{startup.parked.map((owner) => (
