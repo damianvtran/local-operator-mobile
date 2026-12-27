@@ -149,6 +149,9 @@ vi.mock("./account-card", () => ({ AccountCard: Nothing }));
 vi.mock("./account-routing-section", () => ({
 	AccountRoutingSection: Nothing,
 }));
+vi.mock("./cloud-settings-section", () => ({
+	CloudSettingsSection: Nothing,
+}));
 vi.mock("./guard-section", () => ({ GuardSection: Nothing }));
 vi.mock("./location-settings-section", () => ({
 	LocationSettingsSection: Nothing,

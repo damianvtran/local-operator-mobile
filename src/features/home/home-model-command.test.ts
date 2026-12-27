@@ -4,7 +4,7 @@ import { RelayEndpoints, RelayHttpClient } from "@/relay";
 import { homeSendDisabled, routeHomeModel } from "./home-model-command";
 
 const HOME_PRIMARY_RULE =
-	/disabled: homeSendDisabled\(\{\s*unconfirmed,\s*heldQueue,\s*draft,\s*imageCount: images\.length,\s*\}\),/;
+	/disabled: homeSendDisabled\(\{\s*unconfirmed,\s*heldQueue,\s*draft,\s*imageCount: images\.length,\s*connected: connected && !authBlocked && !offline,\s*canCloudStart,\s*\}\),/;
 const MODEL_BEFORE_START =
 	/if \(modelSwitch\.send\(images\.length > 0\)\) return;[\s\S]*?startup\.send\(/;
 
@@ -187,5 +187,85 @@ describe("Home's send while a start is unconfirmed over a held queue", () => {
 		const home = readFileSync(new URL("./home.tsx", import.meta.url), "utf8");
 		expect(home).toMatch(HOME_PRIMARY_RULE);
 		expect(home).toMatch(MODEL_BEFORE_START);
+	});
+});
+
+describe("homeSendDisabled connected / canCloudStart matrix (P8, RFC §7.3 MAJOR-6)", () => {
+	const base = {
+		unconfirmed: false,
+		heldQueue: false,
+		draft: "hello cloud",
+		imageCount: 0,
+	};
+
+	it("keeps omitted-connected callers on legacy behaviour", () => {
+		expect(homeSendDisabled(base)).toBe(false);
+	});
+
+	it("blocks connected:false only when canCloudStart is false", () => {
+		expect(
+			homeSendDisabled({ ...base, connected: false, canCloudStart: false }),
+		).toBe(true);
+		expect(
+			homeSendDisabled({ ...base, connected: false, canCloudStart: true }),
+		).toBe(false);
+		expect(
+			homeSendDisabled({ ...base, connected: true, canCloudStart: false }),
+		).toBe(false);
+	});
+
+	it("empty draft or whitespace-only draft stays disabled even when canCloudStart is true", () => {
+		expect(
+			homeSendDisabled({
+				...base,
+				draft: "",
+				imageCount: 0,
+				connected: true,
+				canCloudStart: true,
+			}),
+		).toBe(true);
+		expect(
+			homeSendDisabled({
+				...base,
+				draft: "   ",
+				imageCount: 0,
+				connected: true,
+				canCloudStart: true,
+			}),
+		).toBe(true);
+		// An image-only draft has non-empty content gate, but canCloudStart=false (cloud v1 text-only) blocks when disconnected.
+		expect(
+			homeSendDisabled({
+				...base,
+				draft: "",
+				imageCount: 1,
+				connected: false,
+				canCloudStart: false,
+			}),
+		).toBe(true);
+	});
+
+	it("unconfirmed && heldQueue non-bare command stays blocked even with canCloudStart", () => {
+		const heldState = {
+			unconfirmed: true,
+			heldQueue: true,
+			connected: true,
+			canCloudStart: true,
+		};
+		expect(
+			homeSendDisabled({ ...heldState, draft: "fix tests", imageCount: 0 }),
+		).toBe(true);
+		// Bare `/model` exception survives when unconfirmed && heldQueue.
+		expect(
+			homeSendDisabled({ ...heldState, draft: "/model", imageCount: 0 }),
+		).toBe(false);
+		// authBlocked/offline caller computes connected:false into input.
+		expect(
+			homeSendDisabled({
+				...base,
+				connected: false,
+				canCloudStart: false,
+			}),
+		).toBe(true);
 	});
 });

@@ -31,6 +31,8 @@ import {
 	readStoredRadientAccount,
 } from "@/features/auth/tunnel-storage";
 import { webRelayNameOverride } from "@/features/auth/web-relay-name";
+import { useCloudTargetStore } from "@/features/cloud-target/cloud-target-store";
+import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
 import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import {
@@ -51,7 +53,7 @@ import { CONTROL_HEIGHTS, TYPE_STEPS } from "@/ui/tokens.gen";
  */
 
 /** The entry state from the store, read the way every other surface reads it. */
-export function useComputerEntry(): ComputerEntry {
+export function useComputerEntry(cloudSelected = false): ComputerEntry {
 	const computers = useConnectionState((state) => state.discoveredComputers);
 	const tunnelId = useConnectionState((state) => state.tunnelId);
 	const route = useConnectionState((state) => state.route);
@@ -93,6 +95,7 @@ export function useComputerEntry(): ComputerEntry {
 		};
 	}, [route, phase, computerId, hidden]);
 	const entry = computerEntry({
+		cloudSelected,
 		computers,
 		tunnelId,
 		route,
@@ -265,7 +268,11 @@ export function HeaderComputerChip({
 	 *  caller owns the yield rule (narrow phones, large text). */
 	brandMark?: boolean;
 }) {
-	const entry = useComputerEntry();
+	const preferredCloud = useCloudTargetStore(
+		(s) => s.machine.preferredNewChatTarget.kind === "cloud",
+	);
+	const { cloudAvailable } = useCloudCapacity();
+	const entry = useComputerEntry(preferredCloud && cloudAvailable);
 	const { open } = useComputerSwitcher();
 	const { effectiveScale } = useTextScale();
 	const [nameWidth, setNameWidth] = useState(0);

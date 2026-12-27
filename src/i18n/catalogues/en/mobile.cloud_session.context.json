@@ -1,0 +1,290 @@
+{
+	"mobile.cloud_session.allowance.exhausted": {
+		"role": "status",
+		"note": " Placeholders: {rate} is interpolated by the app (do not translate the name). Placeholders: {rate} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.allowance.mixed": {
+		"role": "status",
+		"note": " Placeholders: {hours} is interpolated by the app (do not translate the name)., {rate} is interpolated by the app (do not translate the name). Placeholders: {hours} is interpolated by the app (do not translate the name)., {rate} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.allowance.model_note": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.allowance.remaining": {
+		"role": "status",
+		"note": " Placeholders: {hours} is interpolated by the app (do not translate the name). Placeholders: {hours} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.allowance.reset": {
+		"role": "help",
+		"note": " Placeholders: {date} is interpolated by the app (do not translate the name). Placeholders: {date} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.allowance.title": {
+		"role": "heading",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.compute.default_hint": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.compute.new_chat": {
+		"role": "help",
+		"note": " Placeholders: {speed} is interpolated by the app (do not translate the name). Placeholders: {speed} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.compute.next_wake": {
+		"role": "help",
+		"note": " Long-press row menu label: compute speed applies on next wake, never mutates a running session mid-chat."
+	},
+	"mobile.cloud_session.delete_confirm.body": {
+		"role": "confirm",
+		"note": "Confirmation dialog body before deleting a cloud session; explains that cloud compute stops. Never mentions refunds."
+	},
+	"mobile.cloud_session.fallback.ask_body": {
+		"role": "help",
+		"note": " Placeholders: {computer} is interpolated by the app (do not translate the name)., {mode} is interpolated by the app (do not translate the name). Placeholders: {computer} is interpolated by the app (do not translate the name)., {mode} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.fallback.body": {
+		"role": "help",
+		"note": " Placeholders: {computer} is interpolated by the app (do not translate the name). Placeholders: {computer} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.fallback.connecting": {
+		"role": "help",
+		"note": " Placeholders: {computer} is interpolated by the app (do not translate the name). Placeholders: {computer} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.fallback.switch": {
+		"role": "button",
+		"note": " One-tap undo on an unsent draft only; moves the unsent draft back to the named local computer. Placeholders: {computer} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.fallback.switchback": {
+		"role": "button",
+		"note": " Placeholders: {computer} is interpolated by the app (do not translate the name). Placeholders: {computer} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.fallback.switching": {
+		"role": "button",
+		"note": " Placeholders: {computer} is interpolated by the app (do not translate the name). Placeholders: {computer} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.fallback.title": {
+		"role": "heading",
+		"note": " Persistent banner title when a chat fell back to Radient Cloud at Faster speed. 'Radient Cloud' stays untranslated."
+	},
+	"mobile.cloud_session.fallback.use_now": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.fallback.wait_local": {
+		"role": "button",
+		"note": " Secondary action and Settings 'Keep waiting' policy option; reused everywhere 'Keep waiting' appears so no duplicate value exists."
+	},
+	"mobile.cloud_session.fallback.your_computer": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.images.unsupported": {
+		"role": "status",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.name": {
+		"role": "heading",
+		"note": "Section title and brand name of the cloud compute target. 'Radient Cloud' is a product name and stays untranslated."
+	},
+	"mobile.cloud_session.onboarding.card_body": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.onboarding.connect_cta": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.onboarding.dismiss": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.onboarding.dismiss_label": {
+		"role": "button",
+		"note": " Accessibility label for the close icon that dismisses the zero-device connect-a-computer suggestion card."
+	},
+	"mobile.cloud_session.onboarding.headline": {
+		"role": "heading",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.onboarding.local_body": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.onboarding.local_title": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.refusal.attestation_unavailable": {
+		"role": "status",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.refusal.billing_exhausted_running": {
+		"role": "status",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.refusal.billing_inactive": {
+		"role": "status",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.refusal.budget_scope": {
+		"role": "status",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.refusal.capacity_unavailable": {
+		"role": "status",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.refusal.generic": {
+		"role": "status",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.refusal.insufficient_credits": {
+		"role": "status",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.refusal.not_configured": {
+		"role": "status",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.refusal.preview_not_enabled": {
+		"role": "status",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.refusal.run_limit": {
+		"role": "status",
+		"note": " Placeholders: {limit} is interpolated by the app (do not translate the name). Placeholders: {limit} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.refusal.try_again_later": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.remedy.add_credits": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.remedy.try_again": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.row.new_chat_subtitle": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.row.on": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.row.starting": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.settings.compute_label": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.settings.idle_label": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.settings.idle_option": {
+		"role": "meta",
+		"note": " Placeholders: {minutes} is interpolated by the app (do not translate the name). Placeholders: {minutes} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.settings.idle_template": {
+		"role": "help",
+		"note": " Placeholders: {minutes} is interpolated by the app (do not translate the name). Placeholders: {minutes} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.settings.policy_ask": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.settings.policy_auto": {
+		"role": "button",
+		"note": " Default option for the unreachable-computer policy; '(default)' is stated in the context note only, never in the label."
+	},
+	"mobile.cloud_session.settings.spot_fallback_help": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.settings.spot_fallback_label": {
+		"role": "help",
+		"note": " Fallback switch label: opt-in only, off by default; mentions Faster hourly billing explicitly."
+	},
+	"mobile.cloud_session.settings.unreachable_label": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.starting.body": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.starting.cancel": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.starting.estimate": {
+		"role": "help",
+		"note": " Placeholders: {seconds} is interpolated by the app (do not translate the name). Placeholders: {seconds} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.starting.overdue": {
+		"role": "help",
+		"note": " Placeholders: {seconds} is interpolated by the app (do not translate the name). Placeholders: {seconds} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.starting.title": {
+		"role": "heading",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.switcher.section": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.tier.billing_note": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.tier.cheaper_desc": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.tier.cheaper_rate": {
+		"role": "help",
+		"note": " Omit entirely when the server sends no price; never render a zero rate. {rate} is an already-formatted price string like '$0.04'. Placeholders: {rate} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.tier.cheaper_title": {
+		"role": "button",
+		"note": " Compute speed choice mapped to spot capacity. 'Cheaper' is a comparative label, not the tier id."
+	},
+	"mobile.cloud_session.tier.faster_desc": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.tier.faster_rate": {
+		"role": "help",
+		"note": " Omit entirely when the server sends no price; never render a zero rate. {rate} is an already-formatted price string like '$0.13'. Placeholders: {rate} is interpolated by the app (do not translate the name)."
+	},
+	"mobile.cloud_session.tier.faster_title": {
+		"role": "button",
+		"note": " Compute speed choice mapped to on-demand capacity. 'Faster' is a comparative label, not the tier id."
+	},
+	"mobile.cloud_session.workspace.clone": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.workspace.download": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.workspace.empty": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.workspace.label": {
+		"role": "help",
+		"note": " Radient Cloud mobile copy."
+	},
+	"mobile.cloud_session.workspace.upload": {
+		"role": "button",
+		"note": " Radient Cloud mobile copy."
+	}
+}

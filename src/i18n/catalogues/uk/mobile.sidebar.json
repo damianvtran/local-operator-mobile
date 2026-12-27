@@ -61,7 +61,7 @@
 	"mobile.sidebar.empty.no_route_headline": "Жодного комп’ютера ще не підключено.",
 	"mobile.sidebar.empty.no_route_next": "Цей застосунок керує сесіями на вашому комп’ютері, тож спершу потрібен комп’ютер.",
 	"mobile.sidebar.empty.none_headline": "Сесій поки немає.",
-	"mobile.sidebar.empty.none_next": "Сесія — це одна розмова з агентом на вашому комп’ютері. Почніть її, і вона з’явиться тут.",
+	"mobile.sidebar.empty.none_next": "Сеанс — це одна розмова. Почніть його, і він з'явиться тут.",
 	"mobile.sidebar.row.on_device": "На {device}",
 	"mobile.sidebar.row_status.approval": "схвалення",
 	"mobile.sidebar.row_status.question": "питання",
@@ -77,5 +77,7 @@
 	"mobile.sidebar.row_label.pinned": "закріплено",
 	"mobile.sidebar.row_label.on_device": "на {device}",
 	"mobile.sidebar.row_label.open": "відкрито",
-	"mobile.sidebar.row_label.join": "{first}, {second}"
+	"mobile.sidebar.row_label.join": "{first}, {second}",
+	"mobile.sidebar.empty.no_route_cloud_headline": "Ваші чати в Radient Cloud",
+	"mobile.sidebar.empty.no_route_cloud_next": "Почніть чат нижче або підключіть комп'ютер, щоб запускати на власній машині."
 }

@@ -61,7 +61,7 @@
 	"mobile.sidebar.empty.no_route_headline": "尚未连接电脑。",
 	"mobile.sidebar.empty.no_route_next": "此应用操控的是你自己电脑上的会话，因此需要先连接一台电脑。",
 	"mobile.sidebar.empty.none_headline": "还没有会话。",
-	"mobile.sidebar.empty.none_next": "会话就是你与电脑上智能体的一次对话。开始一个会话后，它就会显示在这里。",
+	"mobile.sidebar.empty.none_next": "一个会话就是一次对话。开始一个会话，它就会显示在这里。",
 	"mobile.sidebar.row.on_device": "在{device}上",
 	"mobile.sidebar.row_status.approval": "待审批",
 	"mobile.sidebar.row_status.question": "待回答",
@@ -77,5 +77,7 @@
 	"mobile.sidebar.row_label.pinned": "已置顶",
 	"mobile.sidebar.row_label.on_device": "在{device}上",
 	"mobile.sidebar.row_label.open": "当前已打开",
-	"mobile.sidebar.row_label.join": "{first}，{second}"
+	"mobile.sidebar.row_label.join": "{first}，{second}",
+	"mobile.sidebar.empty.no_route_cloud_headline": "你的对话都在 Radient Cloud 上",
+	"mobile.sidebar.empty.no_route_cloud_next": "在下方开始对话，或连接一台电脑以在你自己的设备上运行。"
 }

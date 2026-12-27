@@ -23,6 +23,11 @@ import {
 	useListState,
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
+import { isCloudListRow } from "@/features/cloud-session/cloud-row-model";
+import {
+	cloudSessionListStore,
+	findCloudSummary,
+} from "@/features/cloud-session/cloud-session-list";
 import { FolderPicker } from "@/features/home/home-pickers";
 import {
 	effortLabel,
@@ -281,10 +286,11 @@ function contextFact(
  * express a state the rule forbids.
  */
 export default function SessionRoute() {
-	const { id, remote, owner } = useLocalSearchParams<{
+	const { id, remote, owner, cloud } = useLocalSearchParams<{
 		id: string;
 		remote?: string;
 		owner?: string;
+		cloud?: string;
 	}>();
 	const row = useListState((state) =>
 		state.sessions.find((session) => session.session_id === id),
@@ -293,12 +299,15 @@ export default function SessionRoute() {
 	const sawLiveList = useListState((state) => state.liveFrameAt !== null);
 	// Keep a remote URL hint until the relay has supplied a list. Cached
 	// locality cannot admit a recalled conversation through the remote gate.
+	const isCloudRoute =
+		(cloud as string | undefined) === "1" ||
+		(row !== undefined && isCloudListRow(row));
 	const remoteRoute =
 		(remote === "1" && !sawLiveList) || remoteConversationOf(row, remote);
 	return (
 		<RemoteSessionGate
 			key={`${generation}:${id}:${owner ?? ""}`}
-			remote={remoteRoute}
+			remote={remoteRoute && !isCloudRoute}
 		>
 			<Session />
 		</RemoteSessionGate>
@@ -306,10 +315,11 @@ export default function SessionRoute() {
 }
 
 function Session() {
-	const { id, remote, owner } = useLocalSearchParams<{
+	const { id, remote, owner, cloud } = useLocalSearchParams<{
 		id: string;
 		remote?: string;
 		owner?: string;
+		cloud?: string;
 	}>();
 	/* Called for the SUBSCRIPTION only (as in move-sheet.tsx): this screen renders
 	 *  `t()` copy and `remoteDeviceLabel`'s translated fallback at render time, and
@@ -339,7 +349,11 @@ function Session() {
 	const [tagsOpen, setTagsOpen] = useState(false);
 
 	const focused = useIsFocused();
-	const runtime = useSessionRuntime(sessionId, focused);
+	const isCloudRoute =
+		cloud === "1" || (listRow !== undefined && isCloudListRow(listRow));
+	const runtime = useSessionRuntime(sessionId, focused, {
+		cloud: isCloudRoute,
+	});
 	const provisional = useStartup(null, sessionId);
 	const provisionalEditor =
 		provisional.coordinator === null
@@ -365,20 +379,25 @@ function Session() {
 	const checklist = useSessionChecklist(
 		sessionId,
 		runtime.source,
-		focused && !remoteConversation,
+		focused && !remoteConversation && !isCloudRoute,
 	);
 	const teamOwner = useLiveTeamOwner(sessionId, runtime, "listed");
 	const capabilities = useMemo(
-		() => sessionCapabilities(relayCapabilities, remoteConversation),
-		[relayCapabilities, remoteConversation],
+		() =>
+			sessionCapabilities(
+				relayCapabilities,
+				remoteConversation || isCloudRoute,
+			),
+		[relayCapabilities, remoteConversation, isCloudRoute],
 	);
 	/* Which controls this conversation may offer: everything for a local one; for
 	 *  a remote one only the ops the relay forwards (`remote-controls.ts`, review
 	 *  round 1 R1-1/U2). Read from the RAW relay block — `sessionCapabilities`
 	 *  only strips STT. */
 	const controlPolicy = useMemo(
-		() => sessionControlPolicy(relayCapabilities, remoteConversation),
-		[relayCapabilities, remoteConversation],
+		() =>
+			sessionControlPolicy(relayCapabilities, remoteConversation, isCloudRoute),
+		[relayCapabilities, remoteConversation, isCloudRoute],
 	);
 	/* DISPLAY-ONLY owner name for the header and the honest boundary copy. It is
 	 *  never passed to a transport; every request stays on the session-id route the
@@ -394,6 +413,7 @@ function Session() {
 	const tagsAssignable =
 		listRow !== undefined &&
 		!isRemoteRow(listRow) &&
+		!isCloudRoute &&
 		canAssignSessionTags(capabilities);
 	const storedModel = useStoredModel({
 		client: runtime.source.endpoints,
@@ -406,6 +426,7 @@ function Session() {
 		// Resume has no remote form: never route a cold remote choice through
 		// the connected computer even if it advertises live model switching.
 		enabled:
+			!isCloudRoute &&
 			headerHealth(runtime.projection, runtime.link) === "ended" &&
 			ownerLabel === null,
 		ended: headerHealth(runtime.projection, runtime.link) === "ended",
@@ -656,7 +677,7 @@ function Session() {
 	 *  row this device does NOT hold (`rail-deep`). */
 	const checkpoints = useCheckpoints({
 		sessionId,
-		endpoints: runtime.source.endpoints,
+		endpoints: isCloudRoute ? null : runtime.source.endpoints,
 	});
 	const loadedIds = useMemo(
 		() => new Set(runtime.entries.map((entry) => entry.id)),
@@ -1393,11 +1414,11 @@ function Session() {
 	const resolvedSupplementClient = useMemo(
 		() =>
 			sessionSupplementClient(
-				remoteConversation,
+				remoteConversation || isCloudRoute,
 				supplementClient,
 				capabilities,
 			),
-		[remoteConversation, supplementClient, capabilities],
+		[remoteConversation, isCloudRoute, supplementClient, capabilities],
 	);
 	/* The pending rows sit after the last real row, inside the scroller: at the
 	 *  transcript's edge, under the bottom fade like any row, with nothing below
@@ -1605,7 +1626,9 @@ function Session() {
 												: undefined
 										}
 										loadEntryDetails={
-											!remoteConversation ? runtime.loadEntryDetails : undefined
+											!remoteConversation && !isCloudRoute
+												? runtime.loadEntryDetails
+												: undefined
 										}
 										/* Image Cancel is another route to the same abort, not part of
 					   the retained Stop layout. Never infer its authority from the

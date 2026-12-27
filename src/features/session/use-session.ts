@@ -8,6 +8,11 @@ import {
 } from "react";
 import { AppState } from "react-native";
 import { useStore } from "zustand";
+import {
+	createCloudClient,
+	RADIENT_CLOUD_ORIGIN,
+} from "@/connection/cloud-client";
+import { createCloudEndpoints } from "@/connection/cloud-endpoints";
 import type {
 	BridgeCardBody,
 	HistoryResponse,
@@ -467,6 +472,7 @@ export const hasSessionId = (sessionId: string): boolean =>
 export const useSessionRuntime = (
 	sessionId: string,
 	focused: boolean,
+	options?: { cloud?: boolean },
 ): SessionRuntime => {
 	// Expo retains a separate mounted screen for each dynamic path in the
 	// stack. The foreground reader, not the mounted screen, owns the live
@@ -475,6 +481,7 @@ export const useSessionRuntime = (
 	const focusedRef = useRef(focused);
 	focusedRef.current = focused;
 	const providerConnection = useConnection();
+	const cloudMode = options?.cloud === true;
 	const snapshot = useConnectionState((state) => state);
 	const route = snapshot.route;
 	const client = isUsable(snapshot) ? providerConnection.relay() : null;
@@ -482,9 +489,47 @@ export const useSessionRuntime = (
 		!providerConnection.coldStartSettled ||
 		snapshot.phase === "minting" ||
 		snapshot.phase === "discovering";
+	/* A cloud conversation's transport is `api.radienthq.com` bound to the Radient
+	 *  OAuth token — never the computer's relay route, cookie or admission state.
+	 *  The token accessor is held through a ref so a token refresh never tears
+	 *  down the session's SSE stream mid-visit. */
+	const radientAccessTokenRef = useRef(providerConnection.radientAccessToken);
+	radientAccessTokenRef.current = providerConnection.radientAccessToken;
+	const cloudAccountId = providerConnection.radientAccountId;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: re-create cloud client when Radient account changes
+	const cloudEndpoints = useMemo(
+		() =>
+			cloudMode && providerConnection.radientSignedIn
+				? createCloudEndpoints(
+						createCloudClient({
+							accessToken: (opts) => radientAccessTokenRef.current(opts),
+						}),
+					)
+				: null,
+		[cloudMode, providerConnection.radientSignedIn, cloudAccountId],
+	);
 	const source = useMemo(
-		() => relaySource(route, client, pending),
-		[route, client, pending],
+		() =>
+			cloudMode
+				? {
+						endpoints: cloudEndpoints,
+						baseUrl: cloudEndpoints !== null ? RADIENT_CLOUD_ORIGIN : null,
+						fromOrigin: false,
+						reason: (cloudEndpoints !== null
+							? "ok"
+							: providerConnection.coldStartSettled
+								? "refused"
+								: "pending") as "ok" | "refused" | "pending",
+					}
+				: relaySource(route, client, pending),
+		[
+			cloudMode,
+			cloudEndpoints,
+			route,
+			client,
+			pending,
+			providerConnection.coldStartSettled,
+		],
 	);
 	const endpoints = source.endpoints;
 
@@ -494,12 +539,25 @@ export const useSessionRuntime = (
 
 	// One identity scopes every reader value, not merely the transcript branch.
 	const identity = useMemo<ProjectionOwner>(
-		() => ({
-			revision: snapshot.revision,
-			tunnelId: snapshot.tunnelId,
+		() =>
+			cloudMode
+				? {
+						revision: -1,
+						tunnelId: cloudAccountId ?? "radient-cloud",
+						sessionId,
+					}
+				: {
+						revision: snapshot.revision,
+						tunnelId: snapshot.tunnelId,
+						sessionId,
+					},
+		[
+			cloudMode,
+			cloudAccountId,
+			snapshot.revision,
+			snapshot.tunnelId,
 			sessionId,
-		}),
-		[snapshot.revision, snapshot.tunnelId, sessionId],
+		],
 	);
 
 	// A visit is narrower than a projection owner. The same mounted screen can
@@ -738,11 +796,14 @@ export const useSessionRuntime = (
 	const currentIdentity = useRef(identity);
 	currentIdentity.current = identity;
 	const currentUsableRef = useRef(false);
-	currentUsableRef.current =
-		isUsable(snapshot) &&
-		endpoints !== null &&
-		source.reason === "ok" &&
-		(providerConnection.lastError ?? null) === null;
+	currentUsableRef.current = cloudMode
+		? endpoints !== null &&
+			providerConnection.coldStartSettled &&
+			providerConnection.radientSignedIn
+		: isUsable(snapshot) &&
+			endpoints !== null &&
+			source.reason === "ok" &&
+			(providerConnection.lastError ?? null) === null;
 	/** Set by a return to the foreground to the resume gate's verdict; the first
 	 *  frame after it decides whether the newest history page is read at all
 	 *  (`resumeHistoryRead`: only when that frame does not overlap what is held).
@@ -1610,7 +1671,7 @@ export const useSessionRuntime = (
 	// `(revision, tunnelId, sessionId)` paints cached rows on frame 0 while a
 	// different account/computer remains strictly hidden.
 	const ownsProjection =
-		route !== null &&
+		(cloudMode ? cloudEndpoints !== null : route !== null) &&
 		cachedEntry.projection !== null &&
 		sameProjectionOwner(cachedEntry.owner ?? null, identity);
 	const entry = ownsProjection
@@ -1625,10 +1686,11 @@ export const useSessionRuntime = (
 	// projection stayed continuously fed by an active lingering SSE stream.
 	// Cold mounts, hydrated disk frames, expired/evicted streams, disconnects,
 	// refused/signed-out routes, and owner switches remain gated.
-	const routeLive =
-		endpoints !== null &&
-		source.reason === "ok" &&
-		(error ?? providerConnection.lastError) == null;
+	const routeLive = cloudMode
+		? endpoints !== null && (error ?? null) == null
+		: endpoints !== null &&
+			source.reason === "ok" &&
+			(error ?? providerConnection.lastError) == null;
 	const turnActionsReady =
 		focused &&
 		routeLive &&
@@ -1711,7 +1773,7 @@ export const useSessionRuntime = (
 		streamClosed: facts.state === "closed",
 		/* The route's own refusal, which outlives the effect teardown that drops
 		 *  the stream's terminal report (review round 4, N1). */
-		routeRefused: source.reason === "refused",
+		routeRefused: !cloudMode && source.reason === "refused",
 	});
 
 	const connection = useMemo((): ConnectionView => {
@@ -1721,8 +1783,8 @@ export const useSessionRuntime = (
 			// Authentication failures belong to the provider even though this screen
 			// correctly sent no request of its own. Pending admission is not refusal.
 			phase: isRouteRefused({
-				noRoute: source.reason === "no-route",
-				error: error ?? providerConnection.lastError,
+				noRoute: cloudMode ? endpoints === null : source.reason === "no-route",
+				error: cloudMode ? error : (error ?? providerConnection.lastError),
 			})
 				? ("refused" as const)
 				: ("live" as const),
@@ -1777,6 +1839,8 @@ export const useSessionRuntime = (
 		providerConnection.lastError,
 		snapshot.detail,
 		snapshot.surface,
+		cloudMode,
+		endpoints,
 	]);
 
 	const loadFile = useCallback(

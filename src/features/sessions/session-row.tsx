@@ -4,6 +4,7 @@ import type { SessionSummary } from "@/contracts";
 import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { AgentListRow } from "@/features/agent-avatar/agent-avatar-view";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
+import { isCloudListRow } from "@/features/cloud-session/cloud-row-model";
 import { useOutboxPhase } from "@/features/session/outbox";
 import {
 	attentionWord,
@@ -172,11 +173,13 @@ export const SessionRow = memo(function SessionRow({
 			title={session.conversation_name.trim() || "untitled"}
 			titleLines={titleLines}
 			cwd={
-				remote || !showFolder
-					? undefined
-					: homeDirectory
-						? homeShortened(session.cwd, homeDirectory)
-						: session.cwd
+				isCloudListRow(session)
+					? t("mobile.cloud_session.row.on")
+					: remote || !showFolder
+						? undefined
+						: homeDirectory
+							? homeShortened(session.cwd, homeDirectory)
+							: session.cwd
 			}
 			time={
 				section === "running"

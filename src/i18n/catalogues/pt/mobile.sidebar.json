@@ -61,7 +61,7 @@
 	"mobile.sidebar.empty.no_route_headline": "Nenhum computador conectado ainda.",
 	"mobile.sidebar.empty.no_route_next": "Este app controla as sessões do seu próprio computador, então precisa de um primeiro.",
 	"mobile.sidebar.empty.none_headline": "Nenhuma sessão ainda.",
-	"mobile.sidebar.empty.none_next": "Uma sessão é uma conversa com o agente na sua máquina. Inicie uma e ela aparecerá aqui.",
+	"mobile.sidebar.empty.none_next": "Uma sessão é uma conversa. Inicia uma e ela aparecerá aqui.",
 	"mobile.sidebar.row.on_device": "Em {device}",
 	"mobile.sidebar.row_status.approval": "aprovação",
 	"mobile.sidebar.row_status.question": "pergunta",
@@ -77,5 +77,7 @@
 	"mobile.sidebar.row_label.pinned": "fixada",
 	"mobile.sidebar.row_label.on_device": "em {device}",
 	"mobile.sidebar.row_label.open": "aberta",
-	"mobile.sidebar.row_label.join": "{first}, {second}"
+	"mobile.sidebar.row_label.join": "{first}, {second}",
+	"mobile.sidebar.empty.no_route_cloud_headline": "As tuas conversas estão no Radient Cloud",
+	"mobile.sidebar.empty.no_route_cloud_next": "Inicia um chat abaixo ou liga um computador para correr na tua própria máquina."
 }

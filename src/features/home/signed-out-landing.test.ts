@@ -68,3 +68,49 @@ describe("signedOutLanding", () => {
 		).toBeNull();
 	});
 });
+
+describe("signedOutLanding cloudAvailable (P8, RFC §7.3 L453)", () => {
+	it("stays on Home (null) for a restored Radient account with cloudAvailable even when funded is false", () => {
+		expect(
+			signedOutLanding({
+				...settledSignedOut,
+				restoredAccount: true,
+				cloudAvailable: true,
+			}),
+		).toBeNull();
+		// Without cloudAvailable, preserved `/tunnels` behaviour.
+		expect(
+			signedOutLanding({
+				...settledSignedOut,
+				restoredAccount: true,
+				cloudAvailable: false,
+			}),
+		).toBe("/tunnels");
+		// Non-restored account on phase signed-out still goes to /welcome (guards preserved).
+		expect(
+			signedOutLanding({
+				...settledSignedOut,
+				restoredAccount: false,
+				cloudAvailable: true,
+			}),
+		).toBe("/welcome");
+	});
+
+	it("preserves focused/signInPending/coldStartSettled/busy/refusal/savedTunnel guards with cloudAvailable", () => {
+		const base = {
+			...settledSignedOut,
+			restoredAccount: true,
+			cloudAvailable: true,
+		};
+		expect(signedOutLanding({ ...base, focused: false })).toBeNull();
+		expect(signedOutLanding({ ...base, signInPending: true })).toBeNull();
+		expect(signedOutLanding({ ...base, coldStartSettled: false })).toBeNull();
+		expect(signedOutLanding({ ...base, busy: true })).toBeNull();
+		expect(
+			signedOutLanding({ ...base, refusal: { kind: "sign-in" } }),
+		).toBeNull();
+		expect(
+			signedOutLanding({ ...base, savedTunnel: { hostname: "x" } }),
+		).toBeNull();
+	});
+});

@@ -39,13 +39,26 @@ export function homeRecoveryKind(input: {
 	offline: boolean;
 	/** The provider's current refusal, by kind only. */
 	refusal: { kind: string } | null;
+	/** True ONLY when `cloudTargetReadyLocal` (draft explicitly targets Radient
+	 *  Cloud and cloudAvailable is true): suppresses local connecting/no-host
+	 *  banners so a cloud draft isn't blocked by an unreachable Mac. Never
+	 *  suppresses `auth`/`offline`/`error` (their guards stay below). */
+	suppressConnectingForCloud?: boolean;
 }): HomeRecoveryKind | null {
-	const { busy, coldStartSettled, connected, offline, refusal } = input;
-	if ((busy || !coldStartSettled) && !connected) return "restoring";
+	const {
+		busy,
+		coldStartSettled,
+		connected,
+		offline,
+		refusal,
+		suppressConnectingForCloud = false,
+	} = input;
+	if ((busy || !coldStartSettled) && !connected)
+		return suppressConnectingForCloud ? null : "restoring";
 	if (refusal?.kind === "sign-in" || refusal?.kind === "account-mismatch")
 		return "auth";
 	if (offline) return "offline";
 	if (refusal !== null) return "error";
-	if (!connected) return "no-host";
+	if (!connected) return suppressConnectingForCloud ? null : "no-host";
 	return null;
 }

@@ -43,6 +43,12 @@ import {
 	unhideRadientComputer,
 	unhideSavedComputer,
 } from "@/features/auth/tunnel-storage";
+import {
+	selectCloudNewChatTarget,
+	selectComputerNewChatTarget,
+	useCloudTargetStore,
+} from "@/features/cloud-target/cloud-target-store";
+import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
 import { t } from "@/i18n";
 import { CONTROL, REGION, ROLE, SURFACE, switcherRowIds } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -592,6 +598,12 @@ export function ComputerSwitcherSheet({
 	const tap = useCallback(
 		(row: SwitcherRow) => {
 			const action = switcherTap(row, slot);
+			if (
+				action.kind === "select-radient" ||
+				action.kind === "connect-custom"
+			) {
+				selectComputerNewChatTarget();
+			}
 			const pending = pendingKeyFor(action);
 			if (pending !== null) {
 				pendingRef.current = pending;
@@ -661,10 +673,16 @@ export function ComputerSwitcherSheet({
 
 	/* "No computers" is an answer, so it waits for the read (m1: the cleared
 	 *  snapshot would otherwise say it for a frame on every open). */
+	const { cloudAvailable } = useCloudCapacity();
+	const preferredTargetKind = useCloudTargetStore(
+		(s) => s.machine.preferredNewChatTarget.kind,
+	);
+	const computeDefault = useCloudTargetStore((s) => s.machine.computeDefault);
 	const empty =
 		loaded &&
 		sections.onPhone.length === 0 &&
-		sections.notConnected.length === 0;
+		sections.notConnected.length === 0 &&
+		!cloudAvailable;
 
 	const addComputer = () => {
 		onClose();
@@ -746,6 +764,45 @@ export function ComputerSwitcherSheet({
 								onPress={() => tap(row)}
 							/>
 						))}
+					</View>
+				</View>
+			) : null}
+			{cloudAvailable ? (
+				<View className="mt-3" testID="switcher-cloud-section">
+					<View className="px-3">
+						<SectionHeader label={t("mobile.cloud_session.switcher.section")} />
+					</View>
+					<View className="px-3 pt-1">
+						<Pressable
+							accessibilityRole={ROLE.button}
+							accessibilityState={{ selected: preferredTargetKind === "cloud" }}
+							accessibilityLabel={t("mobile.cloud_session.name")}
+							onPress={() => {
+								selectCloudNewChatTarget();
+								onClose();
+							}}
+							className={`${ROW_CLASS} min-h-12 w-full`}
+							style={{ minHeight: TOUCH_FLOOR }}
+							testID="switcher-cloud-row"
+						>
+							<View className="min-w-0 flex-1 gap-0.5">
+								<Text className="text-body text-ink">
+									{t("mobile.cloud_session.name")}
+								</Text>
+								<Text className="text-body-sm text-ink-muted">
+									{`${t("mobile.team_bridge.attachment.ready")} · ${
+										computeDefault === "cheap"
+											? t("mobile.cloud_session.tier.cheaper_title")
+											: t("mobile.cloud_session.tier.faster_title")
+									}`}
+								</Text>
+							</View>
+							{preferredTargetKind === "cloud" ? (
+								<Text className="text-body-sm text-ink-muted">
+									{t("mobile.home.picker.badge_default")}
+								</Text>
+							) : null}
+						</Pressable>
 					</View>
 				</View>
 			) : null}

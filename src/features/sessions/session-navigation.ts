@@ -1,4 +1,5 @@
 import type { Capabilities, SessionSummary } from "@/contracts";
+import { isCloudListRow } from "@/features/cloud-session/cloud-row-model";
 import { sessionSupplementsAvailable } from "@/features/session/remote-supplements";
 import type { TopLevelTarget } from "@/features/sessions/top-level-navigation";
 import { isRemoteRow } from "./session-projection";
@@ -7,6 +8,7 @@ import { isRemoteRow } from "./session-projection";
  * peer. It is NOT authority: every request still uses the relay's session-id
  * route, whose server resolves and pins the authorized owner. */
 const remoteMetadata = (session: SessionSummary): Record<string, string> => {
+	if (isCloudListRow(session)) return { cloud: "1" };
 	if (!isRemoteRow(session)) return {};
 	const query: Record<string, string> = { remote: "1" };
 	if (session.owner_device) query.owner = session.owner_device;

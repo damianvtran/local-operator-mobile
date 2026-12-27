@@ -15,6 +15,7 @@ export {
 	REFUSED_WORD,
 } from "@/features/auth/computer-switcher-view";
 
+import { t } from "@/i18n";
 import type { ErrorSurface } from "@/relay";
 import type { ConnectionPhase } from "@/state/connection-store";
 
@@ -65,10 +66,18 @@ export type ComputerEntryInput = {
 	surface: ErrorSurface | null;
 	/** `Connection.transient`'s cause, when one shows (PR #261 Q3). */
 	transientCause?: string | null;
+	/** True when Home's new-chat target is Radient Cloud (chip `Radient Cloud ▾`)
+	 *  — display target only, never a change to the attached computer `route`. */
+	cloudSelected?: boolean;
 };
 
 export type ComputerEntry =
 	| { kind: "none"; label: string; accessibilityLabel: string }
+	| {
+			kind: "cloud";
+			label: string;
+			accessibilityLabel: string;
+	  }
 	| {
 			kind: "computer";
 			name: string;
@@ -101,6 +110,14 @@ export const ENTRY_DOT_TOKEN: Record<
 /** Both entry points read the sheet's account-scoped row names, not discovery
  * alone: discovery may be empty after switching from an own-address route. */
 export function computerEntry(input: ComputerEntryInput): ComputerEntry {
+	if (input.cloudSelected) {
+		const label = t("mobile.cloud_session.name");
+		return {
+			kind: "cloud",
+			label,
+			accessibilityLabel: `${label}. ${t("mobile.cloud_session.switcher.section")}`,
+		};
+	}
 	const sections = switcherSections({
 		saved: input.saved ?? [],
 		discovered: input.computers,

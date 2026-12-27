@@ -11,6 +11,10 @@ export function signInPresentation(input: {
 	/** Whether a route exists when the attempt completes: the sign-in opened the
 	 *  reader's computer (`openUsualComputer`), so the screen leaves for Home. */
 	routed: boolean;
+	/** Canonical cloud availability (`radientSignedIn && capacity.enabled === true`,
+	 *  optimistic while capacity read is pending). Lets a zero-computer Radient
+	 *  user land on Home's cloud composer instead of `/tunnels` SetupComputer. */
+	cloudAvailable?: boolean;
 	/** Whether an unresolved org-MFA requirement is still active; prevents
 	 *  auto-bouncing away on a hybrid multi-org grant before re-auth succeeds. */
 	mfaRequired?: boolean;
@@ -24,7 +28,7 @@ export function signInPresentation(input: {
 	return {
 		navigate: completed && !input.busy,
 		/* Home is the new-conversation composer; Computers is the picker. */
-		destination: input.routed ? "/" : "/tunnels",
+		destination: input.routed || input.cloudAvailable ? "/" : "/tunnels",
 		state: completed ? { kind: "exchanging" } : input.state,
 	};
 }

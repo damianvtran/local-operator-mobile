@@ -245,7 +245,7 @@
 	},
 	"mobile.sidebar.empty.none_next": {
 		"role": "help",
-		"note": "Second line under 'No sessions yet.': what a session is and what to do next. The 'New chat' button below it starts one."
+		"note": "Second line under 'No sessions yet.': what a session is and what to do next. Neutral about where it runs (computer or Radient Cloud). The 'New chat' button below it starts one."
 	},
 	"mobile.sidebar.row.on_device": {
 		"role": "meta",
@@ -314,5 +314,13 @@
 	"mobile.sidebar.updating": {
 		"role": "status",
 		"note": "Status pill in the Agents drawer while the app is actively fetching the latest conversation list (initial load over cached chats, reconnecting the list, or pull-to-refresh). A small spinning indicator sits beside this text in place of the status dot. Short progressive status phrase ending with one ellipsis character (…), no full stop. Keep it short enough to fit a narrow drawer pill on one line."
+	},
+	"mobile.sidebar.empty.no_route_cloud_headline": {
+		"role": "heading",
+		"note": "Headline of the sidebar empty state when the phone has no computer route and canonical cloudAvailable is true. 'Radient Cloud' stays untranslated. Never shown when cloudAvailable is false."
+	},
+	"mobile.sidebar.empty.no_route_cloud_next": {
+		"role": "help",
+		"note": "Second line under 'Your chats are on Radient Cloud' when the phone has no computer route and cloudAvailable is true: start a cloud chat right away or connect a computer optionally."
 	}
 }

@@ -30,6 +30,7 @@ import { diagnosticReason } from "@/features/auth/stream-health-reason";
 import { TransientNotice } from "@/features/auth/transient-notice";
 import { attachHandoffDiagnostics } from "@/features/session/attach-handoff";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
+import { CloudSettingsSection } from "@/features/settings/cloud-settings-section";
 import {
 	diagnosticsReasonValue,
 	diagnosticsText,
@@ -548,6 +549,7 @@ export default function Settings() {
 				<OwnTunnelSettings />
 
 				<Divider />
+				<CloudSettingsSection />
 				<AccountRoutingSection />
 				<Divider />
 
