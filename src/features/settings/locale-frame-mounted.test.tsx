@@ -150,6 +150,9 @@ vi.mock("./account-routing-section", () => ({
 	AccountRoutingSection: Nothing,
 }));
 vi.mock("./guard-section", () => ({ GuardSection: Nothing }));
+vi.mock("./location-settings-section", () => ({
+	LocationSettingsSection: Nothing,
+}));
 vi.mock("./notifications-section", () => ({ NotificationsSection: Nothing }));
 vi.mock("./own-tunnel-settings", () => ({ OwnTunnelSettings: Nothing }));
 vi.mock("./sidebar-section", () => ({ SidebarSettingsSection: Nothing }));

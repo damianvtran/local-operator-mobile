@@ -27,6 +27,7 @@ import {
 	type MarkdownImageGridContext,
 } from "@/features/session/components/markdown";
 import type { MarkdownImageContext } from "@/features/session/components/markdown-image";
+import { PlacesCard } from "@/features/session/components/places-card";
 import {
 	SelectableLeafText,
 	SelectableMessage,
@@ -50,6 +51,7 @@ import {
 	type DisplayTranscriptEntry,
 	LIVE_INLINE_UI,
 } from "@/features/session/live-inline-ui";
+import { shouldRenderPlacesCard } from "@/features/session/places-card-model";
 import {
 	bridgeReceiptLabel,
 	bridgeReceiptMeta,
@@ -453,7 +455,12 @@ const TranscriptRowBody = ({
 		 *  with no chevron so tapping never opens an empty well (MAJOR-3 / D4).
 		 *  Inside an expanded group (`insideGroup`) or when failed/error-bearing,
 		 *  they keep the technical `<ToolRow>` rail unchanged. */
-		if (!insideGroup && imageGen === null && isCalmAskTool(entry)) {
+		if (
+			!insideGroup &&
+			imageGen === null &&
+			!shouldRenderPlacesCard(entry) &&
+			isCalmAskTool(entry)
+		) {
 			const askSummary = toolRowSummary(entry);
 			const calmLabel = askSummary
 				? `${t("relay.transcript.label.ask")} · ${askSummary}`
@@ -572,7 +579,15 @@ const TranscriptRowBody = ({
 		}
 		return (
 			<View className="px-4">
-				{imageGen !== null ? (
+				{shouldRenderPlacesCard(entry) ? (
+					<PlacesCard
+						entry={entry}
+						sessionId={sessionId}
+						loadImage={loadImage}
+						loadEntryDetails={loadEntryDetails}
+						testID={testID}
+					/>
+				) : imageGen !== null ? (
 					<>
 						<ImageGenCard
 							view={imageGen}

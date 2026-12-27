@@ -3,6 +3,9 @@
 // reads the same file through metro.config.js's `cssEntryFile`; pointing that at a
 // file nothing imports yields an export with every token variable and no utility
 // class, which renders as an unstyled screen and reports success.
+// Register the native custody identity provider at the root composition root before any
+// RelayEndpoints or session SSE stream is constructed (keeps identity-transport pure).
+import "@/location/local-identity";
 import "../src/ui/theme.css";
 // Defines the background notification task at module scope, before anything
 // else runs: a silent push can launch the app for this task alone, and

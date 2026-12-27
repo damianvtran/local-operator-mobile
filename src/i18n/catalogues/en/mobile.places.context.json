@@ -1,0 +1,334 @@
+{
+	"mobile.places.accuracy_network_approx": {
+		"role": "meta",
+		"note": "IP network approximation caveat outside the Google Maps attribution container; explains IP-based estimate, not GPS, and suggests naming a specific area."
+	},
+	"mobile.places.banner_backgrounded": {
+		"role": "status",
+		"note": "Banner status shown above the composer; sharing resumes automatically on foreground. No action button besides Cancel."
+	},
+	"mobile.places.banner_capture_failed": {
+		"role": "status",
+		"note": "Calm banner status after location fix or submit failed and the broker request was already cancelled; Dismiss button only, never Retry."
+	},
+	"mobile.places.banner_capturing": {
+		"role": "status",
+		"note": "Live banner/card progress while reading the phone's GPS fix. Ends with ellipsis character (U+2026), never three dots."
+	},
+	"mobile.places.banner_consent": {
+		"role": "status",
+		"note": "Banner/pending text while Layer-1 location consent is pending; must direct user to approve in the location prompt and state results continue automatically with no re-message."
+	},
+	"mobile.places.banner_consent_revoked": {
+		"role": "status",
+		"note": "Non-retryable banner body when location submit is refused with consent_revoked (403); directs user to review Location settings, never offers Retry; no placeholders."
+	},
+	"mobile.places.banner_error": {
+		"role": "status",
+		"note": "Live banner status after an ambiguous network submit failure while the request may still be open; single Retry button sits below."
+	},
+	"mobile.places.banner_os_denied": {
+		"role": "status",
+		"note": "Banner status when phone OS location permission is denied/non-askable; Open app settings button sits below."
+	},
+	"mobile.places.banner_pair": {
+		"role": "status",
+		"note": "Banner status when phone signing authority was refused and request was cancelled; tells user to pair again and then ask again."
+	},
+	"mobile.places.banner_request_ended": {
+		"role": "status",
+		"note": "Calm terminal banner body when location submit is refused as unknown_or_closed_request or already_settled; request already ended server-side, no Retry CTA; no placeholders."
+	},
+	"mobile.places.banner_submitting": {
+		"role": "status",
+		"note": "Banner status while sending or awaiting server confirmation of the location fix; Cancel button stays visible while prompt is open."
+	},
+	"mobile.places.cancel": {
+		"role": "button",
+		"note": "Compact cancel button on the location banner and pending places card; verb, short enough for 44pt row."
+	},
+	"mobile.places.cancel_failed": {
+		"role": "status",
+		"note": "Error text on pending PlacesCard when location_cancel fails transiently; prompt stays open locally and Cancel button remains available to retry; no placeholders."
+	},
+	"mobile.places.closed": {
+		"role": "meta",
+		"note": "Closed status text for a place; natural word for shops being closed now (not a person resting)."
+	},
+	"mobile.places.consent_mobile_summary": {
+		"role": "help",
+		"note": "Layer-1 consent summary above Approve/Deny PendingCard for location data access; explains Google Maps is used to answer the request, approving remembers this phone until revoked in Settings, Deny skips only this request. Keep `Google Maps` literal untranslated."
+	},
+	"mobile.places.cost": {
+		"role": "meta",
+		"note": "App metadata footer outside Google attribution block; {cost} is preformatted USD like $0.017 placed untranslated inside parentheses or template."
+	},
+	"mobile.places.declined_hint": {
+		"role": "help",
+		"note": "Hint under location_declined error body (true for both soft denial and global block deny): offers naming a neighborhood/city or reviewing location sharing in Settings, never promises non-sticky immediate re-ask."
+	},
+	"mobile.places.directions": {
+		"role": "button",
+		"note": "Compact row action opening external Google Maps directions URL; short label for phone row width."
+	},
+	"mobile.places.duration_h_min": {
+		"role": "meta",
+		"note": "ICU duration template for hours and remaining minutes (1-59 min remainder) on non-traffic route ETA; {hours} and {minutes} integers, NBSP before units."
+	},
+	"mobile.places.duration_min": {
+		"role": "meta",
+		"note": "ICU plural duration in minutes (1-59 min; exact hours use mobile.time.short.hours) for non-traffic route ETA; # renders numeral. NBSP before unit where used."
+	},
+	"mobile.places.empty": {
+		"role": "status",
+		"note": "Calm status text when a completed places search returned no matching places."
+	},
+	"mobile.places.error_capability": {
+		"role": "help",
+		"note": "PlacesCard error body when this phone cannot share GPS location with Local Operator yet; suggests updating app or naming area; keeps Local Operator brand literal; no placeholders."
+	},
+	"mobile.places.error_declined": {
+		"role": "help",
+		"note": "PlacesCard error body for location_declined (true for both soft decline and global hard block deny); states sharing was not enabled without claiming remembered or retry state; no placeholders."
+	},
+	"mobile.places.error_network_area": {
+		"role": "help",
+		"note": "PlacesCard error body when approximate network area is not precise enough for this search right now; asks for neighborhood, cross-street or city, never first-person Tell me voice; no placeholders."
+	},
+	"mobile.places.error_os_denied": {
+		"role": "help",
+		"note": "PlacesCard error body when OS location permission is off for Local Operator on this phone; directs to phone settings or naming a neighborhood/city; no placeholders."
+	},
+	"mobile.places.lazy_failed": {
+		"role": "status",
+		"note": "Inline error text under the Show card button when lazy details fetch fails; button label changes to Retry, so do NOT include tap instructions here."
+	},
+	"mobile.places.live_traffic": {
+		"role": "meta",
+		"note": "Tag indicating route duration includes live traffic conditions."
+	},
+	"mobile.places.mode.bicycle": {
+		"role": "meta",
+		"note": "Travel mode label for cycling directions."
+	},
+	"mobile.places.mode.drive": {
+		"role": "meta",
+		"note": "Travel mode label for driving directions."
+	},
+	"mobile.places.mode.other": {
+		"role": "meta",
+		"note": "Fallback travel mode label when upstream travel mode is unrecognized."
+	},
+	"mobile.places.mode.transit": {
+		"role": "meta",
+		"note": "Travel mode label for public transit directions."
+	},
+	"mobile.places.mode.walk": {
+		"role": "meta",
+		"note": "Travel mode label for walking directions."
+	},
+	"mobile.places.mode_duration": {
+		"role": "meta",
+		"note": "Travel chip combining localized mode and upstream duration_human; separator · with {duration} verbatim."
+	},
+	"mobile.places.mode_unavailable": {
+		"role": "meta",
+		"note": "Note that a specific travel mode's route lookup failed; {mode} is localized mode name."
+	},
+	"mobile.places.non_traffic": {
+		"role": "meta",
+		"note": "Label for free-flow static route duration without live traffic conditions (contrasts with 'live traffic'); {duration} is the formatted free-flow duration."
+	},
+	"mobile.places.open_now": {
+		"role": "meta",
+		"note": "Open-now status text paired with success ink color; concise phrase, no pill needed."
+	},
+	"mobile.places.open_settings": {
+		"role": "button",
+		"note": "Button opening this app's page in system Settings (Linking.openSettings); exact mobile label, no OS abbreviation."
+	},
+	"mobile.places.pair_cta": {
+		"role": "button",
+		"note": "Button opening the /pair pairing screen (mobile.operator_pairing.title) on authority_required banner; re-pairs this phone's signing authority."
+	},
+	"mobile.places.pending_for": {
+		"role": "status",
+		"note": "Progress label naming target surface/device label in {target}; keep {target} placeholder verbatim and end with …."
+	},
+	"mobile.places.phase_awaiting_permission": {
+		"role": "status",
+		"note": "Progress label while awaiting OS location permission decision; use ellipsis character …."
+	},
+	"mobile.places.phase_querying": {
+		"role": "status",
+		"note": "Progress label while querying Google Maps places/routes; use ellipsis character …."
+	},
+	"mobile.places.place_count": {
+		"role": "meta",
+		"note": "Count of places on a historical stub card (0-10). ICU plural: preserve {count} and add CLDR arms required by your language (# renders the numeral)."
+	},
+	"mobile.places.price_free": {
+		"role": "meta",
+		"note": "Price level label for PRICE_LEVEL_FREE mapped to locale-safe FREE token; short adjective for metadata line."
+	},
+	"mobile.places.rating_a11y": {
+		"role": "meta",
+		"note": "Screen-reader label for rating line with reviews; {rating} and {count} arrive preformatted with locale decimal/grouping separators."
+	},
+	"mobile.places.rating_a11y_no_count": {
+		"role": "meta",
+		"note": "Screen-reader label for rating line when review count is unknown; {rating} arrives preformatted for the locale."
+	},
+	"mobile.places.rating_star": {
+		"role": "meta",
+		"note": "Compact visible rating badge template; ★ glyph and placeholders only, rating preformatted for locale."
+	},
+	"mobile.places.rating_summary": {
+		"role": "meta",
+		"note": "Compact visible rating + review count badge; templates contain symbols only, {rating} and {count} preformatted via Intl.NumberFormat."
+	},
+	"mobile.places.refresh_estimate": {
+		"role": "button",
+		"note": "Stub Refresh button showing preformatted estimated USD cost in {cost} (e.g. $0.051); keep {cost} untranslated."
+	},
+	"mobile.places.refresh_failed": {
+		"role": "status",
+		"note": "Inline non-destructive error when stub Refresh fails; card stays intact, no tap instruction needed on button."
+	},
+	"mobile.places.refresh_loading": {
+		"role": "button",
+		"note": "Stub Refresh button label while detail requests are running; ends with … ellipsis character."
+	},
+	"mobile.places.refreshed_count_note": {
+		"role": "meta",
+		"note": "Caption after local stub Refresh replaces hidden details; {shown} rows are shown out of {count} original stub places (both numeric counts)."
+	},
+	"mobile.places.retry": {
+		"role": "button",
+		"note": "Compact retry button label; house verb matching sibling Retry labels."
+	},
+	"mobile.places.retry_hint": {
+		"role": "help",
+		"note": "Shown only on retryable errors (explicit retryable true or known retryable status); never on declined/blocked, cancelled, OS-permission or network-area errors."
+	},
+	"mobile.places.settings.allow_requests": {
+		"role": "button",
+		"note": "Button that lifts hard block_all deny by sending {all_devices: true, block_all: false}, resetting location access to ask."
+	},
+	"mobile.places.settings.block_failed": {
+		"role": "status",
+		"note": "Error shown when Block location requests or Allow location requests fails; previous setting unchanged, no claim about remembered state."
+	},
+	"mobile.places.settings.block_help": {
+		"role": "help",
+		"note": "Helper contrasting Block location requests (global block, clears remembered receipts) with per-device Revoke."
+	},
+	"mobile.places.settings.block_requests": {
+		"role": "button",
+		"note": "Destructive/privacy kill-switch button sending {all_devices: true, block_all: true} to block location on all devices."
+	},
+	"mobile.places.settings.blocked": {
+		"role": "status",
+		"note": "Settings status shown when privacy.location_access is 'deny' (hard block across devices); never show not_remembered or remembered alongside this."
+	},
+	"mobile.places.settings.change_failed": {
+		"role": "status",
+		"note": "Error shown when set_network_approx or set_precision POST fails; previous setting stays in effect."
+	},
+	"mobile.places.settings.load_failed": {
+		"role": "status",
+		"note": "Error shown ONLY when GET /api/location-consent failed to load settings; paired with a Retry button and no remembered/not_remembered claim."
+	},
+	"mobile.places.settings.loading": {
+		"role": "status",
+		"note": "Initial loading status before first GET /api/location-consent response arrives."
+	},
+	"mobile.places.settings.network_approx": {
+		"role": "meta",
+		"note": "SwitchRow label for the approximate network location switch, scoped to THIS device only (not global)."
+	},
+	"mobile.places.settings.network_approx_help": {
+		"role": "help",
+		"note": "Switch hint explaining IP-address-derived city-level estimate, off by default, and cellular/VPN caveat."
+	},
+	"mobile.places.settings.not_remembered": {
+		"role": "status",
+		"note": "Settings status when GET succeeded, not blocked, and this device lacks a receipt: states the fact plus remembered-once approval until revoked in Settings. Never promises an immediate next prompt (LOP suppresses prompts for 5 min after Deny). Plain sentences, no em dash."
+	},
+	"mobile.places.settings.os_settings": {
+		"role": "button",
+		"note": "Settings button opening this app's system Settings page; identical label to mobile.places.open_settings."
+	},
+	"mobile.places.settings.os_settings_help": {
+		"role": "help",
+		"note": "Helper under Open app settings explaining phone location permission for this app is controlled in phone settings; no 'OS' jargon."
+	},
+	"mobile.places.settings.precision": {
+		"role": "heading",
+		"note": "Sublabel/radiogroup accessible name for default location precision segmented control."
+	},
+	"mobile.places.settings.precision_balanced": {
+		"role": "meta",
+		"note": "Segmented option for Balanced precision (street-level, default)."
+	},
+	"mobile.places.settings.precision_coarse": {
+		"role": "meta",
+		"note": "Segmented option for Coarse precision (neighborhood-level, lower battery)."
+	},
+	"mobile.places.settings.precision_help": {
+		"role": "help",
+		"note": "Helper line under precision segmented control explaining what Coarse, Balanced and Precise mean."
+	},
+	"mobile.places.settings.precision_precise": {
+		"role": "meta",
+		"note": "Segmented option for Precise precision (highest available GPS accuracy)."
+	},
+	"mobile.places.settings.remembered": {
+		"role": "status",
+		"note": "Settings status text shown only when GET succeeded and this device's unrevoked receipt has device_gps scope."
+	},
+	"mobile.places.settings.revoke": {
+		"role": "button",
+		"note": "Per-device Revoke button; sends {all_devices: false, block_all: false} — never sets hard deny."
+	},
+	"mobile.places.settings.revoke_failed": {
+		"role": "status",
+		"note": "Error shown when per-device Revoke fails on this device; state-neutral wording, mutually exclusive with revoked_done."
+	},
+	"mobile.places.settings.revoke_help": {
+		"role": "help",
+		"note": "Persistent helper explaining that per-device revoke allows future asks unless location requests are blocked."
+	},
+	"mobile.places.settings.revoked_done": {
+		"role": "status",
+		"note": "Green status confirmation after per-device Revoke succeeded and refreshed summary confirmed it; role is status text, not a button."
+	},
+	"mobile.places.settings.settings_unavailable": {
+		"role": "status",
+		"note": "Neutral status shown when Settings has no relay connection (endpoints === null); never claims remembered state."
+	},
+	"mobile.places.settings.title": {
+		"role": "heading",
+		"note": "Settings section header title for Location on mobile (matches notice reference Settings → Location)."
+	},
+	"mobile.places.show_card": {
+		"role": "button",
+		"note": "Button that expands a lazy-stripped places card on demand."
+	},
+	"mobile.places.straight_line_label": {
+		"role": "meta",
+		"note": "Straight-line distance label; {distance} is preformatted number+unit with non-breaking space (e.g. 0.65\\u00a0km) — translate word order freely around {distance}."
+	},
+	"mobile.places.stub_notice": {
+		"role": "meta",
+		"note": "Caption on a historical stub card before Refresh; Google Maps brand literal `Google Maps` must stay untranslated."
+	},
+	"mobile.places.terms": {
+		"role": "button",
+		"note": "Link next to the untranslated Google Maps brand literal opening Google Maps terms; keep `Google Maps` literal untranslated inside translated text."
+	},
+	"mobile.places.view_on_maps": {
+		"role": "button",
+		"note": "Compact secondary link label opening the place in Google Maps; plain label with no placeholders."
+	}
+}

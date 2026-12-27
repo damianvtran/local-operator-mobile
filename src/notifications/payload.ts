@@ -118,17 +118,64 @@ export function conversationPushFromData(
  * (`response.notification.request.content.data`); anything missing along the
  * way is `null`, which the caller treats as "not a tap this app can honour".
  */
+const dataFromResponse = (response: unknown): unknown => {
+	if (response === null || typeof response !== "object") return undefined;
+	const notification = (response as Record<string, unknown>).notification;
+	if (notification === null || typeof notification !== "object")
+		return undefined;
+	const request = (notification as Record<string, unknown>).request;
+	if (request === null || typeof request !== "object") return undefined;
+	const content = (request as Record<string, unknown>).content;
+	if (content === null || typeof content !== "object") return undefined;
+	return (content as Record<string, unknown>).data;
+};
+
 export function conversationPushFromResponse(
 	response: unknown,
 ): ConversationPush | null {
-	if (response === null || typeof response !== "object") return null;
-	const notification = (response as Record<string, unknown>).notification;
-	if (notification === null || typeof notification !== "object") return null;
-	const request = (notification as Record<string, unknown>).request;
-	if (request === null || typeof request !== "object") return null;
-	const content = (request as Record<string, unknown>).content;
-	if (content === null || typeof content !== "object") return null;
-	return conversationPushFromData((content as Record<string, unknown>).data);
+	return conversationPushFromData(dataFromResponse(response));
+}
+
+/** Typed `location_request` alert push (`data: {kind: "location_request",
+ *  session_id, request_id}` — never carries coordinates or place names). */
+export interface LocationRequestNotification {
+	kind: "location_request";
+	sessionId: string;
+	requestId: string | null;
+}
+
+export function locationRequestFromData(
+	data: unknown,
+): LocationRequestNotification | null {
+	const record = pushDataObject(data);
+	if (record === null || record.kind !== "location_request") return null;
+	const sessionId = record.session_id;
+	if (typeof sessionId !== "string" || sessionId.length === 0) return null;
+	const requestId = record.request_id;
+	return {
+		kind: "location_request",
+		sessionId,
+		requestId:
+			typeof requestId === "string" && requestId.length > 0 ? requestId : null,
+	};
+}
+
+export function locationRequestFromResponse(
+	response: unknown,
+): LocationRequestNotification | null {
+	return locationRequestFromData(dataFromResponse(response));
+}
+
+/** Foreground received-listener projection for `warmSync`: a `location_request`
+ *  alert is NEVER a generic completion push (it has no `askId` and may omit
+ *  `conversation`). While foregrounded, live session SSE/projection already
+ *  delivers the prompt, so the received listener neither navigates nor warms a
+ *  misclassified conversation handle and never triggers capture. */
+export function foregroundConversationPushFromResponse(
+	response: unknown,
+): ConversationPush | null {
+	if (locationRequestFromResponse(response) !== null) return null;
+	return conversationPushFromResponse(response);
 }
 
 /** The hub sends no counts or targets: this can only invalidate our own read. */

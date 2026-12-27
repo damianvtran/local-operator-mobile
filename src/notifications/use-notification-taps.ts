@@ -10,7 +10,10 @@
  */
 
 import { useEffect } from "react";
-import { noteConversationPush } from "@/features/deep-links/pending";
+import {
+	noteConversationPush,
+	noteLocationPush,
+} from "@/features/deep-links/pending";
 import {
 	ensureAndroidSoundChannels,
 	subscribeConversationPushesReceived,
@@ -47,7 +50,18 @@ export const useNotificationTapRouting = (): void => {
 			});
 			if (cancelled) received();
 			else unsubscribeReceived = received;
-			const teardown = await subscribeNotificationTaps(noteConversationPush);
+			const teardown = await subscribeNotificationTaps(
+				noteConversationPush,
+				(request) => {
+					if (cancelled) return;
+					// `location_request` tap holds a session destination (push rank) for
+					// the deep-link resolver, which opens it once a live route exists
+					// via `openTopLevel(sessionTarget(...))`. No static `expo-router`
+					// import here (keeps tap wiring pure for Node), and NEVER runs GPS
+					// from a push handler.
+					noteLocationPush(request.sessionId);
+				},
+			);
 			if (cancelled) {
 				teardown();
 			} else {
