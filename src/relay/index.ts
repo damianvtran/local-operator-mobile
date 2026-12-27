@@ -21,4 +21,5 @@ export * from "./http";
 export * from "./platform-fetch";
 export * from "./retry-envelope";
 export * from "./send-command";
+export * from "./session-command-chain";
 export * from "./sse";

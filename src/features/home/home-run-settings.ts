@@ -46,6 +46,21 @@ export type HomeRunSettingsInput = {
 	chosenEffort: string | null;
 	offer: EffortOffer;
 	defaultEffort: string | null;
+	/** The adopted chat's live settings projection, when the runtime reported
+	 *  it. Fresher than the sessions-list row (which only moves on the next
+	 *  list refresh) and the runtime's own record of what a switch landed. */
+	projection?: {
+		readonly model_selector: string;
+		readonly model_label: string;
+		readonly effort: string;
+	} | null;
+	/** The optimistic live switch shown ahead of the projection until the
+	 *  runtime confirms or refuses it — the chips and the picked row move on
+	 *  the press, never only after the next list/projection frame. */
+	optimistic?: {
+		readonly model: ModelEntry | null;
+		readonly effort: string | null;
+	} | null;
 };
 
 /** The catalogue row a running model's `provider/model_id` names. A bare id is
@@ -93,9 +108,28 @@ export const homeRunSettings = (
 		};
 
 	const chat = input.sessions.find((row) => row.session_id === sessionId);
-	const label = chat?.model_label ?? "";
-	const effort = chat?.effort ?? "";
-	const running = runningEntry(label, models);
+	const rowLabel = chat?.model_label ?? "";
+	const rowEffort = chat?.effort ?? "";
+	const optimisticModel = input.optimistic?.model ?? null;
+	const optimisticEffort = input.optimistic?.effort ?? null;
+	const live = input.projection
+		? {
+				model_selector: input.projection.model_selector ?? "",
+				model_label: input.projection.model_label ?? "",
+				effort: input.projection.effort ?? "",
+			}
+		: null;
+	/* The optimistic pick leads (the press moves the chips at once), then the
+	 * live projection, then the list row — a registry copy that only moves when
+	 * the list refreshes, and a pending or refused switch leaves it alone. */
+	const label =
+		optimisticModel !== null
+			? optimisticModel.selector
+			: live !== null
+				? live.model_selector || live.model_label || rowLabel
+				: rowLabel;
+	const effort = optimisticEffort ?? (live !== null ? live.effort : rowEffort);
+	const running = optimisticModel ?? runningEntry(label, models);
 	const known = label !== "" && !!catalogueDefault;
 	const runsDefault =
 		known && (running?.selector ?? label) === catalogueDefault.selector;
@@ -103,9 +137,21 @@ export const homeRunSettings = (
 	return {
 		chips: sessionChipLabels({
 			projection:
-				chat === undefined
-					? null
-					: { model_label: label, model_selector: label, effort },
+				optimisticModel !== null
+					? {
+							model_label: optimisticModel.selector,
+							model_selector: optimisticModel.selector,
+							effort,
+						}
+					: live !== null
+						? {
+								model_label: live.model_label,
+								model_selector: live.model_selector,
+								effort,
+							}
+						: chat === undefined
+							? null
+							: { model_label: rowLabel, model_selector: rowLabel, effort },
 			row: null,
 			models,
 			connection: !input.connected

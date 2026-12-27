@@ -105,6 +105,7 @@
 	"mobile.session.chip.model_change_failed": "모델을 변경하지 못했어요.",
 	"mobile.session.chip.effort_change_failed": "추론 강도를 변경하지 못했어요.",
 	"mobile.session.chip.model_label": "모델: {model}",
+	"mobile.session.chip.model_switched": "모델 전환 완료: {model}",
 	"mobile.session.chip.effort_label": "추론 강도: {effort}",
 	"mobile.session.composer.retained_instruction": "이전 지시가 이미 전달되었을 수 있어요. 현재 초안을 보내기 전에 이전 지시를 다시 시도하세요.",
 	"mobile.session.composer.settings_not_applied": "세션은 다시 열렸지만 선택한 모델 또는 추론 강도를 적용하지 못해서 아무것도 전송되지 않았어요. 다시 시도하거나 다른 모델이나 추론 강도를 선택하세요.",
