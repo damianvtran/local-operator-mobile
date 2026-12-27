@@ -29,7 +29,6 @@ const fixture = (text: string, sessionId: string | null = null) => {
 		openPicker: () => events.push("picker"),
 		setDraft: (value: string) => events.push(`draft:${value}`),
 		setError: (value: string | null) => events.push(`error:${value}`),
-		setNotice: (value: string | null) => events.push(`notice:${value}`),
 		unavailable: "unavailable",
 	};
 	return {
@@ -50,7 +49,7 @@ describe("Home model dispatch", () => {
 	it("opens the prospective picker without creating a session", () => {
 		const f = fixture("/model");
 		expect(routeHomeModel(f.input)).toBe(true);
-		expect(f.events).toEqual(["notice:null", "draft:", "error:null", "picker"]);
+		expect(f.events).toEqual(["draft:", "error:null", "picker"]);
 		expect(f.command).not.toHaveBeenCalled();
 	});
 	it("refuses an explicit switch before a session and never sends it as a prompt", () => {
@@ -59,7 +58,7 @@ describe("Home model dispatch", () => {
 		expect(f.events).toContain("error:unavailable");
 		expect(f.command).not.toHaveBeenCalled();
 	});
-	it("sends an adopted session switch and reports its result", async () => {
+	it("sends an adopted session switch without painting a success notice", async () => {
 		const f = fixture("/model test/example", "synthetic-a");
 		expect(routeHomeModel(f.input)).toBe(true);
 		expect(f.command).toHaveBeenCalledWith("synthetic-a", {
@@ -68,18 +67,17 @@ describe("Home model dispatch", () => {
 			args: "test/example",
 		});
 		f.resolve("model: test/example");
-		await Promise.resolve();
-		expect(f.events).toContain("notice:model: test/example");
-		expect(f.events).toContain("draft:");
+		await vi.waitFor(() => expect(f.events).toContain("draft:"));
+		expect(f.events).toEqual(["error:null", "draft:"]);
 	});
-	it("shows the result after editing without clearing the new draft", async () => {
+	it("stays silent after editing without clearing the new draft", async () => {
 		const f = fixture("/model test/example", "synthetic-a");
 		routeHomeModel(f.input);
 		f.edit();
 		f.resolve("model switched");
 		await Promise.resolve();
-		expect(f.events).toContain("notice:model switched");
-		expect(f.events).not.toContain("draft:");
+		await Promise.resolve();
+		expect(f.events).toEqual(["error:null"]);
 	});
 	it("uses the real relay endpoint and wire schema with a synthetic transport", async () => {
 		const f = fixture("/model test/example", "synthetic-a");
@@ -102,9 +100,8 @@ describe("Home model dispatch", () => {
 			}),
 		);
 		expect(routeHomeModel({ ...f.input, client })).toBe(true);
-		await vi.waitFor(() =>
-			expect(f.events).toContain("notice:model: test/example"),
-		);
+		await vi.waitFor(() => expect(f.events).toContain("draft:"));
+		expect(f.events).toEqual(["error:null", "draft:"]);
 		expect(calls).toEqual([
 			{
 				url: "https://relay.example.invalid/api/sessions/synthetic-a/command",

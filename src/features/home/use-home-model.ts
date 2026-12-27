@@ -23,7 +23,7 @@ import {
  *  draft storage opened, which the first coordinator then takes over. */
 type Owner = { coordinator: object; route: string } | null;
 
-type Feedback = { owner: Owner; kind: "error" | "notice"; text: string };
+type Feedback = { owner: Owner; text: string };
 
 /**
  * `/model` on Home: the sheet it opens, the switch it sends, and the outcome.
@@ -38,9 +38,11 @@ type Feedback = { owner: Owner; kind: "error" | "notice"; text: string };
  * which is the runtime's read-back of the served model and reads the same
  * whether a switch landed or was refused.
  *
- * An outcome is stored WITH its owner and shown while that chat is on screen, so
- * editing the draft, closing the sheet or leaving Home cannot hide it, and it
- * can never appear in another chat.
+ * Only a REFUSAL or failure is stored (with its owner) on the composer error
+ * line, so editing the draft or closing the sheet cannot hide it and it can
+ * never appear in another chat. A confirmed switch paints no green banner — the
+ * run-settings label and ✓ carry it on screen, and screen readers hear the
+ * confirmed model label (spoken only, never drawn).
  */
 export function useHomeModel(input: {
 	coordinator: object | null;
@@ -51,7 +53,7 @@ export function useHomeModel(input: {
 	draft: string;
 	setDraft: (text: string) => void;
 	unavailable: string;
-	/** Speak a pick's outcome: the line it is drawn on does not take focus. */
+	/** Speak a definite refusal: the error line it is drawn on does not take focus. */
 	announce: (text: string) => void;
 	/** The adopted session's live settings projection (`StartupTranscript`'s one
 	 *  runtime reports the primitives). `null` before the first frame. */
@@ -83,11 +85,11 @@ export function useHomeModel(input: {
 		setPicker(adopt);
 	}, [coordinator, route]);
 
-	const report = (kind: Feedback["kind"], text: string | null) => {
-		/* Another chat is on screen: its own outcome must not be replaced. With no
+	const report = (text: string | null) => {
+		/* Another chat is on screen: its own failure must not be replaced. With no
 		 * coordinator the route is reopening and may return to this one. */
 		if (live.current.coordinator !== null && !isCurrent()) return;
-		setFeedback(text === null ? null : { owner, kind, text });
+		setFeedback(text === null ? null : { owner, text });
 	};
 
 	/** Only what the computer answered, and only to the reader of this chat. */
@@ -123,26 +125,22 @@ export function useHomeModel(input: {
 	);
 	const settleLiveSwitch = (outcome: SettingsOutcome) => {
 		if (outcome.kind !== "model") return;
-		const name = outcome.model !== null ? modelLabel(outcome.model) : null;
-		/* The visible status sentence, NOT the chip's spoken label ("Model,
-		 *  {model}"): a green notice is prose in every shipped locale (design D3). */
-		const confirmed =
-			name !== null
-				? t("mobile.session.chip.model_switched", { model: name })
-				: null;
 		if (outcome.ok) {
-			/* Success is said ONLY here — after the runtime's own verdict (a
-			 * matching `settings_results.model.ok === true`) or after the
-			 * projection actually shows the requested model. A queued ack is
-			 * pending, not success. */
-			if (confirmed !== null) {
-				report("notice", confirmed);
-				announce(confirmed);
+			/* A confirmed switch is silent on screen — no green banner — because
+			 * the optimistic chip, the ✓ and the pending marks already carry it.
+			 * Screen readers still hear the confirmed model just as they hear a
+			 * refusal (review round 1 D2); existing spoken label key, no new copy. */
+			if (outcome.model !== null) {
+				announce(
+					t("mobile.session.chip.model_label", {
+						model: modelLabel(outcome.model),
+					}),
+				);
 			}
 			return;
 		}
 		const text = outcome.message ?? unavailable;
-		report("error", text);
+		report(text);
 		/* A lost request is not a refusal: the switch may have landed, so only a
 		 * definite refusal (or a confirmed negative) is spoken. */
 		const definite =
@@ -163,8 +161,7 @@ export function useHomeModel(input: {
 	});
 
 	return {
-		error: shown?.kind === "error" ? shown.text : null,
-		notice: shown?.kind === "notice" ? shown.text : null,
+		error: shown === null ? null : shown.text,
 		clear: () => setFeedback(null),
 		pickerOpen,
 		switching,
@@ -191,16 +188,15 @@ export function useHomeModel(input: {
 					isCurrent() && live.current.draft.trim() === text.trim(),
 				openPicker: () => setPicker({ owner }),
 				setDraft: input.setDraft,
-				setError: (message) => report("error", message),
-				setNotice: (message) => report("notice", message),
+				setError: (message) => report(message),
 				unavailable,
 			});
 		},
 		/** Switch the running chat. The sheet closes SYNCHRONOUSLY on pick, before
 		 *  the queued command: a switch can take 1–2 s on the relay and the sheet
 		 *  must never float waiting on HTTP. The optimistic selection moves the
-		 *  chips at once; the outcome lands on the composer's error/notice line,
-		 *  which outlives the sheet. A pick is never dropped silently: with no
+		 *  chips at once; a refusal lands on the composer's error line, which
+		 *  outlives the sheet. A pick is never dropped silently: with no
 		 *  session yet or no transport the error line says why. */
 		pick: (
 			model: Pick<ModelEntry, "provider" | "model_id"> &
@@ -211,12 +207,12 @@ export function useHomeModel(input: {
 			setPicker((open) => (open === picker ? null : open));
 			setFeedback(null);
 			if (sessionId === null || queued === null) {
-				report("error", unavailable);
+				report(unavailable);
 				return;
 			}
 			const entry = model as ModelEntry;
 			if (entry.connected === false) {
-				report("error", unavailable);
+				report(unavailable);
 				return;
 			}
 			// The outcome (confirmed / refused / timed out) arrives through

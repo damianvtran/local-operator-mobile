@@ -831,6 +831,11 @@ export const ModelSheet = memo(function ModelSheet({
 	 *  stay stable. Refusals reach the host's composer error line. */
 	const pick = useCallback(
 		(model: ModelEntry) => {
+			/* Touch feedback comes from `Sheet`'s close transition
+			 * (`sheetTransitionTick`), which delivers ONE `selection` tick on this
+			 * close in the same press. Calling `haptic` here as well fired two
+			 * overlapping ticks (review round 1 D1); effort rungs use that one
+			 * tick too. Disconnected rows are inert (`disabled` on Pressable). */
 			close();
 			onPickRef.current(model);
 		},

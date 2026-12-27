@@ -143,11 +143,9 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		// Optimistic selection is visible immediately; nothing is claimed yet.
 		expect(model.optimisticModel).toEqual(model1);
 		expect(model.modelPending).toBe(true);
-		expect(model.notice).toBeNull();
 		expect(model.error).toBeNull();
 		// A queued ack is pending, not a success notice.
 		await finish(() => open[0]?.resolve({ ok: true, detail: "queued" }));
-		expect(model.notice).toBeNull();
 		expect(model.modelPending).toBe(true);
 		expect(model.optimisticModel).toEqual(model1);
 		expect(spoken).toEqual([]);
@@ -161,9 +159,11 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		);
 		expect(model.optimisticModel).toBeNull();
 		expect(model.modelPending).toBe(false);
-		expect(model.notice).toBe("Switched to One");
 		expect(model.error).toBeNull();
-		expect(spoken).toEqual(["Switched to One"]);
+		expect("notice" in model).toBe(false);
+		expect(model.error).toBeNull();
+		// Spoken confirmation only (screen reader), never a drawn success banner.
+		expect(spoken).toEqual(["Model, One"]);
 	});
 
 	it("reports the runtime's sentence on ok:false, with no green notice", async () => {
@@ -183,7 +183,6 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 			}),
 		);
 		expect(model.error).toBe("Provider offline");
-		expect(model.notice).toBeNull();
 		expect(model.optimisticModel).toBeNull();
 		expect(spoken).toEqual(["Provider offline"]);
 	});
@@ -192,7 +191,6 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		await pick(model1);
 		await finish(() => open[0]?.resolve({ ok: true, detail: "model: zero" }));
 		// Synchronous ack whose detail names ANOTHER model: still pending, no notice.
-		expect(model.notice).toBeNull();
 		expect(model.error).toBeNull();
 		expect(model.modelPending).toBe(true);
 		await showProjection(
@@ -205,7 +203,6 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 				},
 			}),
 		);
-		expect(model.notice).toBeNull();
 		expect(model.modelPending).toBe(true);
 	});
 
@@ -220,7 +217,6 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 			),
 		);
 		expect(model.error).toBe("not connected");
-		expect(model.notice).toBeNull();
 		expect(model.optimisticModel).toBeNull();
 		expect(spoken).toEqual(["not connected"]);
 
@@ -238,12 +234,12 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		await pick(model1);
 		// The TUI-hosted owner answers with the read-back whether it switched or not.
 		await finish(() => open[0]?.resolve({ ok: true, detail: "model: one" }));
-		expect(model.notice).toBeNull();
 		expect(model.modelPending).toBe(true);
 		// The projection moves to the requested selector → confirmed.
 		await showProjection(proj("test/one", {}));
 		expect(model.optimisticModel).toBeNull();
-		expect(model.notice).toBe("Switched to One");
+		expect(model.error).toBeNull();
+		expect("notice" in model).toBe(false);
 		expect(model.error).toBeNull();
 	});
 
@@ -252,9 +248,7 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		await finish(() => open[0]?.resolve({ ok: true, detail: "model: one" }));
 		// Unrelated frames leave the selector on the old model.
 		await showProjection(proj("test/zero", {}));
-		expect(model.notice).toBeNull();
 		await wait(60);
-		expect(model.notice).toBeNull();
 		expect(model.error).toBe("unavailable");
 		expect(model.optimisticModel).toBeNull();
 		expect(model.modelPending).toBe(false);
@@ -266,7 +260,8 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		expect(model.modelPending).toBe(true);
 		await showProjection(proj("test/two", {}));
 		expect(model.modelPending).toBe(false);
-		expect(model.notice).toBe("Switched to Two");
+		expect(model.error).toBeNull();
+		expect("notice" in model).toBe(false);
 	});
 });
 
@@ -360,7 +355,8 @@ describe("a late reply never touches a newer pick or a reopened sheet", () => {
 				},
 			}),
 		);
-		expect(model.notice).toBe("Switched to Two");
+		expect(model.error).toBeNull();
+		expect("notice" in model).toBe(false);
 	});
 });
 
@@ -373,7 +369,6 @@ describe("an outcome belongs to the chat it was made in", () => {
 			draft: "next message",
 		});
 		await finish(() => open[0]?.resolve({ ok: true, detail: "model: one" }));
-		expect(model.notice).toBeNull();
 		expect(model.error).toBeNull();
 		expect(props.draft).toBe("next message");
 	});
