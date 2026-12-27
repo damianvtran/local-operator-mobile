@@ -2,9 +2,10 @@
 version: 0.3.11
 ---
 
-This update keeps chats and typing reliable. You can see when chats are updating, and the message box stays above the keyboard on busy conversations.
+This update makes chats, typing, and model switching more reliable, with clear status whenever the app is updating or confirming a change.
 
-- Clear updating status: While chats load over a saved list or reconnect, the status pill shows a spinner and an updating message so you know the latest conversations are being fetched.
-- Pull-to-refresh feedback: Refreshing an already connected chat list now shows updating feedback and keeps the refresh spinner visible until the read finishes.
-- Steadier keyboard lift: Focusing the message box and typing on a busy or streaming conversation keeps the composer above the keyboard instead of dropping underneath it, and resets its lift cleanly when the keyboard hides.
-- Honest status: A saved list that is stale but not actively fetching still shows its last-updated age, and connection refusals still show Offline.
+- Clear chat updating status: A spinner and an updating message show while chats load or refresh (including pull-to-refresh), replacing a static timestamp.
+- Steadier keyboard lift: Typing on a busy or streaming conversation keeps the composer above the keyboard and resets its lift cleanly when the keyboard hides.
+- Ordered model switches: Sending a message and then switching models now dispatches the switch after the send settles, so the two requests do not cross and fail.
+- Clear model pick feedback: Model and effort rows show a pending indicator and only confirm once applied, with clear feedback on refusal or when disconnected.
+- Honest stale status: A chat list that is stale but not actively fetching still shows its last-updated age, and connection refusals still show Offline.
