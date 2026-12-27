@@ -107,7 +107,11 @@ export function Conversation({
 						settle(sent);
 					setProjection(frame.data);
 					setOffline(false);
-				} else if (frame.kind !== "ignorable") setOffline(true);
+				} else if (
+					frame.kind !== "ignorable" &&
+					frame.kind !== "location_prompt"
+				)
+					setOffline(true);
 			},
 			onState({ state, lastEnd }) {
 				if (

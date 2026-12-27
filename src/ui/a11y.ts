@@ -1050,6 +1050,27 @@ export const CONTROL = {
 	 *  destroyed a milestone in the web client before its design round moved it). */
 	projectMilestoneRemove: "project-milestone-remove",
 	projectMilestoneRemoveDialog: "project-milestone-remove-dialog",
+	placesDirections: "places-directions",
+	placesViewOnMaps: "places-view-on-maps",
+	placesTerms: "places-terms",
+	placesProviderLink: "places-provider-link",
+	placesCancelPending: "places-cancel-pending",
+	placesRefreshStub: "places-refresh-stub",
+	locationBannerOpenSettings: "location-banner-open-settings",
+	locationBannerPair: "location-banner-pair",
+	locationBannerCancel: "location-banner-cancel",
+	locationBannerRetry: "location-banner-retry",
+	placesLazyExpand: "places-lazy-expand",
+	locationSettingsRevoke: "location-settings-revoke",
+	locationSettingsNetworkApprox: "location-settings-network-approx",
+	locationSettingsPrecisionCoarse: "location-settings-precision-coarse",
+	locationSettingsPrecisionBalanced: "location-settings-precision-balanced",
+	locationSettingsPrecisionPrecise: "location-settings-precision-precise",
+	locationSettingsOsSettings: "location-settings-os-settings",
+	locationSettingsBlockRequests: "location-settings-block-requests",
+	locationSettingsAllowRequests: "location-settings-allow-requests",
+	locationSettingsRetry: "location-settings-retry",
+	locationSettingsPrecisionGroup: "location-settings-precision-group",
 } as const;
 
 /**
@@ -1429,6 +1450,10 @@ export const SURFACE = {
 	 *  group: both lead the sheet, so effort is visible when it opens (design
 	 *  round 1, D1). */
 	runSettingsSummary: "run-settings-summary",
+	/** The quiet pending line under the summary (spinner + `Switching…`) shown
+	 *  while a staged live switch the summary already paints has not been
+	 *  confirmed or refused yet (design D5). */
+	runSettingsPending: "run-settings-pending",
 	/** The scrolling header block inside the list body (summary, error, preface,
 	 *  effort section and model heading): padded below the pinned search hairline
 	 *  and scrolled with the rows. */
@@ -1679,6 +1704,13 @@ export const SURFACE = {
 	 * outrank a receipt, and a hidden receipt must not affirm that state. */
 	sessionEnded: "session-receipt-ended",
 	sessionDegraded: "session-not-answering",
+	placesCard: "places-card",
+	placesWarning: "places-warning",
+	placesStubNotice: "places-stub-notice",
+	placesAttribution: "places-attribution",
+	locationConsentSummary: "location-consent-summary",
+	locationBanner: "location-banner",
+	locationSettings: "location-settings",
 } as const;
 
 /**

@@ -408,6 +408,13 @@ export type Connection = {
 	restoredAccount: boolean;
 	selectComputer: (computer: DiscoveredComputer) => Promise<void>;
 	refreshList: () => Promise<void>;
+	/** True while at least one manual `refreshList()` read is in flight on the
+	 *  current route's client. Distinct from `busy`, which also covers sign-in,
+	 *  sign-out and startup route admission (and is why `listRefreshing` had to
+	 *  hide `busy` once a route was connected, leaving a pull-to-refresh on a live
+	 *  route with no spinner at all). Drives the drawer's `Updating…` pill and
+	 *  pull-to-refresh control. */
+	refreshingList: boolean;
 	/** False means remote sign-out was not confirmed: callers must not show a success toast. */
 	signOut: () => Promise<boolean>;
 	/** Persists the reader's own tunnel, so a self-hosted setup survives a
@@ -661,6 +668,13 @@ export const ConnectionProvider = ({
 	children: React.ReactNode;
 }) => {
 	const [busy, setBusy] = useState(false);
+	const [refreshingList, setRefreshingList] = useState(false);
+	/* Tokens of the manual `refreshList()` calls currently in flight. A Set, never
+	 *  a counter: a route reset CLEARS this Set in place (same reference, so an old
+	 *  call's `finally` still deletes from the shared Set), and `Set.delete` is
+	 *  idempotent — an old route's late settle can never drive a count negative or
+	 *  clear a NEW route's token that started after the reset. */
+	const listRefreshTokensRef = useRef<Set<symbol>>(new Set());
 	const [discovering, setDiscovering] = useState(false);
 	/* The latest discovery pass, so only it lowers `discovering` (R2-m1). */
 	const discoveryPassRef = useRef(0);
@@ -1024,6 +1038,14 @@ export const ConnectionProvider = ({
 		},
 		[recordDiagnostic, revokeAuthorization],
 	);
+
+	/** Drops every in-flight manual refresh token on route retirement so a new
+	 *  route never inherits the old route's spinner (and the old read's late
+	 *  `finally` cannot re-raise it: its token is already gone from the Set). */
+	const resetListRefresh = useCallback(() => {
+		listRefreshTokensRef.current.clear();
+		if (mountedRef.current) setRefreshingList(false);
+	}, []);
 
 	const stopStream = useCallback(() => {
 		listLoopRef.current?.cancel();
@@ -1800,13 +1822,14 @@ export const ConnectionProvider = ({
 			sessions.getState().reset();
 			catalogueStore.getState().reset();
 			listStore.getState().reset();
+			resetListRefresh();
 			configStore.getState().reset();
 			connectionStore.getState().endRoute();
 			// Bump linger epoch after advancing `revision` so an unmounting
 			// `<Session />` cannot re-park the torn-down route's socket.
 			sessionStreamPool.clearAll();
 		},
-		[cancelColdStale, stopConfig, stopStream],
+		[cancelColdStale, resetListRefresh, stopConfig, stopStream],
 	);
 
 	/** Retire the old client before publishing a provisional route. Its address
@@ -1848,6 +1871,7 @@ export const ConnectionProvider = ({
 			sessionStreamPool.clearAll();
 			catalogueStore.getState().reset();
 			listStore.getState().reset();
+			resetListRefresh();
 			configStore.getState().reset();
 			setLastError(null);
 			setDiagnosticError(null);
@@ -1921,7 +1945,7 @@ export const ConnectionProvider = ({
 				routeKey,
 			};
 		},
-		[stopStream, stopConfig, cancelColdStale],
+		[stopStream, stopConfig, cancelColdStale, resetListRefresh],
 	);
 
 	/** Everything a route needs once its credentials are valid. */
@@ -2465,6 +2489,7 @@ export const ConnectionProvider = ({
 		unregisterWarmSync.current = null;
 		clientRef.current?.clearCache();
 		clientRef.current = null;
+		resetListRefresh();
 		/* Through the accessor, not the ref: the epoch must end with the grant so an
 		 *  in-flight hub refresh cannot republish it, and `radientSignedIn` re-renders. */
 		const priorMfa = connectionStore.getState().mfaRequirement;
@@ -2580,6 +2605,7 @@ export const ConnectionProvider = ({
 		}
 	}, [
 		refreshComputers,
+		resetListRefresh,
 		retireAuthorization,
 		stopStream,
 		stopConfig,
@@ -2869,6 +2895,10 @@ export const ConnectionProvider = ({
 	const refreshList = useCallback(async () => {
 		const client = clientRef.current;
 		if (!client) return;
+		const tokens = listRefreshTokensRef.current;
+		const token = Symbol("list-refresh");
+		tokens.add(token);
+		if (mountedRef.current) setRefreshingList(true);
 		const listGeneration = listStore.getState().connectionGeneration;
 		// A refresh can outlive a computer/account switch. Fence errors and busy
 		// ownership as well as list bytes: an old 401 must not refuse the NEW route.
@@ -2922,6 +2952,12 @@ export const ConnectionProvider = ({
 			}
 			throw error;
 		} finally {
+			// Unconditional (not fenced by `ownsRefresh`): ownership is about list
+			// bytes and error surfaces, whereas a settled call must always release
+			// its own spinner token. If the route reset cleared the Set meanwhile,
+			// `delete` is a no-op and `size > 0` only reflects newer refreshes.
+			tokens.delete(token);
+			if (mountedRef.current) setRefreshingList(tokens.size > 0);
 			if (ownsRefresh()) setBusy(false);
 		}
 	}, [noteError]);
@@ -3090,6 +3126,7 @@ export const ConnectionProvider = ({
 		sessions.getState().reset();
 		catalogueStore.getState().reset();
 		listStore.getState().reset();
+		resetListRefresh();
 		configStore.getState().reset();
 		const revision = connectionStore.getState().revision;
 		// Enqueue both side effects before yielding. A new native selection waits
@@ -3104,6 +3141,7 @@ export const ConnectionProvider = ({
 		confirmRevocation,
 		stopStream,
 		stopConfig,
+		resetListRefresh,
 		retireAuthorization,
 		holdRadientTokens,
 	]);
@@ -3168,6 +3206,7 @@ export const ConnectionProvider = ({
 			sessions.getState().reset();
 			catalogueStore.getState().reset();
 			listStore.getState().reset();
+			resetListRefresh();
 			configStore.getState().reset();
 			await confirmRevocation(
 				active,
@@ -3179,7 +3218,13 @@ export const ConnectionProvider = ({
 		}
 		await removeSavedTunnel();
 		setSavedTunnel(null);
-	}, [confirmRevocation, stopStream, stopConfig, retireAuthorization]);
+	}, [
+		confirmRevocation,
+		resetListRefresh,
+		stopStream,
+		stopConfig,
+		retireAuthorization,
+	]);
 
 	const tunnelStoragePersistent = useCallback(
 		async () => Platform.OS !== "web",
@@ -3822,6 +3867,7 @@ export const ConnectionProvider = ({
 			restoredAccount,
 			selectComputer,
 			refreshList,
+			refreshingList,
 			signOut,
 			saveCustomRoute,
 			removeCustomRoute,
@@ -3858,6 +3904,7 @@ export const ConnectionProvider = ({
 			restoredAccount,
 			selectComputer,
 			refreshList,
+			refreshingList,
 			signOut,
 			saveCustomRoute,
 			removeCustomRoute,

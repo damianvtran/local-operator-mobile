@@ -127,6 +127,10 @@
 		"role": "heading",
 		"note": "Title of the sheet that holds both the model list and the reasoning-effort levels for a conversation. Use the same words as mobile.home.picker.model_title and mobile.home.picker.effort_title. Short: it is one line on a 320 pt phone."
 	},
+	"mobile.chrome.composer.run_settings_switching": {
+		"role": "status",
+		"note": "Shown beside the model and effort summary (and read at the end of the composer control's accessible label) while a model or effort change has been picked and the conversation runtime has not confirmed it yet. A short present-tense word with an ellipsis, like the 'Loading…' state."
+	},
 	"mobile.chrome.composer.row_folder": {
 		"role": "meta",
 		"note": "Row label in the composer's More sheet, shown only when the folder button does not fit on a narrow phone; the folder's name is shown at the other end of the same row and tapping the row opens the folder sheet. A noun, no colon."

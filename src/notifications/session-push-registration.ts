@@ -53,6 +53,10 @@
 
 import Constants from "expo-constants";
 import {
+	syncLocationHeadersAfterPushRegistration,
+	withDeviceKeyMutationLock,
+} from "@/location/identity-transport";
+import {
 	ensureInstallRecord,
 	recordRegistration,
 } from "@/notifications/install-id";
@@ -331,23 +335,34 @@ async function attemptRegistration(
 		) {
 			return { outcome: "registered", code: null, registeredAt: previous.at };
 		}
-		attempt.onPosting?.();
-		const response = await client.registerDevice(request);
-		// The daemon has the row either way; only the keystore write is fenced,
-		// because the record holds ONE device key and it must be the key of the
-		// computer the app is routed to (`use-custom-sound-prefetch` presents it).
-		// The daemon now holds a key the keystore does not, so this computer's
-		// acceptance is forgotten: the next attempt for it must POST, not skip.
-		if (!isCurrent()) {
-			accepted.delete(attempt.routeKey);
-			return result("stale");
-		}
-		await attempt.recordComputerHandle?.(response.computer_handle);
-		if (!isCurrent()) return result("stale");
-		await recordRegistration(response.device_id, response.device_key);
-		const at = now();
-		accepted.set(attempt.routeKey, { fingerprint, at });
-		return { outcome: "registered", code: null, registeredAt: at };
+		// Serialize ONLY the register POST + `device_key` keystore persist with
+		// custody enroll (`withDeviceKeyMutationLock`): both mint/rotate the SAME
+		// LOP row's single `device_key`, so overlapping calls must never leave the
+		// keystore holding an older rotated-out key. OS permission reads and token
+		// fetch stay OUTSIDE this lock so a dialog never blocks custody enrollment.
+		return await withDeviceKeyMutationLock(async () => {
+			if (!isCurrent()) return result("stale");
+			attempt.onPosting?.();
+			const response = await client.registerDevice(request);
+			// The daemon has the row either way; only the keystore write is fenced,
+			// because the record holds ONE device key and it must be the key of the
+			// computer the app is routed to (`use-custom-sound-prefetch` presents it).
+			// The daemon now holds a key the keystore does not, so this computer's
+			// acceptance is forgotten: the next attempt for it must POST, not skip.
+			if (!isCurrent()) {
+				accepted.delete(attempt.routeKey);
+				return result("stale");
+			}
+			await attempt.recordComputerHandle?.(response.computer_handle);
+			if (!isCurrent()) return result("stale");
+			await recordRegistration(response.device_id, response.device_key);
+			// Publish the rotated pair into location snapshot immediately (pair->pair
+			// never reconnects SSE) and clear any stale custody refusal cache.
+			await syncLocationHeadersAfterPushRegistration();
+			const at = now();
+			accepted.set(attempt.routeKey, { fingerprint, at });
+			return { outcome: "registered", code: null, registeredAt: at };
+		});
 	} catch (error) {
 		accepted.delete(attempt.routeKey);
 		if (isRelayMissing(error)) {

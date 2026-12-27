@@ -34,6 +34,7 @@
 	"mobile.sidebar.empty_by_view.headline": "Параметры вида скрывают все беседы.",
 	"mobile.sidebar.empty_by_view.next": "Снова включите разделы или завершённые сеансы либо сбросьте вид.",
 	"mobile.sidebar.empty_by_view.reset": "Сбросить вид",
+	"mobile.sidebar.updating": "Обновление…",
 	"mobile.sidebar.outbox_sending": "Отправка сообщения…",
 	"mobile.sidebar.outbox_failed": "Отправка сообщения остановлена",
 	"mobile.sidebar.tags.remove_all": "Снять все теги",

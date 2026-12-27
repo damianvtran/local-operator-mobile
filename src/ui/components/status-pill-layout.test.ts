@@ -9,6 +9,7 @@ import {
 	STATUS_LABEL_STYLE,
 	STATUS_PILL_CHROME_PT,
 	STATUS_PILL_SLOT_STYLE,
+	STATUS_PILL_SPINNER_CHROME_PT,
 	STATUS_ROW_GAP_PT,
 	statusPillFit,
 	statusRowClass,
@@ -51,6 +52,13 @@ const settingsCopy = (locale: string): Record<string, string> =>
 	JSON.parse(
 		readFileSync(
 			join(SRC, "i18n/catalogues", locale, "mobile.settings.json"),
+			"utf8",
+		),
+	);
+const sidebarCopy = (locale: string): Record<string, string> =>
+	JSON.parse(
+		readFileSync(
+			join(SRC, "i18n/catalogues", locale, "mobile.sidebar.json"),
 			"utf8",
 		),
 	);
@@ -220,13 +228,45 @@ describe("Agents drawer header: the pill stays inside the pane", () => {
 		expect(sentence.pillPt).toBe(DRAWER_ROW);
 		expect(sentence.truncated).toBe(true);
 	});
+	it("shows 'Updating…' beside the spinner whole in every locale at 320 pt / 200 %", () => {
+		expect(STATUS_PILL_SPINNER_CHROME_PT).toBe(38); // 12 slot + 8 gap + 16 px + 2 border
+		expect(STATUS_PILL_SPINNER_CHROME_PT - STATUS_PILL_CHROME_PT).toBe(6);
+		expect(DRAWER_ROW).toBe(244);
+		for (const locale of LOCALES) {
+			const text = sidebarCopy(locale)["mobile.sidebar.updating"] ?? "";
+			expect(text, locale).not.toBe("");
+			for (const scale of [1, LARGE_TEXT_SCALE, 2]) {
+				const fit = drawerPillFit({
+					rowPt: DRAWER_ROW,
+					textPt: sansTextWidthDp(text, scale),
+					spinner: true,
+				});
+				expect(fit.pillPt, `${locale} @ ${scale}`).toBeLessThanOrEqual(
+					DRAWER_ROW,
+				);
+				expect(fit.truncated, `${locale} @ ${scale}`).toBe(false);
+			}
+		}
+	});
+	it("uses 32 pt chrome by default and 38 pt when the spinner replaces the dot", () => {
+		const textPt = sansTextWidthDp("Updating…", 1);
+		expect(drawerPillFit({ rowPt: DRAWER_ROW, textPt }).pillPt).toBe(
+			textPt + STATUS_PILL_CHROME_PT,
+		);
+		expect(
+			drawerPillFit({ rowPt: DRAWER_ROW, textPt, spinner: false }).pillPt,
+		).toBe(textPt + STATUS_PILL_CHROME_PT);
+		expect(
+			drawerPillFit({ rowPt: DRAWER_ROW, textPt, spinner: true }).pillPt,
+		).toBe(textPt + STATUS_PILL_SPINNER_CHROME_PT);
+	});
 	it("the pane wraps the pill in a min-w-0 line and asks for one line", () => {
 		expect(DRAWER_PILL_ROW_CLASS).toContain("min-w-0");
 		expect(DRAWER_PILL_ROW_CLASS).toContain("px-4"); // DRAWER_PILL_ROW_PADDING_PT
 		const pane = flat("features/sessions/conversations-pane.tsx");
 		expect(pane).toContain(
-			// `pill` / `pillCarriesStale` come from `pill-state.ts` (PR #301 D1/D2).
-			"<View className={DRAWER_PILL_ROW_CLASS}> <ConnectionPill state={pill} message={pillCarriesStale ? (staleMessage ?? undefined) : undefined} singleLine />",
+			// `listPill` / `pillMessage` come from `drawerListPill` in `pill-state.ts`.
+			"<View className={DRAWER_PILL_ROW_CLASS}> <ConnectionPill state={listPill.state} message={pillMessage} spinner={listPill.spinner} singleLine />",
 		);
 	});
 });

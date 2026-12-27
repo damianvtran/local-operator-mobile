@@ -422,7 +422,16 @@ const config: ExpoConfig = {
 		// Settings. expo-notifications' library manifest already declares it and
 		// the manifest merger carries it; declared here for the same visibility
 		// reason as RECORD_AUDIO (Android 12 and below grant it at install).
-		permissions: ["RECORD_AUDIO", "ACCESS_LOCAL_NETWORK", "POST_NOTIFICATIONS"],
+		permissions: [
+			"RECORD_AUDIO",
+			"ACCESS_LOCAL_NETWORK",
+			"POST_NOTIFICATIONS",
+			// Foreground one-shot fixes only, after Layer-1 consent. Declared here
+			// (as well as by expo-location's plugin) so the manifest surface is
+			// reviewable in one place; neither may enter `blockedPermissions`.
+			"ACCESS_COARSE_LOCATION",
+			"ACCESS_FINE_LOCATION",
+		],
 		adaptiveIcon: {
 			foregroundImage:
 				"./design/app-icon/android/ic_launcher_foreground-432.png",
@@ -536,6 +545,26 @@ const config: ExpoConfig = {
 				// `enableBackgroundRemoteNotifications` stays OFF: the silent
 				// attention wake's `remote-notification` mode is declared once, in
 				// `ios.infoPlist.UIBackgroundModes` above, beside its handler.
+			},
+		],
+		[
+			"expo-location",
+			{
+				// When-In-Use ONLY. Capture runs one-shot while the app is foreground
+				// (`AppState.currentState === 'active'`) after Layer-1 consent; the app
+				// never tracks location in the background, so `location` must never
+				// enter `UIBackgroundModes` and no Always-purpose string may ship
+				// (`false` makes `createPermissionsPlugin` omit the key outright).
+				locationWhenInUsePermission:
+					"Allow $(PRODUCT_NAME) to use your location to find nearby places and directions you ask for.",
+				locationAlwaysPermission: false,
+				locationAlwaysAndWhenInUsePermission: false,
+				// Motion activity is never read; omit its usage string too.
+				motionUsagePermission: false,
+				isIosBackgroundLocationEnabled: false,
+				isAndroidBackgroundLocationEnabled: false,
+				isAndroidForegroundServiceEnabled: false,
+				isAndroidMotionActivityEnabled: false,
 			},
 		],
 		// RELEASE SIGNING, and the only thing that makes `bundleRelease` produce a

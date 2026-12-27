@@ -67,11 +67,13 @@ vi.mock("react-native", () => ({
 				type: "button",
 				"data-testid": props.testID as string | undefined,
 				"aria-label": props.accessibilityLabel as string | undefined,
+				"aria-busy": props["aria-busy"] === true ? "true" : undefined,
 				disabled: props.disabled as boolean | undefined,
 			},
 			kids(props),
 		);
 	},
+	ActivityIndicator: () => null,
 	ScrollView: (props: Props) => createElement("div", null, kids(props)),
 	SectionList: (props: Props) => {
 		const sections =
@@ -464,5 +466,96 @@ describe("the home's run-settings sheet (issue #325)", () => {
 			await act(async () => root.unmount());
 			dom.dispose();
 		}
+	});
+});
+
+const homeRowMarkup = (html: string, id: string): string => {
+	const marker = `data-testid="${modelOptionId(id)}"`;
+	const start = html.indexOf(marker);
+	if (start < 0) return "";
+	return html.slice(start, html.indexOf("</button>", start));
+};
+const haiku: ModelEntry = {
+	...opus,
+	selector: "anthropic/claude-haiku-4-5",
+	model_id: "claude-haiku-4-5",
+	name: "claude-haiku-4-5",
+	label: "Haiku 4.5",
+};
+
+describe("the home model sheet shows a live switch pending and never hides a dead row (issue #590)", () => {
+	it("moves the ✓ optimistically, marks the picked row pending (accent spinner + busy) and speaks the pending word", () => {
+		const html = runSettings({
+			model: {
+				models: [opus, haiku],
+				rows: [
+					{ model: haiku, selected: true, isDefault: false, kind: "model" },
+					{ model: opus, selected: false, isDefault: true, kind: "model" },
+				],
+				pendingSelector: "anthropic/claude-haiku-4-5",
+				chosen: true,
+				loading: false,
+				failure: null,
+				onRetry: () => undefined,
+				retrying: false,
+				onPick: () => undefined,
+			},
+		});
+		const pending = homeRowMarkup(html, "claude-haiku-4-5");
+		expect(pending).toContain('aria-busy="true"');
+		expect(pending).toContain("Switching…");
+		expect(pending).not.toContain("✓");
+		expect(homeRowMarkup(html, "claude-opus-5")).not.toContain(
+			'aria-busy="true"',
+		);
+		// The sheet summary carries the quiet pending line while the switch waits.
+		expect(html).toContain(`data-testid="${SURFACE.runSettingsPending}"`);
+		const settled = runSettings({
+			model: {
+				models: [opus, haiku],
+				rows: [
+					{ model: haiku, selected: true, isDefault: false, kind: "model" },
+					{ model: opus, selected: false, isDefault: true, kind: "model" },
+				],
+				chosen: true,
+				loading: false,
+				failure: null,
+				onRetry: () => undefined,
+				retrying: false,
+				onPick: () => undefined,
+			},
+		});
+		expect(homeRowMarkup(settled, "claude-haiku-4-5")).toContain("✓");
+		expect(settled).not.toContain(
+			`data-testid="${SURFACE.runSettingsPending}"`,
+		);
+	});
+
+	it("renders disconnected and read-only rows disabled, with the reason on the row", () => {
+		const offline = { ...haiku, connected: false };
+		const disconnected = runSettings({
+			model: {
+				models: [opus, offline],
+				rows: [
+					{ model: opus, selected: true, isDefault: true, kind: "model" },
+					{ model: offline, selected: false, isDefault: false, kind: "model" },
+				],
+				chosen: false,
+				loading: false,
+				failure: null,
+				onRetry: () => undefined,
+				retrying: false,
+				onPick: () => undefined,
+			},
+		});
+		const dead = homeRowMarkup(disconnected, "claude-haiku-4-5");
+		expect(dead).toContain("disabled");
+		expect(dead).toContain("not connected");
+		// The connected sibling stays pickable.
+		expect(homeRowMarkup(disconnected, "claude-opus-5")).not.toContain(
+			"disabled",
+		);
+		const lockedOut = runSettings({ editable: false });
+		expect(homeRowMarkup(lockedOut, "claude-opus-5")).toContain("disabled");
 	});
 });

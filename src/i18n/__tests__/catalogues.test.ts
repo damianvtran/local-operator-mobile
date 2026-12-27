@@ -46,6 +46,8 @@ import operatorPairingContext from "@/i18n/catalogues/en/mobile.operator_pairing
 import operatorPairing from "@/i18n/catalogues/en/mobile.operator_pairing.json";
 import pastContext from "@/i18n/catalogues/en/mobile.past.context.json";
 import past from "@/i18n/catalogues/en/mobile.past.json";
+import placesContext from "@/i18n/catalogues/en/mobile.places.context.json";
+import places from "@/i18n/catalogues/en/mobile.places.json";
 import projectsContext from "@/i18n/catalogues/en/mobile.projects.context.json";
 import projects from "@/i18n/catalogues/en/mobile.projects.json";
 import refusalContext from "@/i18n/catalogues/en/mobile.refusal.context.json";
@@ -252,6 +254,12 @@ const NAMESPACES = [
 		expected: 4, // review round 1: −1, the search placeholder dropped (operator ruling: the visible label stays, no duplicate hint) (5 − 1 = 4)
 	},
 	{
+		name: "mobile.places",
+		messages: places,
+		context: placesContext,
+		expected: 83, // Wave 2 remediation: +5 C3/C13 keys, +3 R2-2/R2-3 state keys (75 + 8 = 83)
+	},
+	{
 		name: "mobile.projects",
 		messages: projects,
 		context: projectsContext,
@@ -383,7 +391,9 @@ const NAMESPACES = [
 		// armed second message) and composer_arm / composer_disarm (the send button's
 		// spoken names while it queues) (160 + 3 = 163).
 		// −1: outbox `waiting` subtext removed — `Thinking` carries background retry (163 − 1 = 162).
-		expected: 162, // feat/subagent-composer round-1 remediation +8: the operator's own row labels on a child's transcript (hub_label.you/operator/operator_plain and the four surface words, contract §3.2 — review M2) and the settled child's effort lock reason (subagent_composer.effort_locked_resume, review M3) (131 + 8 = 139); feat/subagent-composer +8: the child composer's three placeholders (subagent_composer.placeholder_live/pending/resume), the resume hint, the unsupported sentence and the Pause label (subagent_composer.resume_hint/unsupported/stop_label), the session Stop's keyed name (composer.stop_turn_label, a literal the baseline shrank by) and the tablet split's close (subagent_split.close) (123 + 8 = 131); feat/native-inline-chart-polish (#397) +9: the inline chart's "Other (n)", share, Total, "+n more", position and right-axis keys (+6), the wide donut's "Also:" lead-in (also_label), the heatmap's "No data" cell and the adjustable chart's at-rest value (value_count) (114 + 9 = 123, counted over the merged en JSON); feat/composer-icon-controls (#335) +2: the session chips' keyed spoken names (chip.model_label, chip.effort_label), the run-settings icon's only name (QA round 4, Q2) (112 + 2 = 114); fix/subagent-transcript (#390) +3 for its design round-1 remediation: the queued child's not-started line (subagent.queued_next) and its own failed-read and not-kept lines (subagent.load_failed, subagent.not_kept) (109 + 3 = 112); fix/session-view-polish (#312) +4: the subagent badge words (subagent.status), the find sheet title (sheet_title.search) and the slash sheet filter / no-match lines, and +1 for its round-1 remediation's failed-read line (slash.load_failed) (104 + 5 = 109, counted over the merged en JSON); PR #376 +1: inline_chart_data (103 + 1 = 104); feat/jump-to-latest +2: the "Jump to latest" chip's full and narrow labels (100 + 2 = 102), and +1 for its round-1 remediation's arrow-free accessible name (jump_to_latest_name); PR #353 +1: composer.settings_not_applied (99 + 1 = 100); feat/pele-diagrams +8: the mermaid diagram block (label, titled label, open hint, copy, copied marker, could-not-draw notice, viewer name, viewer close) (91 + 8 = 99); O3-a +2: the commands and attach sheet titles; PR #275 +8: background sending (outbox) — waiting / exhausted / discarded captions, Retry, Discard, and three composer hints (wait, stopped, discarding) (81 + 2 + 8 = 91); +3: Title-case sheet titles (visual audit D14); +1: newest-edge gap notice; +1: reload hint; +1: newest-refresh failure copy; +1: explicit history reload; +7: lazy history states; +1: default-closed reasoning disclosure; +1: retry-attempt storage receipt; +1: definitely-not-sent storage receipt; +3: the ended-session chip hints (TestFlight 578); +9: the pending echo; +16: session route literals keyed by the app/ scan (subagent screen, empty states, find, chip errors, retained notice); +2: the user message's Show more / Show less (iOS build 836); +15: scanner-blind expression literals (context tray, scroll cues, video title, fallback names, region labels, back-to labels); +1: the new-conversation "not confirmed" caption (PR #256 Q3)
+		// +1 PR #586 review D3: chip.model_switched (the visible success line shared by
+		// Home and the session screen; the chip's spoken label is no longer reused).
+		expected: 163, // feat/subagent-composer round-1 remediation +8: the operator's own row labels on a child's transcript (hub_label.you/operator/operator_plain and the four surface words, contract §3.2 — review M2) and the settled child's effort lock reason (subagent_composer.effort_locked_resume, review M3) (131 + 8 = 139); feat/subagent-composer +8: the child composer's three placeholders (subagent_composer.placeholder_live/pending/resume), the resume hint, the unsupported sentence and the Pause label (subagent_composer.resume_hint/unsupported/stop_label), the session Stop's keyed name (composer.stop_turn_label, a literal the baseline shrank by) and the tablet split's close (subagent_split.close) (123 + 8 = 131); feat/native-inline-chart-polish (#397) +9: the inline chart's "Other (n)", share, Total, "+n more", position and right-axis keys (+6), the wide donut's "Also:" lead-in (also_label), the heatmap's "No data" cell and the adjustable chart's at-rest value (value_count) (114 + 9 = 123, counted over the merged en JSON); feat/composer-icon-controls (#335) +2: the session chips' keyed spoken names (chip.model_label, chip.effort_label), the run-settings icon's only name (QA round 4, Q2) (112 + 2 = 114); fix/subagent-transcript (#390) +3 for its design round-1 remediation: the queued child's not-started line (subagent.queued_next) and its own failed-read and not-kept lines (subagent.load_failed, subagent.not_kept) (109 + 3 = 112); fix/session-view-polish (#312) +4: the subagent badge words (subagent.status), the find sheet title (sheet_title.search) and the slash sheet filter / no-match lines, and +1 for its round-1 remediation's failed-read line (slash.load_failed) (104 + 5 = 109, counted over the merged en JSON); PR #376 +1: inline_chart_data (103 + 1 = 104); feat/jump-to-latest +2: the "Jump to latest" chip's full and narrow labels (100 + 2 = 102), and +1 for its round-1 remediation's arrow-free accessible name (jump_to_latest_name); PR #353 +1: composer.settings_not_applied (99 + 1 = 100); feat/pele-diagrams +8: the mermaid diagram block (label, titled label, open hint, copy, copied marker, could-not-draw notice, viewer name, viewer close) (91 + 8 = 99); O3-a +2: the commands and attach sheet titles; PR #275 +8: background sending (outbox) — waiting / exhausted / discarded captions, Retry, Discard, and three composer hints (wait, stopped, discarding) (81 + 2 + 8 = 91); +3: Title-case sheet titles (visual audit D14); +1: newest-edge gap notice; +1: reload hint; +1: newest-refresh failure copy; +1: explicit history reload; +7: lazy history states; +1: default-closed reasoning disclosure; +1: retry-attempt storage receipt; +1: definitely-not-sent storage receipt; +3: the ended-session chip hints (TestFlight 578); +9: the pending echo; +16: session route literals keyed by the app/ scan (subagent screen, empty states, find, chip errors, retained notice); +2: the user message's Show more / Show less (iOS build 836); +15: scanner-blind expression literals (context tray, scroll cues, video title, fallback names, region labels, back-to labels); +1: the new-conversation "not confirmed" caption (PR #256 Q3)
 	},
 	{
 		/* The relay's own two namespaces, under its own keys. They are here rather
@@ -458,7 +468,7 @@ const NAMESPACES = [
 		name: "mobile.sidebar",
 		messages: sidebar,
 		context: sidebarContext,
-		expected: 78, // feat/needs-you-section +9: section.needs_you/count/announcement/hint (4), row_status.error/urgent (2), row_label.urgent/error/pinned (3) (69 + 9 = 78). +1 section.unread (Yesterday reuses mobile.time.bucket.yesterday). fix/session-list-nav-polish +10: the row long-press menu (5) and the drawer's empty states (5) (58 + 10 = 68, counted over the merged en JSON). Sidebar tag view options (2026-11-22): +5 (group.tag, show_tags, show_tags_hint, section.untagged, tag_group.announcement) (53 + 5 = 58, counted over the en JSON). On-device slice +2: the remote row's device line (row.on_device) and the screen-reader label separator (row_label.join) (51 + 2 = 53, counted over the en JSON). O3-c +9: the row's five status words (row_status.*) and four screen-reader label fragments (row_label.*) (42 + 9 = 51, counted over the en JSON). O3-b +15: the Tags sheet and row tag announcement (10) and the row's new marker and plural counts (5) (27 + 15 = 42, counted over the en JSON). PR #275 +2: the conversation row's outbox lines, sending and stopped (25 + 2 = 27)
+		expected: 79, // +1 mobile.sidebar.updating (live fetching spinner pill in the drawer). feat/needs-you-section +9: section.needs_you/count/announcement/hint (4), row_status.error/urgent (2), row_label.urgent/error/pinned (3) (69 + 9 = 78). +1 section.unread (Yesterday reuses mobile.time.bucket.yesterday). fix/session-list-nav-polish +10: the row long-press menu (5) and the drawer's empty states (5) (58 + 10 = 68, counted over the merged en JSON). Sidebar tag view options (2026-11-22): +5 (group.tag, show_tags, show_tags_hint, section.untagged, tag_group.announcement) (53 + 5 = 58, counted over the en JSON). On-device slice +2: the remote row's device line (row.on_device) and the screen-reader label separator (row_label.join) (51 + 2 = 53, counted over the en JSON). O3-c +9: the row's five status words (row_status.*) and four screen-reader label fragments (row_label.*) (42 + 9 = 51, counted over the en JSON). O3-b +15: the Tags sheet and row tag announcement (10) and the row's new marker and plural counts (5) (27 + 15 = 42, counted over the en JSON). PR #275 +2: the conversation row's outbox lines, sending and stopped (25 + 2 = 27)
 	},
 	{
 		/* This app's own short chrome words the relay has no key for: the sidebar
@@ -476,7 +486,9 @@ const NAMESPACES = [
 		// names, two hints, the run-settings sheet title, More's Folder row and
 		// the folder's read-only hint) = 35; -1 More's retired Effort row = 34.
 		// +1 the bell's count name (ask revamp PR 2d) = 35.
-		expected: 35,
+		// +1 PR #586 review D1/D4: composer.run_settings_switching (the pending word
+		// on the run-settings control's name and the sheet's pending line) = 36.
+		expected: 36,
 	},
 	{
 		/* The shared date/time words (O3-a): inbox and Team Bridge day buckets,
@@ -734,6 +746,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 > = {
 	en: {},
 	fr: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.team_bridge.vault.type_label":
@@ -889,10 +907,20 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"« Message » is the French noun for the profile contact action, as mobile.team_bridge.profile.message; it sends a DM request, not an English fallback.",
 		"mobile.community.requests.dm":
 			"« Messages » is the French plural, spelled as in English (as relay.transcript.label.messages); the segment names direct-message requests.",
+		"mobile.places.duration_h_min":
+			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
+		"mobile.places.duration_min":
+			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
 	},
 	/* Spanish preserves these placeholder-only templates: names and separators
 	 * have no English prose to translate. Each key remains explicitly listed. */
 	es: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.sample.personal":
@@ -951,8 +979,18 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"«min» is the Spanish abbreviation of «minuto(s)» too, with no «de» after an abbreviated unit, so `{count, plural, one {# min} other {# min}}` is the correct Spanish value; the es audit passed it (i18n/audits/evidence/es/mobile.time/o3a-es-268e89/).",
 		"mobile.sidebar.row_status.error":
 			"«error» is the exact Spanish noun for an error status chip, matching mobile.notifications.preferences.errors («El agente tuvo un error»); identical spelling is a genuine cognate, not an English fallback.",
+		"mobile.places.duration_h_min":
+			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
+		"mobile.places.duration_min":
+			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
 	},
 	"zh-CN": {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.roles.librarian":
@@ -988,6 +1026,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...ISO_DATE_MASK("zh-CN", "o3b-zh-CN-50d18d"),
 	},
 	ru: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
@@ -1036,6 +1080,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the ru audit accepted it as kept Latin (i18n/audits/evidence/ru/m3-s2b2b-computers-setup/).",
 	},
 	vi: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
@@ -1096,6 +1146,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...ISO_DATE_MASK("vi", "o3b-vi-a2593f"),
 	},
 	hi: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
@@ -1144,6 +1200,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the hi audit accepted it as kept Latin (i18n/audits/evidence/hi/m3-s2b2b-computers-setup/).",
 	},
 	ur: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
@@ -1184,6 +1246,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the ur audit accepted it as kept Latin (i18n/audits/evidence/ur/m3-s2b2b-computers-setup/).",
 	},
 	ar: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.asks.arrival.announce":
 			"Translator rationale, endorsed by independent native ar auditor: Pure placeholder layout {title}. {question} with no translatable words",
 		"mobile.asks.queue.position_short":
@@ -1226,6 +1294,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Translator rationale, endorsed by independent native ar auditor: Product name Team Bridge kept verbatim",
 	},
 	ko: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.librarian":
 			"Built-in Librarian persona display title kept Latin matching shipped core wire.settings.librarian.title and wire.settings.librarian_enabled.label precedent in ko; endorsed by independent role-label audit.",
 		"mobile.asks.arrival.announce":
@@ -1280,6 +1354,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
 	},
 	pt: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.aida":
 			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.asks.arrival.announce":
@@ -1382,8 +1462,18 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Translator rationale, endorsed by independent native pt auditor: Only the tool-category noun `python` plus # — runtime tool category stays untranslated per sidecar; plural arms deliberately identical",
 		"relay.transcript.fold.shell":
 			"Translator rationale, endorsed by independent native pt auditor: Only the tool-category noun `shell` plus # — runtime tool category stays untranslated per sidecar; plural arms deliberately identical",
+		"mobile.places.duration_h_min":
+			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
+		"mobile.places.duration_min":
+			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
 	},
 	uk: {
+		"mobile.places.mode_duration":
+			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
+		"mobile.places.rating_star":
+			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
+		"mobile.places.rating_summary":
+			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
 		"mobile.roles.librarian":
 			"Built-in Librarian persona title kept Latin per uk.md style guide product-name policy explicitly listing Librarian Latin and shipped core wire.settings.librarian.title; endorsed by independent role-label audit.",
 		"mobile.asks.arrival.announce":

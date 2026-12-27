@@ -82,6 +82,7 @@ import {
 	InlineReplyHost,
 } from "@/features/session/components/inline-reply-card";
 import { useLiveTeamPicker } from "@/features/session/components/live-team-picker";
+import { LocationStatusBanner } from "@/features/session/components/location-status-banner";
 import { SessionRunSettingsSheet } from "@/features/session/components/model-sheet";
 import { PendingCard } from "@/features/session/components/pending-card";
 import { PendingEchoRows } from "@/features/session/components/pending-echo-row";
@@ -194,6 +195,7 @@ import {
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import { useWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context";
 import { t } from "@/i18n";
+import { LOCATION_CONSENT_GATE } from "@/location/consent-model";
 import { CONTROL, EMPTY, ROLE, SCREEN, STATE_MARKER, SURFACE } from "@/ui/a11y";
 import {
 	Chip,
@@ -578,9 +580,11 @@ function Session() {
 	 * names are applied; the screen only words it. */
 	const chipError =
 		storedModel.settingsError === "model"
-			? t("mobile.session.chip.model_change_failed")
+			? (storedModel.settingsErrorText ??
+				t("mobile.session.chip.model_change_failed"))
 			: storedModel.settingsError === "effort"
-				? t("mobile.session.chip.effort_change_failed")
+				? (storedModel.settingsErrorText ??
+					t("mobile.session.chip.effort_change_failed"))
 				: null;
 	/** The composer's field, handed to the More sheet. */
 	const composerFieldRef = useRef<TextInput | null>(null);
@@ -882,6 +886,22 @@ function Session() {
 	const pending = runtime.turnActionsReady
 		? blockingPending(projection?.pending ?? null, projection?.asks)
 		: null;
+
+	/* The one error line the composer paints (a blocking ask suppresses it; then
+	 * the composer's own error, a failed team switch, a refused model/effort
+	 * pick). The success notice yields to it — never a green wash over a red
+	 * line (design D3) — and a fresher composer notice wins over the model-
+	 * switch acknowledgement. */
+	const composerErrorLine = sessionComposerErrorLine({
+		pending,
+		composerError: composer.error,
+		chipError,
+		teamError: liveTeamPicker.error,
+	});
+	const composerNotice =
+		composerErrorLine !== null
+			? null
+			: (composer.notice ?? storedModel.settingsNotice);
 
 	/* The header dot's sheet + the session menu, held here (not in the control) so
 	 *  the acceptance line survives the sheet closing, and so the `S5/health-sheet`
@@ -2064,8 +2084,20 @@ function Session() {
 							);
 						}}
 					>
+						{pendingViewProps.title === LOCATION_CONSENT_GATE ? (
+							<Text
+								className="mb-2 rounded-sm bg-surface px-2.5 py-2 text-body-sm text-ink"
+								testID={SURFACE.locationConsentSummary}
+							>
+								{t("mobile.places.consent_mobile_summary")}
+							</Text>
+						) : null}
 						<PendingCard
 							view={pendingViewProps}
+							/* D4: broker ignores `remember` and remembers Allow on this
+							 *  phone until revoked — never show a checkbox implying a
+							 *  one-time choice. Full verbatim server notice stays in card body. */
+							allowRemember={pendingViewProps.title !== LOCATION_CONSENT_GATE}
 							maxHeight={
 								pendingRecovery
 									? recoveryAllocation.card
@@ -2183,6 +2215,13 @@ function Session() {
 					{!find.barVisible || reply ? (
 						<InlineReplyBar replies={replies} busy={replyBusy} />
 					) : null}
+					{/* Live location status rides the measured `after` band: charged to
+					    recoveryBudget, outside DrawerSwipeClaim's horizontal-pan claim,
+					    and adds zero sessionColumn siblings (Composer stays slot 8). */}
+					<LocationStatusBanner
+						sessionId={sessionId}
+						projectionPrompt={projection?.location_prompt ?? null}
+					/>
 				</View>
 
 				<DrawerSwipeClaim>
@@ -2272,7 +2311,7 @@ function Session() {
 								? t("mobile.session.composer.retained_instruction")
 								: null
 						}
-						notice={composer.notice}
+						notice={composerNotice}
 						attachNotice={composer.attachNotice}
 						onDismissAttachNotice={composer.dismissAttachNotice}
 						onRetry={composer.retry}
@@ -2285,12 +2324,7 @@ function Session() {
 								: null
 						}
 						ended={ended}
-						error={sessionComposerErrorLine({
-							pending,
-							composerError: composer.error,
-							chipError,
-							teamError: liveTeamPicker.error,
-						})}
+						error={composerErrorLine}
 						queuedCount={queuedCount}
 						queueOnCard={!dockCountsHost}
 						/* The context % and spend ride the meta line on a phone (D-S3);
@@ -2305,6 +2339,12 @@ function Session() {
 						modelChip={chipLabels.model}
 						effortChip={chipLabels.effort}
 						onOpenRunSettings={openRunSettings}
+						/* A live model/effort switch awaiting its verdict: the run-settings
+						 * control becomes a spinner and reports busy (design D1). */
+						runSettingsPending={
+							storedModel.optimisticModel !== null ||
+							storedModel.optimisticEffort !== null
+						}
 						identityRow={liveTeamPicker.row}
 						/* The folder a running conversation is in, read-only: the
 						 *  relay takes a folder only at start (issue #325). The
@@ -2613,6 +2653,8 @@ function Session() {
 					projection?.effort ??
 					""
 				}
+				pendingModel={storedModel.optimisticModel?.selector ?? null}
+				pendingEffort={storedModel.optimisticEffort}
 				loading={storedPicker && storedModel.loading}
 				failed={storedPicker && storedModel.failed}
 				onRetry={storedPicker ? storedModel.retry : undefined}

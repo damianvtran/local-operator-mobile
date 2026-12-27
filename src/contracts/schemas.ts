@@ -289,7 +289,7 @@ export const transcriptEntryDetailsSchema = z.looseObject({
 	args: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(),
 	output: z.string().optional(),
 	diff: z.union([z.string(), z.array(z.string())]).optional(),
-	partial: z.string().optional(),
+	partial: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(),
 	sender: peerSenderSchema.optional(),
 	// Core's hub view normalizes malformed advisory values to absence. These
 	// additions stay optional for older relays and never become reply state.
@@ -1003,6 +1003,31 @@ export const projectionAttentionSchema = z.union([
 	z.strictObject({}),
 ]);
 
+/** Additive downlink location prompt (`FrontendSessionState.location_prompt`).
+ *  Published ONLY after Layer-1 consent for the device is granted. Fields beyond
+ *  `request_id` are optional/open so both the ms-based prompt shape
+ *  (`created_at_ms`/`expires_at_ms`/`kind`/`status`) and the second-based
+ *  `location_prompt` projection shape (`created_at`/`expires_at`/`target_surface`)
+ *  parse without rejecting a frame across version skew. `status` other than
+ *  open/pending (e.g. `closed`) means cleared. Never carries coordinates. */
+export const locationPromptSchema = z.looseObject({
+	request_id: nonEmpty,
+	session_id: z.string().optional(),
+	nonce: z.string(),
+	version: z.literal(1).optional(),
+	target_device_id: z.string().nullable().optional(),
+	target_surface: z.string().optional(),
+	precision: z.enum(["coarse", "balanced", "precise"]).optional(),
+	max_age_s: z.number().optional(),
+	created_at: z.number().optional(),
+	expires_at: z.number().optional(),
+	created_at_ms: z.number().optional(),
+	expires_at_ms: z.number().optional(),
+	kind: z.string().optional(),
+	origin: z.string().nullable().optional(),
+	status: z.string().optional(),
+});
+
 export const sessionProjectionSchema = z.looseObject({
 	/** Absent means the owner has not stated its identity, not "no team". */
 	effective_identity: z
@@ -1058,6 +1083,9 @@ export const sessionProjectionSchema = z.looseObject({
 	todos: z.array(todoPhaseSchema),
 	subagents: z.array(subagentRowSchema),
 	pending: pendingRequestSchema.nullable(),
+	/** Optional and nullable, never defaulted: older relays omit it and a relay
+	 *  publishing null means no live location capture request. */
+	location_prompt: locationPromptSchema.optional().nullable(),
 	/** The APPROVAL queue's length. An outstanding ask rides `asks_open`, and to
 	 *  keep the mirror's double-render from reaching a new client, `pending`'s
 	 *  `kind == "ask"` card is IGNORED wherever `asks` is present. */
@@ -1159,6 +1187,7 @@ export const projectionDeltaSchema = z.looseObject({
 	digest: z.string().optional(),
 	meta: z.record(z.string(), z.unknown()).optional(),
 	remove_meta: z.array(z.string()).optional(),
+	location_prompt: locationPromptSchema.optional().nullable(),
 	transcript_ops: z.array(projectionDeltaOpSchema).optional(),
 });
 
@@ -1474,6 +1503,7 @@ const versionedCapabilitySchema = z.looseObject({
 
 export const capabilitiesSchema = z.looseObject({
 	human_unread: z.number().int().optional(),
+	location_sensor: versionedCapabilitySchema.optional(),
 	image_uploads: versionedCapabilitySchema
 		.extend({ chunk_bytes: z.number().int().positive().optional() })
 		.optional()
@@ -1995,11 +2025,42 @@ export const apiErrorSchema = z.looseObject({
  * rather than the hand-written client types alone. `device_id` on an unpaired
  * `pairingStatus` echoes any path segment (fixtures `pair-status-bad-id.json`
  * and `pair-status-unknown-device.json` pin non-32-hex echoes). */
+export const locationConsentDeviceSchema = z.looseObject({
+	device_id: z.string().optional(),
+	scopes: z.array(z.string()).optional(),
+	granted_at: z.number().nullable().optional(),
+	granted_surface: z.string().nullable().optional(),
+	device_label: z.string().nullable().optional(),
+	revoked_at: z.number().nullable().optional(),
+	revoked: z.boolean().optional(),
+});
+
+/** Redacted `GET /api/location-consent` summary — never carries coordinates. */
+export const locationConsentSummarySchema = z.looseObject({
+	version: z.number().optional(),
+	this_device_id: z.string().nullable().optional(),
+	devices: z
+		.union([
+			z.record(z.string(), locationConsentDeviceSchema),
+			z.array(locationConsentDeviceSchema),
+		])
+		.optional(),
+	privacy_location_access: z.string().optional(),
+	privacy_location_precision: z
+		.enum(["coarse", "balanced", "precise"])
+		.optional(),
+	location_precision: z.enum(["coarse", "balanced", "precise"]).optional(),
+	network_approx: z.boolean().optional(),
+	network_approx_enabled: z.boolean().optional(),
+	privacy_location_ip_fallback: z.boolean().optional(),
+	consent_epoch: z.number().optional(),
+});
+
 export const operatorChallengeSchema = z.looseObject({
 	challenge: z.string().regex(/^[0-9a-f]{64}$/i),
 	expires_s: z.number().int().nonnegative(),
 	session_id: z.string().min(1),
-	action: z.enum(["approve", "loosen", "answer"]),
+	action: z.enum(["approve", "loosen", "answer", "location"]),
 	request_id: z.string(),
 });
 
@@ -2366,6 +2427,39 @@ export const commandOpSchema = z.discriminatedUnion("op", [
 		request_id: nonEmpty,
 		approved: z.boolean(),
 		remember: z.boolean(),
+	}),
+	z.looseObject({
+		op: z.literal("location_provide"),
+		request_id: nonEmpty,
+		nonce: nonEmpty,
+		lat: z.number().min(-90).max(90),
+		lng: z.number().min(-180).max(180),
+		accuracy_m: z.number().min(0).max(100000),
+		recorded_at_ms: z.number().int().positive(),
+		source: z.enum([
+			"ios_corelocation",
+			"android_fused",
+			"mac_corelocation",
+			"browser_geolocation",
+		]),
+		os_reduced_accuracy: z.boolean().optional(),
+		operator_sig: z.string().optional(),
+		operator_key_id: z.string().optional(),
+		operator_cert: z.string().optional(),
+	}),
+	z.looseObject({
+		op: z.literal("location_cancel"),
+		request_id: nonEmpty,
+		reason: z
+			.enum([
+				"declined",
+				"cancelled",
+				"os_denied",
+				"unsupported_capability",
+				"fix_failed",
+			])
+			.optional(),
+		detail: z.string().max(200).optional(),
 	}),
 	z.looseObject({
 		op: z.literal("ask_answer"),

@@ -370,6 +370,10 @@ export type ModelChoicesProps = {
 	models: readonly ModelEntry[];
 	/** From `homeModelRows`: the row set and the one selected row. */
 	rows: readonly HomeModelRow[];
+	/** Selector of the row whose live switch is still pending confirmation: the
+	 *  row keeps its ✓ position but shows a pending mark (and `busy` state)
+	 *  until the runtime confirms or refuses it. */
+	pendingSelector?: string | null;
 	/** The reader picked a model in this conversation (vs the computer's default). */
 	chosen: boolean;
 	/** The rows switch a live chat: the default's row picks its concrete model
@@ -548,10 +552,11 @@ export const RunSettingsPicker = ({
 				selected: row.selected,
 				badge,
 				disabled: !editable,
+				pending: model.pendingSelector === row.model.selector,
 			});
 		}
 		return states;
-	}, [model.rows, model.chosen, editable, language]);
+	}, [model.rows, model.chosen, model.pendingSelector, editable, language]);
 	/* Callbacks go through a ref so the memoised rows keep one stable handler
 	 *  while a home re-render hands in fresh inline closures. */
 	const latest = useRef({ ...model, bySelector });
@@ -662,6 +667,7 @@ export const RunSettingsPicker = ({
 			modelLead={modelLead}
 			models={model.models}
 			rowStates={rowStates}
+			summaryPending={model.pendingSelector != null}
 			onPickModel={pickModel}
 			loading={model.loading}
 			failed={model.failure !== null}

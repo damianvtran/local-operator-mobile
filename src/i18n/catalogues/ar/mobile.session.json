@@ -105,6 +105,7 @@
 	"mobile.session.chip.model_change_failed": "تعذّر تغيير النموذج.",
 	"mobile.session.chip.effort_change_failed": "تعذّر تغيير جهد الاستدلال.",
 	"mobile.session.chip.model_label": "النموذج، {model}",
+	"mobile.session.chip.model_switched": "تم التبديل إلى {model}",
 	"mobile.session.chip.effort_label": "جهد الاستدلال، {effort}",
 	"mobile.session.composer.retained_instruction": "ربما سُلّمت تعليمة سابقة. أعد محاولة تلك التعليمة السابقة قبل إرسال مسودتك الحالية.",
 	"mobile.session.composer.settings_not_applied": "أُعيد فتح الجلسة، لكن تعذّر تطبيق اختيارك للنموذج أو جهد الاستدلال، لذا لم يُرسل شيء. أعد المحاولة أو اختر نموذجًا أو جهد استدلال مختلفًا.",

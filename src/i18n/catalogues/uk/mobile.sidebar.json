@@ -34,6 +34,7 @@
 	"mobile.sidebar.empty_by_view.headline": "Ваші параметри перегляду приховують усі розмови.",
 	"mobile.sidebar.empty_by_view.next": "Знову ввімкніть розділи чи завершені сесії або скиньте перегляд.",
 	"mobile.sidebar.empty_by_view.reset": "Скинути перегляд",
+	"mobile.sidebar.updating": "Оновлення…",
 	"mobile.sidebar.outbox_sending": "Надсилання повідомлення…",
 	"mobile.sidebar.outbox_failed": "Надсилання повідомлення зупинено",
 	"mobile.sidebar.tags.remove_all": "Прибрати всі теги",

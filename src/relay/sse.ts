@@ -30,8 +30,10 @@
  */
 
 import { createParser, type EventSourceMessage } from "eventsource-parser";
+import type { z } from "zod";
 
 import {
+	locationPromptSchema,
 	type Payload,
 	type SchemaName,
 	safeParseJsonPayload,
@@ -228,11 +230,21 @@ export type MalformedFrame = {
 	error: ReturnType<typeof safeParseJsonPayload>;
 };
 
+/** Additive live location prompt event (`event: location_prompt` or a frame
+ *  whose JSON body carries `type: "location_prompt"`). `data` is the prompt
+ *  object, or `null` when the server cleared it. */
+export type LocationPromptFrame = {
+	kind: "location_prompt";
+	sessionId: string | null;
+	data: z.infer<typeof locationPromptSchema> | null;
+};
+
 export type DecodedFrame =
 	| SessionsFrame
 	| SessionsDeltaFrame
 	| ProjectionFrame
 	| ProjectionDeltaFrame
+	| LocationPromptFrame
 	| ConfigFrame
 	| UnchangedFrame
 	| IgnorableFrame
@@ -248,9 +260,53 @@ export type DecodedFrame =
  * the caller decides — the projection store keeps the last good snapshot and
  * counts the failure rather than blanking the screen.
  */
+/** A malformed `location_prompt` frame is ignored, never fatal: an optional
+ *  sensor prompt must never tear down a healthy chat stream. */
+function decodeLocationPromptFrame(frame: SseFrame): DecodedFrame {
+	let parsedJson: unknown;
+	try {
+		parsedJson = JSON.parse(frame.data);
+	} catch {
+		return {
+			kind: "ignorable",
+			event: frame.event,
+			reason: "unknown-event",
+		};
+	}
+	if (parsedJson === null || typeof parsedJson !== "object") {
+		return { kind: "ignorable", event: frame.event, reason: "unknown-event" };
+	}
+	const body = parsedJson as Record<string, unknown>;
+	const rawPrompt = "location_prompt" in body ? body.location_prompt : body;
+	if (rawPrompt === null) {
+		const sid = typeof body.session_id === "string" ? body.session_id : null;
+		return { kind: "location_prompt", sessionId: sid, data: null };
+	}
+	const result = locationPromptSchema.nullable().safeParse(rawPrompt);
+	if (!result.success) {
+		return {
+			kind: "ignorable",
+			event: frame.event,
+			reason: "unknown-event",
+		};
+	}
+	const sid =
+		result.data?.session_id ??
+		(typeof body.session_id === "string" ? body.session_id : null);
+	return { kind: "location_prompt", sessionId: sid, data: result.data };
+}
+
 export function decodeFrame(frame: SseFrame): DecodedFrame {
-	if (frame.event === "")
+	if (frame.event === "") {
 		return { kind: "ignorable", event: "", reason: "keepalive" };
+	}
+	if (
+		frame.event === "location_prompt" ||
+		((frame.event === "message" || frame.event === "session_event") &&
+			frame.data.includes('"location_prompt"'))
+	) {
+		return decodeLocationPromptFrame(frame);
+	}
 	if (
 		frame.event !== "sessions" &&
 		frame.event !== "sessions_delta" &&
@@ -435,14 +491,23 @@ export class SseConnection {
 	> &
 		SseConnectionOptions;
 	private controller: AbortController | undefined;
+	private activeReader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 	private silenceTimer: TimerHandle | undefined;
 	/** Set by the watchdog immediately before it aborts. An abort surfaces as a
 	 *  rejected `read()`, indistinguishable from a socket error by its shape, so
 	 *  the flag is how the read-error branch tells "we tore this down because it
 	 *  went quiet" (reopen, silently) from "the transport failed" (stop, report). */
 	private watchdogFired = false;
+	/** Set by `reconnect()` so an in-flight open abort or read teardown loops
+	 *  straight back to a fresh `open` without emitting closed/error or backoff. */
+	private reconnectRequested = false;
 	private jitterTimer: TimerHandle | undefined;
+	private jitterDone: (() => void) | undefined;
 	private running = false;
+	/** Monotonic lifecycle token. `start()` and `stop()` both advance it so a
+	 *  previous loop still suspended in `open`, `read`, `release` or a timer can
+	 *  never run alongside, or write state owned by, a newer run. */
+	private runGeneration = 0;
 	private attempt = 0;
 	/** Consecutive mid-stream failures, which space the retries out. Reset as soon
 	 *  as a leg delivers a real frame. */
@@ -470,9 +535,32 @@ export class SseConnection {
 	start(): void {
 		if (this.running) return;
 		this.running = true;
+		const gen = ++this.runGeneration;
 		this.attempt = 0;
 		this.failures = 0;
-		void this.run();
+		this.reconnectRequested = false;
+		this.watchdogFired = false;
+		this.activeReader = undefined;
+		this.controller = undefined;
+		this.clearTimers();
+		void this.run(gen);
+	}
+
+	/**
+	 * Re-opens promptly with fresh `open` options (e.g. right after custody
+	 * enrollment produced a verified `X-Lop-Device` + `X-Lop-Device-Key` pair),
+	 * without stopping the stream loop, surfacing a closed/error state, or
+	 * applying failure backoff. No-op when the stream is not running.
+	 */
+	reconnect(): void {
+		if (!this.running) return;
+		this.reconnectRequested = true;
+		this.watchdogFired = true;
+		this.clearTimers();
+		this.controller?.abort();
+		// Cancel the reader directly: Expo fetch / mock streams do not always
+		// reject an in-flight `read()` on signal abort alone.
+		void this.activeReader?.cancel().catch(() => undefined);
 	}
 
 	/** Stops the loop and aborts any open body. Safe to call twice, and safe to
@@ -480,9 +568,15 @@ export class SseConnection {
 	stop(): void {
 		if (!this.running) return;
 		this.running = false;
+		this.runGeneration += 1;
+		this.reconnectRequested = false;
+		this.watchdogFired = false;
 		this.clearTimers();
 		this.controller?.abort();
 		this.controller = undefined;
+		const reader = this.activeReader;
+		this.activeReader = undefined;
+		if (reader) void reader.cancel().catch(() => undefined);
 		this.emit({ ...this.lastStatus, state: "closed", lastEnd: "stopped" });
 	}
 
@@ -492,6 +586,12 @@ export class SseConnection {
 		if (this.jitterTimer !== undefined) clear(this.jitterTimer);
 		this.silenceTimer = undefined;
 		this.jitterTimer = undefined;
+		/* Clearing a pending jitter/backoff timer must also settle its promise:
+		 * otherwise a loop suspended on `await pause/backoff` never unwinds, and a
+		 * `reconnect()` during backoff cannot reopen promptly. */
+		const finishJitter = this.jitterDone;
+		this.jitterDone = undefined;
+		finishJitter?.();
 	}
 
 	private emit(status: StreamStatus): void {
@@ -499,20 +599,32 @@ export class SseConnection {
 		this.options.onState?.(status);
 	}
 
-	private async run(): Promise<void> {
-		while (this.running) {
+	private isCurrent(gen: number): boolean {
+		return this.running && gen === this.runGeneration;
+	}
+
+	private async run(gen: number): Promise<void> {
+		while (this.isCurrent(gen)) {
 			this.attempt += 1;
 			const controller = new AbortController();
 			this.controller = controller;
 			this.emit({ state: "connecting", attempt: this.attempt });
 
-			let reader: ReadableStreamDefaultReader<Uint8Array>;
-			let release: () => Promise<void>;
+			let opened:
+				| {
+						reader: ReadableStreamDefaultReader<Uint8Array>;
+						release: () => Promise<void>;
+				  }
+				| undefined;
 			try {
-				const opened = await this.options.open(controller.signal);
-				reader = opened.reader;
-				release = opened.release;
+				opened = await this.options.open(controller.signal);
 			} catch (cause) {
+				if (!this.isCurrent(gen)) return;
+				if (this.reconnectRequested) {
+					this.reconnectRequested = false;
+					this.watchdogFired = false;
+					continue;
+				}
 				/* Opening failed. A caller that wants to retry a transient failure
 				 * restarts the loop itself; this module stops so a persistent 401 cannot
 				 * become an infinite reconnect. */
@@ -523,27 +635,51 @@ export class SseConnection {
 				return;
 			}
 
+			/* `open` resolved after `stop()` (and possibly a newer `start()`), or a
+			 * `reconnect()` arrived while `open` was still pending. Always tear down
+			 * this leg's reader and release it exactly once, but touch shared state
+			 * and flags ONLY when this generation is still the live one. */
+			if (!this.isCurrent(gen) || this.reconnectRequested) {
+				const superseded = !this.isCurrent(gen);
+				if (!superseded) {
+					this.reconnectRequested = false;
+					this.watchdogFired = false;
+				}
+				await opened.reader.cancel().catch(() => undefined);
+				await opened.release().catch(() => undefined);
+				if (superseded) return;
+				continue;
+			}
+
+			const reader = opened.reader;
+			const release = opened.release;
+			this.activeReader = reader;
+
 			this.openedAt = this.options.now();
 			this.watchdogFired = false;
 			this.emit({ state: "open", attempt: this.attempt });
-			this.armSilenceWatchdog(controller);
+			this.armSilenceWatchdog(controller, gen);
 			const frames = new SseFrameReader(this.options.now);
 
 			let ended: "eof" | "error" = "eof";
 			let error: RelayError | undefined;
 			try {
 				for (;;) {
+					if (!this.isCurrent(gen)) break;
 					const { done, value } = await reader.read();
-					if (done) break;
-					if (!this.running) break;
+					if (done || !this.isCurrent(gen)) break;
 					if (!value) continue;
 					/* Any byte at all — including a `: keepalive` comment, which the parser
 					 * may surface as an empty event or may swallow — proves the path is
 					 * alive, so the watchdog is reset on the CHUNK rather than on a decoded
 					 * frame. Keying it on frames would declare a quiet-but-healthy stream
 					 * dead the moment the parser's comment handling changed. */
-					this.armSilenceWatchdog(controller);
+					this.armSilenceWatchdog(controller, gen);
 					for (const frame of frames.push(value)) {
+						/* A frame handler may synchronously stop and restart this
+						 * connection (a route switch does); never deliver the retired
+						 * generation's remaining buffered frames into the new session. */
+						if (!this.isCurrent(gen)) break;
 						/* A real frame (not a keep-alive comment, which arrives as an empty
 						 * event) means this leg is genuinely working, so the next failure retries
 						 * from the short delay instead of inheriting an earlier backoff. */
@@ -558,16 +694,25 @@ export class SseConnection {
 				 * the loop for good and surface a user-visible failure for what the
 				 * contract calls routine (rule 4). Fall through as a clean end instead,
 				 * so it reopens at once and resyncs from the new seed frame. */
-				if (!this.watchdogFired) {
+				if (!this.watchdogFired && this.isCurrent(gen)) {
 					ended = "error";
 					error = errorFrom(cause, "sse read");
 				}
 			} finally {
-				this.clearSilenceTimer();
+				/* A newer generation may already own `this.silenceTimer`; only clear
+				 * our timer when this generation still owns the lifecycle. */
+				if (gen === this.runGeneration) this.clearSilenceTimer();
+				if (this.activeReader === reader) this.activeReader = undefined;
 				await release().catch(() => undefined);
 			}
 
-			if (!this.running) return;
+			if (!this.isCurrent(gen)) return;
+			if (this.reconnectRequested) {
+				this.reconnectRequested = false;
+				this.watchdogFired = false;
+				this.failures = 0;
+				continue;
+			}
 
 			const openMs = this.options.now() - this.openedAt;
 			if (ended === "error" && error) {
@@ -605,7 +750,12 @@ export class SseConnection {
 					lastEnd: "error",
 					lastError: error,
 				});
-				await this.backoff(streamRetryDelayMs(this.failures));
+				await this.backoff(streamRetryDelayMs(this.failures), gen);
+				if (!this.isCurrent(gen)) return;
+				/* A `reconnect()` during backoff resolved the timer early; its reopen
+				 * intent is satisfied by this next `open`, so do not discard it. */
+				this.reconnectRequested = false;
+				this.watchdogFired = false;
 				continue;
 			}
 
@@ -620,7 +770,10 @@ export class SseConnection {
 				lastOpenMs: openMs,
 				lastEnd: "eof",
 			});
-			await this.pause(rotation ? ROTATION_JITTER_MS : 0);
+			await this.pause(rotation ? ROTATION_JITTER_MS : 0, gen);
+			if (!this.isCurrent(gen)) return;
+			this.reconnectRequested = false;
+			this.watchdogFired = false;
 		}
 	}
 
@@ -631,11 +784,12 @@ export class SseConnection {
 		this.options.onFrame(decodeFrame(frame));
 	}
 
-	private armSilenceWatchdog(controller: AbortController): void {
+	private armSilenceWatchdog(controller: AbortController, gen: number): void {
+		if (!this.isCurrent(gen)) return;
 		this.clearSilenceTimer();
 		const setTimer = this.options.setTimeout ?? setTimeout;
 		this.silenceTimer = setTimer(() => {
-			if (!this.running) return;
+			if (!this.isCurrent(gen)) return;
 			/* The socket is open and nothing has arrived for ~35 s while the relay
 			 * keep-alives every 25 s: the stream is dead even though it looks alive.
 			 * The flag goes up BEFORE the abort so the read loop can tell this
@@ -656,14 +810,27 @@ export class SseConnection {
 	 *  or a stall should come back immediately and only needs de-synchronising from
 	 *  the other devices behind the same connector. A RETRY after a failure is not
 	 *  that — it needs a floor, and `backoff` is where it gets one. */
-	private pause(ms: number): Promise<void> {
+	private pause(ms: number, gen: number): Promise<void> {
 		const jitter = ms > 0 ? Math.floor(this.options.random() * ms) : 0;
+		return this.waitTimer(jitter, gen);
+	}
+
+	private waitTimer(ms: number, gen: number): Promise<void> {
+		if (!this.isCurrent(gen)) return Promise.resolve();
 		const setTimer = this.options.setTimeout ?? setTimeout;
 		return new Promise((resolve) => {
-			this.jitterTimer = setTimer(() => {
-				this.jitterTimer = undefined;
+			let settled = false;
+			const finish = () => {
+				if (settled) return;
+				settled = true;
+				if (this.jitterDone === finish) {
+					this.jitterDone = undefined;
+					this.jitterTimer = undefined;
+				}
 				resolve();
-			}, jitter);
+			};
+			this.jitterDone = finish;
+			this.jitterTimer = setTimer(finish, ms);
 		});
 	}
 
@@ -674,15 +841,9 @@ export class SseConnection {
 	 * "backoff" that only ever holds the CAP in the formula is a flat-out retry loop
 	 * in a test and a fast one in production. The delay is the whole point here, so
 	 * the jitter is added to it rather than being it. */
-	private backoff(ms: number): Promise<void> {
+	private backoff(ms: number, gen: number): Promise<void> {
 		const jitter = Math.floor(this.options.random() * ms);
-		const setTimer = this.options.setTimeout ?? setTimeout;
-		return new Promise((resolve) => {
-			this.jitterTimer = setTimer(() => {
-				this.jitterTimer = undefined;
-				resolve();
-			}, ms + jitter);
-		});
+		return this.waitTimer(ms + jitter, gen);
 	}
 }
 

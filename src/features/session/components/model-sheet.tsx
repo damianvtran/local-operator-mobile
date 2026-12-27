@@ -9,6 +9,8 @@ import {
 	useState,
 } from "react";
 import {
+	ActivityIndicator,
+	Platform,
 	Pressable,
 	SectionList,
 	type SectionListProps,
@@ -42,6 +44,7 @@ import {
 	SURFACE,
 	state,
 } from "@/ui/a11y";
+import { useTokenColor } from "@/ui/appearance";
 import { Sheet } from "@/ui/components";
 import { Alert } from "@/ui/components/alert";
 import { Badge } from "@/ui/components/badge";
@@ -92,6 +95,44 @@ export const groupByProvider = (models: ModelEntry[]): ProviderGroup[] => {
 export const selectorOf = (model: ModelEntry): string =>
 	`${model.provider}/${model.model_id}`;
 
+/** `ActivityIndicator size="small"`'s own layout box on iOS and web (RNW's
+ *  `styles.small`), which is what an iOS paint scale has to divide by. */
+const SPINNER_INTRINSIC_PT = 20;
+/** The pending mark's painted diameter, pt: the ✓ glyph's visual weight in the
+ *  row's trailing slot, so a pending row keeps a chosen-row affordance that
+ *  reads as progress (never a static ellipsis) without widening the slot the
+ *  ✓ + badge already asked for. */
+const PENDING_SPINNER_PT = 14;
+
+/** The platform's own spinner at the trailing slot's weight. Decorative: the
+ *  row's spoken label carries the pending word and `busy` state, so the mark
+ *  itself is hidden from assistive tech. iOS's view manager lays the wheel out
+ *  at its intrinsic 20 pt whatever `size` is passed, so the paint is scaled
+ *  there (the same rule as `list-row.tsx`'s `Spinner`). */
+const PendingSpinner = ({ color }: { color: string }) =>
+	Platform.OS === "ios" ? (
+		<View
+			style={{
+				transform: [{ scale: PENDING_SPINNER_PT / SPINNER_INTRINSIC_PT }],
+			}}
+			aria-hidden
+		>
+			<ActivityIndicator
+				size="small"
+				color={color}
+				accessibilityElementsHidden
+				importantForAccessibility="no"
+			/>
+		</View>
+	) : (
+		<ActivityIndicator
+			size={PENDING_SPINNER_PT}
+			color={color}
+			accessibilityElementsHidden
+			importantForAccessibility="no"
+		/>
+	);
+
 /**
  * One model row, shared by the session's model sheet and the home's model picker
  * so a model reads the same wherever it is chosen: `model.name` as the primary
@@ -108,12 +149,17 @@ export const ModelOptionRow = ({
 	onPress,
 	badge = null,
 	disabled: lockedOut = false,
+	pending = false,
 	showRoute = false,
 }: {
 	model: ModelEntry;
 	selected: boolean;
 	onPress: () => void;
 	badge?: string | null;
+	/** A live switch to this row is staged and awaiting the runtime's verdict:
+	 *  the optimistic selection already sits here, so the ✓ is drawn as a
+	 *  pending mark and the row reports `busy` until it confirms or reverts. */
+	pending?: boolean;
 	/** The whole picker is read-only (a started conversation's options are
 	 *  fixed). Separate from `disconnected`: that one changes the label's ink and
 	 *  words, this one only the press. */
@@ -131,17 +177,26 @@ export const ModelOptionRow = ({
 	 *  whole picker read-only — wears the kit's disabled-label ink, and only then. */
 	const inert = disconnected || lockedOut;
 	const notConnected = t("mobile.home.picker.not_connected");
+	/* The pending word is both spoken (the label below) and the reason the ✓
+	 *  slot shows a spinner: a pending row must not read as an overflow glyph
+	 *  or as a plain selected row (design D2/D4). */
+	const switching = t("mobile.chrome.composer.run_settings_switching");
+	const accentInk = useTokenColor("accent");
 	/* Shared by the visible line and the accessible name so the spoken name opens
 	 *  with the exact words on screen (WCAG 2.5.3 Label in Name). */
 	const primary = model.name || model.model_id;
 	return (
 		<Pressable
 			accessibilityRole={ROLE.button}
-			accessibilityLabel={`${primary}${showRoute ? `, ${model.provider}` : ""}${disconnected ? `, ${notConnected}` : ""}${badge !== null ? `, ${badge}` : ""}`}
+			accessibilityLabel={`${primary}${showRoute ? `, ${model.provider}` : ""}${disconnected ? `, ${notConnected}` : ""}${badge !== null ? `, ${badge}` : ""}${pending ? `, ${switching}` : ""}`}
 			accessibilityState={state({
 				selected: isSelected,
 				disabled: inert,
+				busy: pending,
 			})}
+			/* react-native-web ignores accessibilityState (the module comment at
+			 *  EffortRungRow records this): aria-busy is what the web build reads. */
+			aria-busy={pending}
 			disabled={inert}
 			onPress={onPress}
 			testID={modelOptionId(model.model_id)}
@@ -183,7 +238,13 @@ export const ModelOptionRow = ({
 				{/* `center`: the row is `items-center`, and the badge's default
 				 *  `self-start` would pin it to the row's top edge (design D1). */}
 				{badge !== null ? <Badge label={badge} align="center" /> : null}
-				{isSelected ? (
+				{pending ? (
+					/* The ✓ slot becomes an accent spinner: the row keeps its chosen
+					 *  affordance and the motion reads as progress, not truncation (D2). */
+					<View className="shrink-0" aria-hidden>
+						<PendingSpinner color={accentInk} />
+					</View>
+				) : isSelected ? (
 					<Text className="shrink-0 text-accent" aria-hidden>
 						✓
 					</Text>
@@ -206,6 +267,7 @@ export const EffortRungRow = ({
 	onPress,
 	badge = null,
 	disabled = false,
+	pending = false,
 	compact = false,
 	testID,
 }: {
@@ -213,6 +275,8 @@ export const EffortRungRow = ({
 	label: string;
 	selected: boolean;
 	onPress: () => void;
+	/** The rung a staged effort switch is waiting on: optimistic dot + busy. */
+	pending?: boolean;
 	/** Defaults to the rung's own id; the home's "this computer's level" row is
 	 *  not a rung and names itself. */
 	testID?: string;
@@ -221,59 +285,79 @@ export const EffortRungRow = ({
 	/** Hug the label instead of filling the row, so the rungs wrap side by side
 	 *  in `EffortRungGroup` (design round 1, D1). The 44 pt touch floor stays. */
 	compact?: boolean;
-}) => (
-	<Pressable
-		accessibilityRole={ROLE.radio}
-		accessibilityLabel={badge !== null ? `${label}, ${badge}` : label}
-		/* `checked` as well as `selected`: a radio's native state is `checked`.
-		 *  react-native-web does not read `accessibilityState` at all, so neither
-		 *  reaches the web build — there the rung the reader is on went unannounced
-		 *  (UX U9, QA Q3). `aria-checked` is the ARIA state for role=radio; native
-		 *  ignores it in favour of the state above, so the two are written together,
-		 *  as `segmented.tsx` does. */
-		accessibilityState={{ ...state({ selected, disabled }), checked: selected }}
-		aria-checked={selected}
-		disabled={disabled}
-		onPress={onPress}
-		testID={testID ?? effortRungId(rung)}
-		/* A compact rung is capped at the line and may shrink: RN's default
-		 *  `flexShrink: 0` let `Среднее · По умолчанию` run to x=358 in a 303 pt
-		 *  group at 320 pt / 200 % and clip its badge, the #325 failure again
-		 *  (round 2 F1/Q5). Its label and badge then wrap inside the rung. */
-		className={compact ? "max-w-full shrink" : undefined}
-	>
-		<View
-			className={cx(
-				"min-h-11 flex-row items-center gap-2 px-3",
-				compact ? "flex-wrap" : null,
-			)}
+}) => {
+	const switching = t("mobile.chrome.composer.run_settings_switching");
+	const accentInk = useTokenColor("accent");
+	return (
+		<Pressable
+			accessibilityRole={ROLE.radio}
+			accessibilityLabel={
+				badge !== null
+					? `${label}, ${badge}${pending ? `, ${switching}` : ""}`
+					: `${label}${pending ? `, ${switching}` : ""}`
+			}
+			/* `checked` as well as `selected`: a radio's native state is `checked`.
+			 *  react-native-web does not read `accessibilityState` at all, so neither
+			 *  reaches the web build — there the rung the reader is on went unannounced
+			 *  (UX U9, QA Q3). `aria-checked` is the ARIA state for role=radio; native
+			 *  ignores it in favour of the state above, so the two are written together,
+			 *  as `segmented.tsx` does. */
+			accessibilityState={{
+				...state({ selected, disabled, busy: pending }),
+				checked: selected,
+			}}
+			aria-checked={selected}
+			aria-busy={pending}
+			disabled={disabled}
+			onPress={onPress}
+			testID={testID ?? effortRungId(rung)}
+			/* A compact rung is capped at the line and may shrink: RN's default
+			 *  `flexShrink: 0` let `Среднее · По умолчанию` run to x=358 in a 303 pt
+			 *  group at 320 pt / 200 % and clip its badge, the #325 failure again
+			 *  (round 2 F1/Q5). Its label and badge then wrap inside the rung. */
+			className={compact ? "max-w-full shrink" : undefined}
 		>
-			{/* Only the selected rung paints its dot; the others keep the 8 pt slot
-			 *  so labels do not shift. An unselected `bg-hairline` dot measured
-			 *  1.23:1 dark / 1.44:1 light on `elevated` — under the 3:1 non-text
-			 *  floor, and read as an indent rather than a state (design D5, the
-			 *  relay's model sheet dropped it for the same reason). The selected
-			 *  state does not rest on the dot alone: the row is announced checked. */}
 			<View
 				className={cx(
-					"h-2 w-2 rounded-full",
-					selected ? "bg-accent" : "bg-transparent",
-				)}
-			/>
-			<Text
-				className={cx(
-					compact
-						? "shrink font-mono text-mono"
-						: "min-w-0 flex-1 font-mono text-mono",
-					disabled ? CONTROL_DISABLED_INK : "text-ink",
+					"min-h-11 flex-row items-center gap-2 px-3",
+					compact ? "flex-wrap" : null,
 				)}
 			>
-				{label}
-			</Text>
-			{badge !== null ? <Badge label={badge} align="center" /> : null}
-		</View>
-	</Pressable>
-);
+				{/* Only the selected rung paints its dot; the others keep the 8 pt slot
+				 *  so labels do not shift. An unselected `bg-hairline` dot measured
+				 *  1.23:1 dark / 1.44:1 light on `elevated` — under the 3:1 non-text
+				 *  floor, and read as an indent rather than a state (design D5, the
+				 *  relay's model sheet dropped it for the same reason). The selected
+				 *  state does not rest on the dot alone: the row is announced checked. */}
+				<View
+					className={cx(
+						"h-2 w-2 rounded-full",
+						selected ? "bg-accent" : "bg-transparent",
+					)}
+				/>
+				<Text
+					className={cx(
+						compact
+							? "shrink font-mono text-mono"
+							: "min-w-0 flex-1 font-mono text-mono",
+						disabled ? CONTROL_DISABLED_INK : "text-ink",
+					)}
+				>
+					{label}
+				</Text>
+				{badge !== null ? <Badge label={badge} align="center" /> : null}
+				{pending ? (
+					/* Motion, not a static ellipsis: the selected dot already paints the
+					 *  optimistic value, and the accent spinner says it is still being
+					 *  confirmed (design D2). Decorative — the label carries the word. */
+					<View className="shrink-0" aria-hidden>
+						<PendingSpinner color={accentInk} />
+					</View>
+				) : null}
+			</View>
+		</Pressable>
+	);
+};
 
 /**
  * The effort rungs as ONE compact radio group: each rung hugs its label and the
@@ -310,10 +394,14 @@ export const EffortRungGroup = ({ children }: { children: ReactNode }) => (
  * below visibly changes the rungs above. A refused change shows here, above
  * both sections, while the sheet stays open (round 1 R2/D2).
  *
- * A pick COMMITS and the sheet stays open, so a model and its effort can be
- * set in one visit; the sheet's Close (or the scrim) dismisses it. Each section
- * keeps the old sheet's id (`modelTestID`, `effortTestID`), so a flow that asked
- * for the model sheet finds the list.
+ * A pick COMMITS in one press. The PRODUCT hosts (home/new-session picker and
+ * the session's `SessionRunSettingsSheet`) render their rows through
+ * `ModelSheet` below, whose `pick` closes the sheet synchronously and paints the
+ * switch's pending state on the composer (spinner on the run-settings control)
+ * until the runtime confirms it; a host that passes ready-made rows here keeps
+ * the sheet open after its own `onPress`, so a model and its effort can be set
+ * in one visit. Each section keeps the old sheet's id (`modelTestID`,
+ * `effortTestID`), so a flow that asked for the model sheet finds the list.
  */
 export const RunSettingsSheet = ({
 	visible,
@@ -414,6 +502,8 @@ export type ModelRowState = {
 	selected: boolean;
 	badge: string | null;
 	disabled: boolean;
+	/** A live switch to this row is staged and not yet confirmed. */
+	pending?: boolean;
 };
 
 /**
@@ -426,6 +516,7 @@ const ModelListRow = memo(function ModelListRow({
 	selected,
 	badge,
 	disabled,
+	pending = false,
 	pick,
 	showRoute = false,
 }: {
@@ -433,6 +524,7 @@ const ModelListRow = memo(function ModelListRow({
 	selected: boolean;
 	badge: string | null;
 	disabled: boolean;
+	pending?: boolean;
 	pick: (model: ModelEntry) => void;
 	showRoute?: boolean;
 }) {
@@ -443,6 +535,7 @@ const ModelListRow = memo(function ModelListRow({
 			selected={selected}
 			badge={badge}
 			disabled={disabled}
+			pending={pending}
 			onPress={onPress}
 			showRoute={showRoute}
 		/>
@@ -607,6 +700,13 @@ type ModelSheetProps = {
 	rowStates?: ReadonlyMap<string, ModelRowState>;
 	/** The selected selector for hosts without `rowStates` (the session). */
 	selectedModel?: string;
+	/** The selector whose live switch is pending confirmation (same meaning as
+	 *  `ModelRowState.pending`, for hosts without `rowStates`). */
+	pendingSelector?: string;
+	/** Draw the quiet pending line under the summary (spinner + `Switching…`) while
+	 *  a live switch the summary already shows optimistically awaits the runtime's
+	 *  verdict. Cleared by the host on confirm/revert (design D5). */
+	summaryPending?: boolean;
 	onPickModel: (model: ModelEntry) => void;
 	loading?: boolean;
 	failed?: boolean;
@@ -666,6 +766,8 @@ export const ModelSheet = memo(function ModelSheet({
 	models,
 	rowStates,
 	selectedModel = "",
+	pendingSelector,
+	summaryPending = false,
 	onPickModel,
 	loading = false,
 	failed = false,
@@ -673,6 +775,7 @@ export const ModelSheet = memo(function ModelSheet({
 }: ModelSheetProps) {
 	/* Footer and search labels read t() at render inside this memo boundary. */
 	useLocaleFrame();
+	const accentInk = useTokenColor("accent");
 	const [query, setQuery] = useState("");
 	/* Body mounts on the first open and stays through the exit animation
 	 *  (`onHidden`), so closing animates the list out and reopening animates it
@@ -757,18 +860,22 @@ export const ModelSheet = memo(function ModelSheet({
 				: selectorOf(item) === selectedModel;
 			const badge = rowStates ? (rowState?.badge ?? null) : null;
 			const disabled = rowStates ? (rowState?.disabled ?? false) : false;
+			const pending = rowStates
+				? (rowState?.pending ?? false)
+				: item.selector === pendingSelector;
 			return (
 				<ModelListRow
 					model={item}
 					selected={selected}
 					badge={badge}
 					disabled={disabled}
+					pending={pending}
 					pick={pick}
 					showRoute={section.kind === "recents" || section.kind === "results"}
 				/>
 			);
 		},
-		[rowStates, selectedModel, pick],
+		[rowStates, selectedModel, pendingSelector, pick],
 	);
 
 	if (!visible && !bodyMounted) {
@@ -807,7 +914,7 @@ export const ModelSheet = memo(function ModelSheet({
 			className={!searchable ? undefined : searching ? "pt-3" : "pt-3 pb-4"}
 		>
 			{!searching && summary !== null ? (
-				<View className="px-3 pb-2" testID={SURFACE.runSettingsSummary}>
+				<View className="gap-1 px-3 pb-2" testID={SURFACE.runSettingsSummary}>
 					<Text
 						{...composedDir}
 						className="font-mono text-mono text-ink-muted"
@@ -815,6 +922,22 @@ export const ModelSheet = memo(function ModelSheet({
 					>
 						{summary}
 					</Text>
+					{summaryPending ? (
+						/* The summary paints the optimistic value the chips already name;
+						 *  without this line it read as settled while the switch was still
+						 *  pending (design D5). The spinner + word clear with the state. */
+						<View
+							className="flex-row items-center gap-1.5"
+							role={ROLE.status}
+							accessibilityLiveRegion="polite"
+							testID={SURFACE.runSettingsPending}
+						>
+							<PendingSpinner color={accentInk} />
+							<Text className="text-meta text-ink-muted">
+								{t("mobile.chrome.composer.run_settings_switching")}
+							</Text>
+						</View>
+					) : null}
 				</View>
 			) : null}
 			{error !== null ? (
@@ -940,6 +1063,10 @@ type SessionRunSettingsSheetProps = {
 	/** The projection's `model_selector` (`provider/model_id`). */
 	selectedModel: string;
 	selectedEffort: string;
+	/** The selector / rung a staged live switch is waiting on: drawn optimistically
+	 *  selected with a pending mark until confirmed or refused. */
+	pendingModel?: string | null;
+	pendingEffort?: string | null;
 	loading?: boolean;
 	/** The stored catalogue could not be read (an ended chat, PR #350). */
 	failed?: boolean;
@@ -972,6 +1099,8 @@ function sameSessionSheetProps(
 		prev.models === next.models &&
 		prev.selectedModel === next.selectedModel &&
 		prev.selectedEffort === next.selectedEffort &&
+		prev.pendingModel === next.pendingModel &&
+		prev.pendingEffort === next.pendingEffort &&
 		prev.loading === next.loading &&
 		prev.failed === next.failed &&
 		(prev.onRetry === undefined) === (next.onRetry === undefined) &&
@@ -1003,6 +1132,8 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 	models,
 	selectedModel,
 	selectedEffort,
+	pendingModel = null,
+	pendingEffort = null,
 	loading = false,
 	failed = false,
 	onRetry,
@@ -1066,6 +1197,7 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 						label={effortLabel(rung)}
 						compact
 						selected={rung === drawnEffort}
+						pending={pendingEffort === rung}
 						onPress={() => pickEffort(rung)}
 					/>
 				))}
@@ -1111,6 +1243,8 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 			}
 			models={models}
 			selectedModel={selectedModel}
+			pendingSelector={pendingModel ?? undefined}
+			summaryPending={pendingModel !== null || pendingEffort !== null}
 			onPickModel={pickModel}
 			loading={loading}
 			failed={failed}

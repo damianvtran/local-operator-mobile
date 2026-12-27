@@ -34,6 +34,9 @@ export type IconButtonProps = {
 	active?: boolean;
 	/** A button that opens a menu or panel says whether it is open. */
 	expanded?: boolean;
+	/** Work is in flight for this control: `busy` for native screen readers and
+	 *  `aria-busy` for react-native-web, which ignores `accessibilityState`. */
+	busy?: boolean;
 	accessibilityHint?: string;
 	testID: string;
 };
@@ -47,6 +50,7 @@ export const IconButton = ({
 	outlined = false,
 	active = false,
 	expanded,
+	busy,
 	accessibilityHint,
 	testID,
 }: IconButtonProps) => {
@@ -71,7 +75,8 @@ export const IconButton = ({
 			accessibilityRole={ROLE.button}
 			accessibilityLabel={accessibilityLabel}
 			accessibilityHint={accessibilityHint}
-			accessibilityState={state({ disabled, expanded })}
+			accessibilityState={state({ disabled, expanded, busy })}
+			aria-busy={busy === true ? true : undefined}
 			disabled={disabled}
 			testID={testID}
 			onPress={onPress}

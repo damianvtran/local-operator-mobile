@@ -94,6 +94,7 @@ import type { StartupCoordinator } from "@/features/new-session/startup-coordina
 import { startupEchoes } from "@/features/new-session/startup-echoes";
 import {
 	StartupPreview,
+	type StartupSettingsProjectionUpdate,
 	StartupTranscript,
 } from "@/features/new-session/startup-transcript";
 import { useStartup } from "@/features/new-session/use-startup";
@@ -118,6 +119,7 @@ import {
 import { runSettingsSummary } from "@/features/session/composer-controls";
 import type { HealthInput } from "@/features/session/health";
 import { headerSubtitle } from "@/features/session/health-copy";
+import type { LiveSettingsProjection } from "@/features/session/live-settings";
 import type { LiveTeamOwner } from "@/features/session/live-team";
 import { OUTBOX_POLICY } from "@/features/session/outbox";
 import { heldTimer } from "@/features/session/resume-hold";
@@ -329,6 +331,15 @@ export default function Home({
 	const [queueOpen, setQueueOpen] = useState(false);
 	const [running, setRunning] = useState(false);
 	const [headerFacts, setHeaderFacts] = useState<HomeHeaderFacts | null>(null);
+	/* The adopted session's live settings projection, reported by
+	 *  `StartupTranscript`'s ONE runtime (primitives only; fenced by session AND
+	 *  computer in the handler and again at this render). Feeds the adopted
+	 *  composer's chips and the deferred-settings contract of its model sheet. */
+	const [settingsProjectionFacts, setSettingsProjectionFacts] = useState<{
+		sessionId: string;
+		computerId: string | null;
+		projection: LiveSettingsProjection | null;
+	} | null>(null);
 	const [headerHealthSheetOpen, setHeaderHealthSheetOpen] = useState(false);
 	const headerHealthControlRef = useRef<View | null>(null);
 	const [models, setModels] = useState<ModelEntry[]>([]);
@@ -466,6 +477,45 @@ export default function Home({
 			reduceHomeSessionHeaderFacts(prev, update, headerScopeRef.current),
 		);
 	}, []);
+	/* Stable identity (scope read through the ref) so the transcript's report
+	 *  effect never re-runs on Home's render churn. */
+	const onSettingsProjection = useCallback(
+		(update: StartupSettingsProjectionUpdate) => {
+			const scope = headerScopeRef.current;
+			if (
+				update.sessionId !== scope.sessionId ||
+				update.computerId !== scope.computerId
+			)
+				return;
+			setSettingsProjectionFacts((prev) => {
+				if (update.projection === null)
+					return prev !== null &&
+						prev.sessionId === update.sessionId &&
+						prev.computerId === update.computerId
+						? null
+						: prev;
+				if (
+					prev !== null &&
+					prev.sessionId === update.sessionId &&
+					prev.computerId === update.computerId &&
+					prev.projection === update.projection
+				)
+					return prev;
+				return {
+					sessionId: update.sessionId,
+					computerId: update.computerId,
+					projection: update.projection,
+				};
+			});
+		},
+		[],
+	);
+	const adoptedSettingsProjection =
+		settingsProjectionFacts !== null &&
+		settingsProjectionFacts.sessionId === startup.snapshot.sessionId &&
+		settingsProjectionFacts.computerId === tunnelId
+			? settingsProjectionFacts.projection
+			: null;
 	const activeHeaderFacts = activeHomeSessionHeaderFacts(
 		headerFacts,
 		headerScope,
@@ -546,6 +596,7 @@ export default function Home({
 		setDraft,
 		unavailable: t("mobile.session.chip.model_change_failed"),
 		announce: (text) => AccessibilityInfo.announceForAccessibility(text),
+		projection: adoptedSettingsProjection,
 	});
 	const liveTeamPicker = useLiveTeamPicker(
 		teamOwner?.scope.sessionId === startup.snapshot.sessionId
@@ -1105,8 +1156,15 @@ export default function Home({
 				catalogueDefault,
 				offer,
 				defaultEffort,
+				projection: adoptedSettingsProjection,
+				optimistic: {
+					model: modelSwitch.optimisticModel,
+					effort: null,
+				},
 			}),
 		[
+			modelSwitch.optimisticModel,
+			adoptedSettingsProjection,
 			chosenModel,
 			chosenEffort,
 			modelsRead,
@@ -1121,6 +1179,15 @@ export default function Home({
 		],
 	);
 	const { chips } = runSettings;
+
+	/* The one error line the Home composer paints (a `/model` outcome leads; then a
+	 * failed team switch; then the startup / send error). The success notice yields
+	 * to it — never a green wash over a red line (design D3). */
+	const homeErrorLine =
+		modelSwitch.error ??
+		liveTeamPicker.error ??
+		(unconfirmed ? composerError : (startup.snapshot.error ?? composerError));
+	const homeNotice = homeErrorLine === null ? modelSwitch.notice : null;
 
 	/* One commit path for all three pickers: the picker's own state moves, and the
 	 *  coordinator's record is rewritten through `homeStartSelection` — the SAME
@@ -1374,6 +1441,7 @@ export default function Home({
 						onStreaming={setRunning}
 						onLiveTeam={setTeamOwner}
 						onHeaderFacts={onHeaderFacts}
+						onSettingsProjection={onSettingsProjection}
 						headerComputerId={tunnelId}
 						echoes={echoes}
 						onWitness={witnessStartup}
@@ -1619,17 +1687,11 @@ export default function Home({
 							? "Your queued message is retained."
 							: null
 					}
-					notice={modelSwitch.notice}
+					notice={homeNotice}
 					onRetry={startup.retry}
 					/* A `/model` outcome answers the reader's latest act, so it leads; its
 					 *  Dismiss uncovers whatever it stood over. */
-					error={
-						modelSwitch.error ??
-						liveTeamPicker.error ??
-						(unconfirmed
-							? composerError
-							: (startup.snapshot.error ?? composerError))
-					}
+					error={homeErrorLine}
 					/* The attach/paste line is the reader's to dismiss, as on the session
 					 *  view. Offered only while it is the line SHOWN: a startup error
 					 *  outranks it above, and a Dismiss that cleared the hidden line
@@ -1663,6 +1725,9 @@ export default function Home({
 					effortChip={chips.effort}
 					onOpenRunSettings={modelSwitch.openPicker}
 					runSettingsCustom={runSettings.custom}
+					/* A live model switch awaiting its verdict: the run-settings control
+					 * becomes a spinner and reports busy (design D1). */
+					runSettingsPending={modelSwitch.modelPending}
 					identityRow={
 						adopted
 							? liveTeamPicker.row
@@ -1868,6 +1933,7 @@ export default function Home({
 				model={{
 					models,
 					rows: runSettings.rows,
+					pendingSelector: modelSwitch.optimisticModel?.selector ?? null,
 					chosen: !adopted && chosenModel !== null,
 					pickDefaultAsModel: adopted,
 					loading: modelsRead === "loading",
