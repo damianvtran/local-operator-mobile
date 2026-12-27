@@ -499,3 +499,242 @@ describe("stopping is final", () => {
 		connection.stop();
 	});
 });
+
+describe("run generations isolate stop/start, reconnect and late opens", () => {
+	function liveLeg() {
+		const encoder = new TextEncoder();
+		let controller!: ReadableStreamDefaultController<Uint8Array>;
+		let cancels = 0;
+		const stream = new ReadableStream<Uint8Array>({
+			start(c) {
+				controller = c;
+			},
+			cancel() {
+				cancels += 1;
+			},
+		});
+		return {
+			stream,
+			cancels: () => cancels,
+			send: (text: string) => {
+				if (cancels > 0) return;
+				controller.enqueue(encoder.encode(text));
+			},
+		};
+	}
+
+	function openedLeg(leg: ReturnType<typeof liveLeg>) {
+		const release = vi.fn(async () => undefined);
+		return { opened: { reader: leg.stream.getReader(), release }, release };
+	}
+
+	async function settle(ticks = 12): Promise<void> {
+		for (let i = 0; i < ticks; i += 1) await Promise.resolve();
+	}
+
+	it("never runs two loops and cleans up a late first open after stop() then immediate start()", async () => {
+		const firstOpen =
+			Promise.withResolvers<ReturnType<typeof openedLeg>["opened"]>();
+		const stale = liveLeg();
+		const staleOpened = openedLeg(stale);
+		const current = liveLeg();
+		const currentOpened = openedLeg(current);
+		let opens = 0;
+		const frames: DecodedFrame[] = [];
+		const states: StreamStatus[] = [];
+		const errors: unknown[] = [];
+		const connection = new SseConnection({
+			open: async () => {
+				opens += 1;
+				if (opens === 1) return firstOpen.promise;
+				return currentOpened.opened;
+			},
+			onFrame: (frame) => frames.push(frame),
+			onState: (status) => states.push(status),
+			onError: (error) => errors.push(error),
+			random: () => 0.5,
+			silenceMs: 60_000,
+		});
+
+		connection.start();
+		await settle();
+		expect(opens).toBe(1);
+
+		connection.stop();
+		connection.start();
+		await settle();
+		expect(opens).toBe(2);
+		expect(connection.status.state).toBe("open");
+
+		/* First generation's `open` resolves AFTER the new run is already open. */
+		firstOpen.resolve(staleOpened.opened);
+		await settle();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(stale.cancels()).toBe(1);
+		expect(staleOpened.release).toHaveBeenCalledTimes(1);
+		expect(currentOpened.release).not.toHaveBeenCalled();
+		expect(opens).toBe(2);
+		expect(connection.isRunning).toBe(true);
+		expect(connection.status.state).toBe("open");
+		expect(states.at(-1)?.state).toBe("open");
+		expect(errors).toEqual([]);
+
+		current.send(wire("projection", PROJECTION_FRAME.data));
+		await vi.waitFor(() =>
+			expect(frames.filter((f) => f.kind === "projection")).toHaveLength(1),
+		);
+		connection.stop();
+	});
+
+	it("ignores a late first-open rejection after stop() then start() without closing the new run", async () => {
+		const firstOpen =
+			Promise.withResolvers<ReturnType<typeof openedLeg>["opened"]>();
+		const second = liveLeg();
+		const secondOpened = openedLeg(second);
+		let opens = 0;
+		const frames: DecodedFrame[] = [];
+		const states: StreamStatus[] = [];
+		const errors: unknown[] = [];
+		const connection = new SseConnection({
+			open: async () => {
+				opens += 1;
+				if (opens === 1) return firstOpen.promise;
+				return secondOpened.opened;
+			},
+			onFrame: (frame) => frames.push(frame),
+			onState: (status) => states.push(status),
+			onError: (error) => errors.push(error),
+			random: () => 0,
+			silenceMs: 60_000,
+		});
+
+		connection.start();
+		await settle();
+		expect(opens).toBe(1);
+		connection.stop();
+		connection.start();
+		await vi.waitFor(() => expect(connection.status.state).toBe("open"));
+		const beforeLateReject = states.length;
+
+		firstOpen.reject(new Error("late first open failed after stop"));
+		await settle();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		/* Late open failure of gen 1 must not close or error gen 2. */
+		expect(errors).toEqual([]);
+		expect(states.length).toBe(beforeLateReject);
+		expect(states.at(-1)?.state).toBe("open");
+		expect(opens).toBe(2);
+		expect(connection.isRunning).toBe(true);
+
+		second.send(wire("projection", PROJECTION_FRAME.data));
+		await vi.waitFor(() => expect(frames).toHaveLength(1));
+		connection.stop();
+		await settle();
+		expect(secondOpened.release).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not let reconnectRequested survive stop() then start() and discard the new first open", async () => {
+		const firstOpen =
+			Promise.withResolvers<ReturnType<typeof openedLeg>["opened"]>();
+		const stale = liveLeg();
+		const staleOpened = openedLeg(stale);
+		const fresh = liveLeg();
+		const freshOpened = openedLeg(fresh);
+		let opens = 0;
+		const frames: DecodedFrame[] = [];
+		const connection = new SseConnection({
+			open: async () => {
+				opens += 1;
+				if (opens === 1) return firstOpen.promise;
+				return freshOpened.opened;
+			},
+			onFrame: (frame) => frames.push(frame),
+			random: () => 0,
+			silenceMs: 60_000,
+		});
+
+		connection.start();
+		await settle();
+		connection.reconnect();
+		connection.stop();
+		connection.start();
+		await vi.waitFor(() => expect(connection.status.state).toBe("open"));
+
+		firstOpen.resolve(staleOpened.opened);
+		await settle();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(opens).toBe(2);
+		expect(connection.status.state).toBe("open");
+		expect(staleOpened.release).toHaveBeenCalledTimes(1);
+		fresh.send(wire("projection", PROJECTION_FRAME.data));
+		await vi.waitFor(() => expect(frames).toHaveLength(1));
+		connection.stop();
+	});
+
+	it("reconnect() promptly reopens without closed/stalled/error states or backoff", async () => {
+		const legs: ReturnType<typeof liveLeg>[] = [];
+		const states: StreamStatus[] = [];
+		const errors: unknown[] = [];
+		const connection = new SseConnection({
+			open: async () => {
+				const leg = liveLeg();
+				legs.push(leg);
+				return {
+					reader: leg.stream.getReader(),
+					release: async () => undefined,
+				};
+			},
+			onFrame: () => undefined,
+			onState: (status) => states.push(status),
+			onError: (error) => errors.push(error),
+			/* Non-zero random so a jitter/backoff path would take measurable time. */
+			random: () => 0.9,
+			now: () => 0,
+			silenceMs: 60_000,
+		});
+
+		connection.start();
+		await vi.waitFor(() => expect(connection.status.state).toBe("open"));
+		const mark = states.length;
+
+		connection.reconnect();
+		await vi.waitFor(() => expect(legs).toHaveLength(2));
+		await vi.waitFor(() => expect(connection.status.state).toBe("open"));
+
+		const after = states.slice(mark);
+		expect(after.map((s) => s.state)).toEqual(["connecting", "open"]);
+		expect(errors).toEqual([]);
+		expect(connection.isRunning).toBe(true);
+		connection.stop();
+	});
+
+	it("stop() cancels the active reader once and is safe to call twice", async () => {
+		const leg = liveLeg();
+		const { opened, release } = openedLeg(leg);
+		const closedStates: StreamStatus[] = [];
+		const connection = new SseConnection({
+			open: async () => opened,
+			onFrame: () => undefined,
+			onState: (status) => {
+				if (status.state === "closed") closedStates.push(status);
+			},
+			random: () => 0,
+			silenceMs: 60_000,
+		});
+
+		connection.start();
+		await vi.waitFor(() => expect(connection.status.state).toBe("open"));
+		connection.stop();
+		connection.stop();
+		await settle();
+
+		expect(leg.cancels()).toBe(1);
+		expect(release).toHaveBeenCalledTimes(1);
+		expect(closedStates).toHaveLength(1);
+		expect(closedStates[0]?.lastEnd).toBe("stopped");
+		expect(connection.isRunning).toBe(false);
+	});
+});

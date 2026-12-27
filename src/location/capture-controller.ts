@@ -289,9 +289,10 @@ export function createLocationCaptureController(deps: CaptureControllerDeps) {
 				case "nonce_mismatch":
 					// Foreign-target prompt or superseded nonce: clear local prompt
 					// quietly (no error, no Retry). NEVER call `location_cancel` here:
-					// LOP `broker.cancel_request` ignores `by_device_id`, and
-					// `target_mismatch` intentionally keeps `req` open for its real
-					// target device (`nonce_mismatch` is already settled on LOP).
+					// LOP broker.cancel_request binds non-empty by_device_id to
+					// target_device_id (foreign cancels ignored as not_target_device),
+					// and target_mismatch intentionally keeps req open for its real
+					// target device (nonce_mismatch is already settled on LOP).
 					run.cancelled = true;
 					deps.onPromptCleared?.(run.requestId);
 					emit("idle", null);
