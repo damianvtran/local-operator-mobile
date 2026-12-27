@@ -136,6 +136,11 @@ export interface RelayErrorInit {
 	 *  existed sends none, and every path must behave exactly as it did then. A
 	 *  `wait_*` kind means "still starting, clears by itself" (`refusal.ts`). */
 	relayStateKind?: string;
+	/** The body's own `retryable` boolean when it states one (`daemon.py`
+	 *  `_wake_to_sign`'s 503 `session_not_running` distinguishes a late wake
+	 *  worth joining from a refusal that will fail again). Undefined when the
+	 *  body did not carry the boolean — never inferred from `retry` policy. */
+	retryable?: boolean;
 	retryAfterMs?: number;
 	envelope?: EnvelopeDirective;
 	retry?: RetryDirective;
@@ -413,6 +418,7 @@ export class RelayError extends Error {
 	readonly reason: GatewayReason | undefined;
 	readonly reasonRaw: string | undefined;
 	readonly relayStateKind: string | undefined;
+	readonly retryable: boolean | undefined;
 	readonly retryAfterMs: number | undefined;
 	readonly envelope: EnvelopeDirective;
 	readonly retry: RetryDirective;
@@ -436,6 +442,7 @@ export class RelayError extends Error {
 		this.reason = init.reason;
 		this.reasonRaw = init.reasonRaw;
 		this.relayStateKind = init.relayStateKind;
+		this.retryable = init.retryable;
 		this.retryAfterMs = init.retryAfterMs;
 		this.envelope = init.envelope ?? defaultEnvelopeFor(kind);
 		this.retry = init.retry ?? defaultRetryFor(kind);
@@ -785,6 +792,10 @@ export function relayErrorFromResponse(
 			(serverError === "history cursor not found" ||
 				code === "remote_cursor_missing"),
 		reasonRaw,
+		retryable:
+			typeof objectBody?.retryable === "boolean"
+				? objectBody.retryable
+				: undefined,
 		retryAfterMs,
 		diagnostic,
 	};

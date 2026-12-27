@@ -28,10 +28,22 @@ import { useStore } from "zustand";
 import type {
 	AskOption,
 	AskQuestion,
+	Capabilities,
 	PendingAsk,
 	SessionSummary,
 } from "@/contracts";
-import { useLocaleFrame } from "@/features/auth/connection-provider";
+import {
+	useListState,
+	useLocaleFrame,
+} from "@/features/auth/connection-provider";
+import {
+	type AskPairingState,
+	askProofForecast,
+	askProofOutcomeKind,
+	deliverAskAnswer,
+	readAskPairingState,
+	signAskAnswerProof,
+} from "@/features/operator-pairing/ask-answer-proof";
 import {
 	approvalNoticeShown,
 	type CardMode,
@@ -116,7 +128,7 @@ import {
 	useKeyboardFrameValue,
 } from "@/features/session/keyboard-frame";
 import { type NoParamKey, t } from "@/i18n";
-import type { RelayEndpoints } from "@/relay";
+import type { CommandBody, RelayEndpoints } from "@/relay";
 import {
 	askAnswerFieldId,
 	askDismissReasonId,
@@ -299,6 +311,15 @@ export type AsksSheetProps = {
 	 *  trace. Optional: a surface with no chips passes nothing and the sheet's
 	 *  behaviour is unchanged. */
 	onRows?: (rows: readonly PendingAsk[]) => void;
+	/** Relay capabilities. Defaults to the live list store's `capabilities`
+	 *  (`useListState`), which every mount shares — pass explicitly only in
+	 *  hosts/tests that already hold a newer capability frame. */
+	capabilities?: Capabilities;
+	/** `SessionProjection.ask_proof` for `currentSessionId`. Used ONLY for rows
+	 *  without their own `row.ask_proof` that belong to `currentSessionId` (or
+	 *  came from its `frameRows`); a cross-session row never borrows it. Absent
+	 *  with no `row.ask_proof` forecasts `runtime_unsupported` (plain send). */
+	projectionAskProof?: { counts?: unknown; reason?: unknown } | null;
 };
 
 /** The recommendation as a small tag beside the option's label (spec §4). Its
@@ -1176,11 +1197,25 @@ export const AsksSheet = memo(function AsksSheet({
 	frameRows = null,
 	onReadFailed,
 	onRows,
+	capabilities: capabilitiesProp,
+	projectionAskProof,
 }: AsksSheetProps) {
 	/* `t()` reads the locale at CALL time. As a memoised boundary the sheet no
 	 * longer re-renders just because its screen did; this subscription is what
 	 * repaints every memoless label on a language switch. */
 	useLocaleFrame();
+	const storeCapabilities = useListState((state) => state.capabilities);
+	const capabilities = capabilitiesProp ?? storeCapabilities;
+	/* Conservative until the read-only local pairing read lands: never promise
+	 * an answer will count as approval before the key and certificate check. */
+	const [pairingState, setPairingState] = useState<AskPairingState>("unpaired");
+	/** Per-ask delivery outcome of answers this sheet sent (`respond` only:
+	 *  a decline approves nothing, so an approval-count note would misread it).
+	 *  Kept for the opening, NOT tied to `after`, so the `SENT_HOLD_MS` advance
+	 *  cannot wipe the honest outcome before it is read. */
+	const [proofOutcomes, setProofOutcomes] = useState<
+		Readonly<Record<string, { counted: boolean; reason: string }>>
+	>({});
 	const [rows, setRows] = useState<PendingAsk[]>([]);
 	/* The reads handed back to the screen (see `onRows`): the chips in the prose
 	 *  resolve against the same queue this sheet draws, which is the only trace a
@@ -1479,6 +1514,7 @@ export const AsksSheet = memo(function AsksSheet({
 			/* A closed sheet says nothing and holds no timers (the caught-up close, the
 			 *  Sent hold): they would otherwise fire into a hidden sheet. */
 			setAfter(null);
+			setProofOutcomes({});
 			/* The next opening's first pass must not draw this one's rows under a count. */
 			setReadNow(false);
 			return;
@@ -1664,14 +1700,64 @@ export const AsksSheet = memo(function AsksSheet({
 				: progress.kind === "pick_or_type"
 					? t("mobile.asks.progress.pick_or_type")
 					: t("mobile.asks.progress.type");
-	/* SAID BEFORE THE READER ANSWERS, on every ask that can be sent from here: an
-	 *  answer from this phone is not consent to delete or move files, and approving
-	 *  one here would otherwise look like it worked. Every question of the ask
-	 *  counts, not only the unfilled ones: Send carries the whole map. */
-	const noticeShown = approvalNoticeShown({
-		mode: openMode,
-		questions: openAllQuestions,
-	});
+	/* Read-only local pairing readiness while the sheet is open: SecureStore +
+	 * hardware public point only (no network, never mints a key). Failures stay
+	 * `unpaired` so an unavailable keystore simply sends plain + notice. */
+	useEffect(() => {
+		if (!visible) return;
+		let live = true;
+		void readAskPairingState()
+			.then((next) => {
+				if (live) setPairingState(next);
+			})
+			.catch(() => undefined);
+		return () => {
+			live = false;
+		};
+	}, [visible]);
+
+	/* The ONE forecast input for a row: its own per-row `ask_proof` first, else
+	 * `projectionAskProof` only when the row belongs to `currentSessionId`.
+	 * Anything else (another session with no per-row block, no `ask_proof` from
+	 * core yet) gets `undefined` -> `runtime_unsupported` (plain, never signed
+	 * on another conversation's or another device's authority). */
+	const askProofBlockForRow = useCallback(
+		(
+			row: PendingAsk,
+		): { counts?: unknown; reason?: unknown } | null | undefined => {
+			if (row.ask_proof !== undefined && row.ask_proof !== null) {
+				return row.ask_proof;
+			}
+			if (currentSessionId === undefined) return undefined;
+			const rowSession =
+				typeof row.session_id === "string" && row.session_id !== ""
+					? row.session_id
+					: undefined;
+			const belongsToCurrent =
+				rowSession !== undefined
+					? rowSession === currentSessionId
+					: frameRows?.some((entry) => entry.ask_id === row.ask_id) === true;
+			return belongsToCurrent ? projectionAskProof : undefined;
+		},
+		[currentSessionId, frameRows, projectionAskProof],
+	);
+
+	/* SAID BEFORE THE READER ANSWERS, only when this phone's proof would NOT
+	 * count on the ask's computer: an unproven answer from this phone is
+	 * recorded `remote`, which the delete safeguard refuses as consent. Every
+	 * question of the ask counts, not only the unfilled ones: Send carries the
+	 * whole map. */
+	const noticeShown =
+		openRow !== null &&
+		approvalNoticeShown({
+			mode: openMode,
+			questions: openAllQuestions,
+			canApprove: askProofForecast({
+				capabilities,
+				askProof: askProofBlockForRow(openRow),
+				pairing: pairingState,
+			}).counts,
+		});
 	const reasonsOpen = openRow !== null && dismissingAsk === openRow.ask_id;
 	/* THE KEYBOARD-UP FOLD (spec §4): with several questions, the ones that are
 	 *  done and not being edited shrink to one-line chips so the question under
@@ -2029,17 +2115,62 @@ export const AsksSheet = memo(function AsksSheet({
 			setPendingAction({ askId: row.ask_id, kind });
 			setRowError(null);
 			try {
-				if (kind === "respond") {
-					await client.command(sessionId, {
-						op: "ask_respond",
-						ask_id: row.ask_id,
-						answers: body?.answers ?? {},
+				if (kind === "respond" || kind === "decline") {
+					/* ONE exact command body per attempt: the plain fallback and the
+					 * signed body are built from this same object so `answers` on the
+					 * wire equals `answers` in the digest byte-for-byte. Missing or
+					 * skipped question ids normalize to `[]` (the queue's whole-map
+					 * rule), never omitted. */
+					let command: Record<string, unknown>;
+					let digestAnswers: Record<string, string[]> | null = null;
+					if (kind === "respond") {
+						const answers: Record<string, string[]> = {};
+						for (const question of row.questions) {
+							const id = String(question.id);
+							answers[id] = body?.answers?.[id] ?? [];
+						}
+						command = { op: "ask_respond", ask_id: row.ask_id, answers };
+						digestAnswers = answers;
+					} else {
+						command = { op: "ask_decline", ask_id: row.ask_id };
+					}
+					/* Compute the forecast synchronously from the sheet's pairing
+					 * state so a plain answer dispatches in this same tick (the
+					 * historical send timing callers and tests rely on). Signing
+					 * still re-checks fresh storage + key + authority itself. */
+					const mode = askProofForecast({
+						capabilities,
+						askProof: askProofBlockForRow(row),
+						pairing: pairingState,
 					});
-				} else if (kind === "decline") {
-					await client.command(sessionId, {
-						op: "ask_decline",
-						ask_id: row.ask_id,
+					const delivered = await deliverAskAnswer({
+						sessionId,
+						askId: row.ask_id,
+						act: kind,
+						command,
+						questions: row.questions,
+						answers: digestAnswers,
+						images: null,
+						mode,
+						senders: {
+							requestChallenge: (sid, challengeInput) =>
+								client.operatorChallenge(sid, challengeInput),
+							sign: (messageInput) => signAskAnswerProof(messageInput),
+							sendPlain: (sid, plainBody) =>
+								client.command(sid, plainBody as unknown as CommandBody),
+							sendWithProof: (sid, signedBody) =>
+								client.command(sid, signedBody as unknown as CommandBody),
+						},
 					});
+					if (kind === "respond") {
+						setProofOutcomes((previous) => ({
+							...previous,
+							[row.ask_id]: {
+								counted: delivered.counted,
+								reason: delivered.reason,
+							},
+						}));
+					}
 				} else {
 					/* The reason rides only when there is one, so a lapsed ask's body
 					 *  stays the shape every older daemon accepts. */
@@ -2134,6 +2265,9 @@ export const AsksSheet = memo(function AsksSheet({
 			shownRows,
 			ephemeral,
 			moveOn,
+			capabilities,
+			askProofBlockForRow,
+			pairingState,
 		],
 	);
 
@@ -2604,6 +2738,16 @@ export const AsksSheet = memo(function AsksSheet({
 		after?.phase !== "sent" &&
 		!settled.has(openRow.ask_id) &&
 		(openMode === "answer" || openMode === "late" || openMode === "kept");
+	/* Non-counted outcomes of answers sent this sitting, deduped to their short
+	 * remedy kinds so three plain answers never stack three copies of the same
+	 * sentence. Survives `after` advancing and clearing (`SENT_HOLD_MS`). */
+	const proofOutcomeKeys = useMemo(() => {
+		const kinds = new Set<"pair_remedy" | "not_counted">();
+		for (const outcome of Object.values(proofOutcomes)) {
+			if (!outcome.counted) kinds.add(askProofOutcomeKind(outcome.reason));
+		}
+		return [...kinds];
+	}, [proofOutcomes]);
 	/* D7 (PR 2b follow-up): with the keyboard up the strip must not eat the card.
 	 *  It shrinks to ONE line - the same words, one tap - and keeps its 44 pt hit
 	 *  area without its padding. */
@@ -2669,7 +2813,10 @@ export const AsksSheet = memo(function AsksSheet({
 	 *  while the same words are on screen right above it is a duplicate. */
 	const stickyQuestion = titleOff ? stickyCandidate : null;
 	const pinned =
-		afterLine !== null || (newIds.length > 0 && !footerShown) || navVisible ? (
+		afterLine !== null ||
+		proofOutcomeKeys.length > 0 ||
+		(newIds.length > 0 && !footerShown) ||
+		navVisible ? (
 			<View className="gap-2 py-2">
 				{afterLine === null ? null : (
 					<View
@@ -2696,6 +2843,20 @@ export const AsksSheet = memo(function AsksSheet({
 						</Text>
 					</View>
 				)}
+				{proofOutcomeKeys.map((kind) => (
+					<View
+						key={kind}
+						role={ROLE.status}
+						testID={SURFACE.asksSheetProofOutcome}
+						className="rounded-md border border-hairline bg-elevated px-3 py-2"
+					>
+						<Text className="text-start text-body-sm text-ink-dim">
+							{kind === "pair_remedy"
+								? t("mobile.asks.proof.pair_remedy")
+								: t("mobile.asks.proof.not_counted")}
+						</Text>
+					</View>
+				))}
 				{footerShown ? null : arrivedStrip}
 				{navVisible ? (
 					<View className="flex-row items-center gap-x-1">

@@ -78,6 +78,14 @@
 			"formatter": {
 				"enabled": false
 			}
+		},
+		{
+			"includes": [
+				"src/features/operator-pairing/__tests__/ask-answer-proof-vectors.json"
+			],
+			"formatter": {
+				"enabled": false
+			}
 		}
 	]
 }

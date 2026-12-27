@@ -173,7 +173,10 @@ const NAMESPACES = [
 		// Reconnecting, and the age-free screen-reader name) (108 + 4 = 112).
 		// +3 the approval notice above Send: approval_notice and its _short and
 		// _brief forms for a small screen with large text (112 + 3 = 115).
-		expected: 115,
+		// +2 the after-send non-counted outcome notes: `proof.not_counted` and
+		// `proof.pair_remedy` for an answer that reached the agent but did not
+		// count as approval (115 + 2 = 117).
+		expected: 117,
 	},
 	{
 		name: "mobile.oauth",

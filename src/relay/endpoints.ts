@@ -691,6 +691,12 @@ export interface NotificationSeenRequest {
 /** Full content digest supplied by the paired notification-sound projection. */
 const SOUND_SHA256_RE = /^[a-f0-9]{64}$/;
 
+/** Deadline for `POST /api/sessions/{id}/operator/challenge`: core's
+ *  `docs/mobile.md` ("Signed ask answers", step 3) says a stopped session is
+ *  woken first and to allow 30 s for the call; 30 s + 15 s margin keeps the
+ *  transport's 20 s default from aborting a cold wake. */
+export const OPERATOR_CHALLENGE_TIMEOUT_MS = 45_000;
+
 export class RelayEndpoints {
 	private readonly http: RelayHttpClient;
 	private readonly standby?: RelayHttpClient;
@@ -2166,13 +2172,19 @@ export class RelayEndpoints {
 	 * action, session or approval can never be signed by the caller. */
 	async operatorChallenge(
 		sessionId: string,
-		input: { action: "approve" | "loosen"; request_id: string },
+		input: { action: "approve" | "loosen" | "answer"; request_id: string },
+		options: { timeoutMs?: number } = {},
 	): Promise<OperatorChallenge> {
 		const path = `/api/sessions/${encodeURIComponent(sessionId)}/operator/challenge`;
 		const result = await this.http.raw({
 			method: "POST",
 			path,
 			body: input,
+			/* docs/mobile.md ("Signed ask answers", step 3) documents a 30 s wake
+			 * for a stopped session before `operator_challenge` is even sent (and
+			 * the transport's default deadline is 20 s, which would abort a cold
+			 * wake at two thirds). 45 s = 30 s wake + 15 s margin. */
+			timeoutMs: options.timeoutMs ?? OPERATOR_CHALLENGE_TIMEOUT_MS,
 		});
 		const answer = parseRouteJson(
 			operatorChallengeSchema,

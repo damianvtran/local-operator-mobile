@@ -538,6 +538,11 @@ export const relayAskRowSchema = z.object({
 	answers: z.record(z.string(), z.array(z.string())).optional(),
 });
 
+export const askProofBlockSchema = z.looseObject({
+	counts: z.boolean(),
+	reason: z.string(),
+});
+
 export const pendingAskSchema = z.looseObject({
 	ask_id: nonEmpty,
 	/** Aggregate rows only; the per-session frame already addresses its session. */
@@ -559,6 +564,7 @@ export const pendingAskSchema = z.looseObject({
 	answered_by: z.looseObject({ surface: z.string().optional() }).optional(),
 	answered_at: z.number().optional(),
 	draft_question_ids: z.array(z.string()).optional(),
+	ask_proof: askProofBlockSchema.optional(),
 });
 
 /** `GET /api/asks`: every outstanding/recent ask across conversations, from the
@@ -1063,6 +1069,7 @@ export const sessionProjectionSchema = z.looseObject({
 	 * relay's silence. An absent `asks`/`asks_open` renders exactly today's view.
 	 */
 	asks: z.array(pendingAskSchema).optional(),
+	ask_proof: askProofBlockSchema.nullable().optional(),
 	asks_open: z.number().int().optional(),
 	/** Read: absent = the list is complete (never `false` on the wire when it is).
 	 *  Not forwarded by today's phone projection; declared so a frame that carries
@@ -1527,6 +1534,9 @@ export const capabilitiesSchema = z.looseObject({
 		.optional(),
 	/** Incremental session projection SSE deltas (`?delta=1`). */
 	projection_delta: versionedCapabilitySchema.optional(),
+	/** Signed ask answers: optional and never defaulted, like every sibling
+	 *  capability block — an older relay's silence is `available: false`. */
+	ask_answer_proof: versionedCapabilitySchema.optional(),
 	/** Lazy collapsed tool details (`?details=lazy`, `GET .../entries/{id}/details`). */
 	lazy_tool_details: versionedCapabilitySchema.optional(),
 	/** Incremental list SSE deltas (`?delta=1`). */
@@ -2103,6 +2113,15 @@ export const commandAckSchema = z.looseObject({
 	/** `child_set_model`'s receipt: the label and rung now in force. */
 	model_label: z.string().optional(),
 	effort: z.string().optional(),
+	/** Additive on `ask_respond` / `ask_decline` (`asks/answer_proof.py`
+	 *  `reply_block`); absent on older runtimes and every other op. */
+	answer_proof: z
+		.looseObject({
+			counted: z.boolean(),
+			surface: z.string(),
+			reason: z.string(),
+		})
+		.optional(),
 });
 
 /** `child_status`'s payload (`docs/SUBAGENT_COMPOSER.md` §3.5): the child's

@@ -458,5 +458,13 @@
 	"mobile.asks.pill.not_live_label": {
 		"role": "button",
 		"note": "Screen-reader name of the 'Not live' connection pill. It deliberately has no age so it is not read out again every minute. Two short sentences."
+	},
+	"mobile.asks.proof.not_counted": {
+		"role": "status",
+		"note": "Quiet persistent note shown after an answer reached the agent without counting as consent to delete or move files (unsigned or proof not accepted). Must state both facts: delivered to the agent, and not approval. Never imply the answer was lost."
+	},
+	"mobile.asks.proof.pair_remedy": {
+		"role": "status",
+		"note": "Quiet persistent note shown after an answer reached the agent unsigned because this phone is unpaired or its pairing key was lost. Remedies are pairing this phone with the computer OR answering on the computer; never imply pairing already happened."
 	}
 }

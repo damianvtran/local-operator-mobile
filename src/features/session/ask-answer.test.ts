@@ -366,26 +366,72 @@ describe("what an answer from this phone can approve", () => {
 	const QUESTION = { secret: false };
 	const SECRET = { secret: true };
 
-	it("never counts as approval today", () => {
-		expect(phoneAnswerCanApprove()).toBe(false);
+	it("counts as approval exactly when the proof forecast can approve", () => {
+		expect(phoneAnswerCanApprove({ canApprove: false })).toBe(false);
+		expect(phoneAnswerCanApprove({ canApprove: true })).toBe(true);
 	});
 
-	it("is said wherever an answer can be sent, whatever the question asks", () => {
+	it("is said wherever an answer can be sent without counting proof, whatever the question asks", () => {
 		for (const mode of ["answer", "late"] as const) {
-			expect(approvalNoticeShown({ mode, questions: [QUESTION] })).toBe(true);
-			expect(approvalNoticeShown({ mode, questions: [SECRET, QUESTION] })).toBe(
-				true,
-			);
+			expect(
+				approvalNoticeShown({
+					mode,
+					questions: [QUESTION],
+					canApprove: false,
+				}),
+			).toBe(true);
+			expect(
+				approvalNoticeShown({
+					mode,
+					questions: [SECRET, QUESTION],
+					canApprove: false,
+				}),
+			).toBe(true);
+		}
+	});
+
+	it("is hidden when the phone's proof counts as approval", () => {
+		for (const mode of ["answer", "late"] as const) {
+			expect(
+				approvalNoticeShown({
+					mode,
+					questions: [QUESTION],
+					canApprove: true,
+				}),
+			).toBe(false);
+			expect(
+				approvalNoticeShown({
+					mode,
+					questions: [SECRET, QUESTION],
+					canApprove: true,
+				}),
+			).toBe(false);
 		}
 	});
 
 	it("is not said where nothing can be sent, or where only a secret is handed over", () => {
-		for (const mode of ["kept", "expired", "receipt", null] as const)
-			expect(approvalNoticeShown({ mode, questions: [QUESTION] })).toBe(false);
-		expect(approvalNoticeShown({ mode: "answer", questions: [SECRET] })).toBe(
-			false,
-		);
-		expect(approvalNoticeShown({ mode: "answer", questions: [] })).toBe(false);
+		for (const mode of ["kept", "expired", "receipt", null] as const) {
+			for (const canApprove of [false, true])
+				expect(
+					approvalNoticeShown({ mode, questions: [QUESTION], canApprove }),
+				).toBe(false);
+		}
+		for (const canApprove of [false, true]) {
+			expect(
+				approvalNoticeShown({
+					mode: "answer",
+					questions: [SECRET],
+					canApprove,
+				}),
+			).toBe(false);
+			expect(
+				approvalNoticeShown({
+					mode: "answer",
+					questions: [],
+					canApprove,
+				}),
+			).toBe(false);
+		}
 	});
 });
 

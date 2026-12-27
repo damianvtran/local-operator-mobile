@@ -1490,6 +1490,7 @@ export const SURFACE = {
 	asksSheetRefusal: "asks-sheet-refusal",
 	/** "It won't count as approval to delete or move files", directly above Send. */
 	asksSheetApprovalNotice: "asks-sheet-approval-notice",
+	asksSheetProofOutcome: "asks-sheet-proof-outcome",
 	/** "1 of 2" between the stepper's arrows. */
 	asksSheetPosition: "asks-sheet-position",
 	askResponseCard: "ask-response-card",

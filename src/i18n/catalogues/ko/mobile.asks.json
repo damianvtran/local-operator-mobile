@@ -113,5 +113,7 @@
 	"mobile.asks.pill.not_live": "실시간 아님 — {ago} 업데이트 · 탭하여 새로고침",
 	"mobile.asks.pill.not_live_unknown": "실시간 아님 · 탭하여 새로고침",
 	"mobile.asks.pill.reconnecting": "다시 연결하는 중…",
-	"mobile.asks.pill.not_live_label": "실시간 아님. 탭하여 새로고침하세요."
+	"mobile.asks.pill.not_live_label": "실시간 아님. 탭하여 새로고침하세요.",
+	"mobile.asks.proof.not_counted": "답변이 에이전트에게 전달됐지만 파일 삭제나 이동 승인으로는 인정되지 않았어요. 승인하려면 컴퓨터에서 답변하세요.",
+	"mobile.asks.proof.pair_remedy": "답변이 에이전트에게 전달됐지만 승인으로 인정되지 않았어요. 이 기기를 컴퓨터와 페어링하거나, 승인하려면 컴퓨터에서 답변하세요."
 }

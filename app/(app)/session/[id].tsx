@@ -2685,6 +2685,7 @@ function Session() {
 				canSettle={runtime.canActOnVisit}
 				initialOpenAsk={asksSheet.initialOpenAsk}
 				frameRows={asksAnswerable ? asksSheet.frameRows : null}
+				projectionAskProof={projection?.ask_proof}
 				/* The queue's own read, back to the screen: the ask-id chips in the
 				   prose resolve an id against what this sheet can show — the one
 				   place a WITHDRAWN ask is named at all. */

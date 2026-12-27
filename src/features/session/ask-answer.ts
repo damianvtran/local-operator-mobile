@@ -59,16 +59,21 @@ export function cardMode(input: {
 }
 
 /** Whether an answer sent from this phone can count as the reader's APPROVAL to
- *  delete or move files. Always no today: the computer records a phone's answer
- *  as `remote`, and its delete safeguard takes consent only from an answer given
- *  at the computer itself. The agent still receives the words.
+ *  delete or move files: true only when the pre-send proof forecast says a
+ *  device signature from this paired phone would count on that computer
+ *  (`askProofForecast(...).counts`). Without a proof (or when proof fails and
+ *  delivery falls back to plain) the computer records `surface: "remote"`,
+ *  which the delete guard refuses as consent. The agent receives the words
+ *  either way — a proof decides the label, never delivery.
  *
- *  This is the ONE place that decides it. When a phone can prove who answered,
- *  this function changes and the card's layout does not. */
-export const phoneAnswerCanApprove = (): boolean => false;
+ *  This is the ONE place that decides whether the card shows the warning. */
+export const phoneAnswerCanApprove = (input: {
+	canApprove: boolean;
+}): boolean => input.canApprove;
 
 /** Whether the card says, before anything is picked, that the answer will not
- *  count as approval: wherever something can be sent (`answer`, `late`).
+ *  count as approval: wherever something can be sent (`answer`, `late`) and a
+ *  proof would NOT count here.
  *
  *  NOT narrowed to questions that look like deletions: no wording rule catches
  *  them all, and the missed one is the harmful case (the reader approves, the
@@ -77,10 +82,11 @@ export const phoneAnswerCanApprove = (): boolean => false;
 export const approvalNoticeShown = (input: {
 	mode: CardMode | null;
 	questions: readonly Pick<AskQuestion, "secret">[];
+	canApprove: boolean;
 }): boolean =>
 	(input.mode === "answer" || input.mode === "late") &&
 	input.questions.some((question) => question.secret !== true) &&
-	!phoneAnswerCanApprove();
+	!phoneAnswerCanApprove({ canApprove: input.canApprove });
 
 /** What the open `⋯` menu takes from the footer, per unit of text scale (216 pt
  *  measured at 200 %, its Decline and Dismiss… rows). */
