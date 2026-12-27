@@ -49,6 +49,10 @@ export const reanimatedModuleMock = () => ({
 	},
 	cancelAnimation: () => {},
 	runOnJS: <A extends unknown[]>(fn: (...args: A) => void) => fn,
+	/** Runs the worklet now, on the only runtime a Node test has: the call is
+	 *  what the test can read, so the identity keeps `runOnUI(applyFrame)(…)`
+	 *  reaching the same function (`composer.tsx`'s frame subscription). */
+	runOnUI: <A extends unknown[]>(fn: (...args: A) => unknown) => fn,
 	Easing: { linear: (value: number) => value },
 });
 
