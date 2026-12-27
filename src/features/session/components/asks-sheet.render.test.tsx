@@ -94,6 +94,21 @@ const host = vi.hoisted(() => ({
 	},
 }));
 
+/* Mock only the Expo hardware/SecureStore pairing probe so Node tests never wait
+ * on a real native bridge read; keep the real `deliverAskAnswer` and forecast. */
+vi.mock(
+	"@/features/operator-pairing/ask-answer-proof",
+	async (importOriginal) => {
+		const actual =
+			await importOriginal<
+				typeof import("@/features/operator-pairing/ask-answer-proof")
+			>();
+		return {
+			...actual,
+			readAskPairingState: vi.fn(async () => "unpaired" as const),
+		};
+	},
+);
 vi.mock("lucide-react-native", () => ({
 	ArrowUpRight: () => null,
 	Check: () => null,
@@ -416,8 +431,10 @@ const render = async (
 			/>,
 		),
 	);
-	/* The read resolves after the first commit. */
-	await act(async () => undefined);
+	/* The read and local pairing read resolve after the first commit. */
+	await act(async () => {
+		for (let i = 0; i < 16; i += 1) await Promise.resolve();
+	});
 };
 /** Call a recorded `TextInput` prop, failing loudly when the field was not drawn. */
 const call = (
@@ -430,7 +447,11 @@ const call = (
 		throw new Error(`field has no ${prop} handler`);
 	handler(...args);
 };
-const press = (id: string) => act(async () => host.presses.get(id)?.());
+const press = (id: string) =>
+	act(async () => {
+		host.presses.get(id)?.();
+		for (let i = 0; i < 16; i += 1) await Promise.resolve();
+	});
 const at = (text: string): number => host.texts.indexOf(text);
 /** Decline and Dismiss… live behind the Send bar's `⋯` (spec §4). */
 const pressMore = () => press(CONTROL.askMore);
@@ -815,7 +836,14 @@ describe("the queue (ask revamp PR 2b)", () => {
 				 * row it was handed being edited under it. */
 				if (at >= 0)
 					rows[at] = { ...rows[at], status: "answered" } as PendingAsk;
-				return { ok: true };
+				/* `counted: true` proof outcome: the normal SENT_HOLD_MS advance and
+				 * caught-up auto-close path (an uncounted `counted: false` answer
+				 * intentionally HOLDS instead of auto-advancing — covered in
+				 * `asks-sheet.proof.test.tsx`). */
+				return {
+					ok: true,
+					answer_proof: { counted: true, surface: "phone", reason: "ok" },
+				};
 			}) as never);
 		};
 
@@ -1003,7 +1031,11 @@ describe("the queue, review remediation (wave 1)", () => {
 			const at = current.findIndex((row) => row.ask_id === body.ask_id);
 			if (at >= 0)
 				current[at] = { ...current[at], status: "answered" } as PendingAsk;
-			return { ok: true };
+			/* `counted: true` keeps the standard post-send advance/close cadence. */
+			return {
+				ok: true,
+				answer_proof: { counted: true, surface: "phone", reason: "ok" },
+			};
 		}) as never);
 		return async () => ({ asks: [...current] });
 	};
@@ -1014,6 +1046,7 @@ describe("the queue, review remediation (wave 1)", () => {
 	const advance = (ms: number) =>
 		act(async () => {
 			vi.advanceTimersByTime(ms);
+			for (let i = 0; i < 16; i += 1) await Promise.resolve();
 		});
 
 	afterEach(() => {

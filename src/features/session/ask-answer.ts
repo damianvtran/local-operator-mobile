@@ -28,6 +28,7 @@ import {
 	EMPTY_OTHER,
 	questionIsAnswered,
 } from "@/features/session/asks";
+import type { NoParamKey } from "@/i18n";
 import { isRelayError, type RelayError } from "@/relay";
 
 /** The statuses whose card may still send something: a waiting ask, and a
@@ -66,14 +67,19 @@ export function cardMode(input: {
  *  which the delete guard refuses as consent. The agent receives the words
  *  either way — a proof decides the label, never delivery.
  *
- *  This is the ONE place that decides whether the card shows the warning. */
+ *  `canApprove` is tri-state because the local pairing read is async: `null`
+ *  means still reading. `null` is NEVER approval (`canApprove === true`), nor is
+ *  it a non-approval verdict — see `approvalNoticeShown`. */
 export const phoneAnswerCanApprove = (input: {
-	canApprove: boolean;
-}): boolean => input.canApprove;
+	canApprove: boolean | null;
+}): boolean => input.canApprove === true;
 
 /** Whether the card says, before anything is picked, that the answer will not
- *  count as approval: wherever something can be sent (`answer`, `late`) and a
- *  proof would NOT count here.
+ *  count as approval: wherever something can be sent (`answer`, `late`) and the
+ *  forecast has AFFIRMED a proof would NOT count here (`canApprove === false`).
+ *  While `canApprove === null` (pairing read or session snapshot still pending)
+ *  the card says nothing yet, so an already-paired phone never flashes a false
+ *  "won't count" warning on open.
  *
  *  NOT narrowed to questions that look like deletions: no wording rule catches
  *  them all, and the missed one is the harmful case (the reader approves, the
@@ -82,11 +88,43 @@ export const phoneAnswerCanApprove = (input: {
 export const approvalNoticeShown = (input: {
 	mode: CardMode | null;
 	questions: readonly Pick<AskQuestion, "secret">[];
-	canApprove: boolean;
+	canApprove: boolean | null;
 }): boolean =>
 	(input.mode === "answer" || input.mode === "late") &&
 	input.questions.some((question) => question.secret !== true) &&
-	!phoneAnswerCanApprove({ canApprove: input.canApprove });
+	input.canApprove === false;
+
+/** Catalogue keys for the ONE post-send non-counted outcome note, placed in the
+ *  budgeted bottom `footer` (never `Sheet.pinned`).
+ *
+ *  `text` is always the whole localized sentence (`accessibilityLabel` and the
+ *  iOS explicit announcement read it whole). `shown` is the complete sentence
+ *  drawn for sighted readers at `footerFit`'s `notice` bucket — the same
+ *  complete-sentence mechanism `approval_notice` uses (`_short`/`_brief`), never
+ *  an ellipsis cut. Bucket choices keep the outcome footer's line boxes inside
+ *  the pre-send SendBar budget (`notice` line boxes + Send row) at the SAME
+ *  `footerFit` bucket across all 12 locales and scales 1.0-3.5 (CoreText
+ *  measured): `proof.not_counted` fits `full` alone with no button below it, and
+ *  every tighter or button-bearing case uses `_short`/`_brief` so a Pair button
+ *  below never lifts `chrome` past the budgeted pre-send notice. */
+export const proofOutcomeNoticeKeys = (input: {
+	kind: "pair_remedy" | "not_counted";
+	bucket: "full" | "short" | "brief" | null;
+	withPairAction: boolean;
+}): { text: NoParamKey; shown: NoParamKey } => ({
+	text:
+		input.kind === "pair_remedy"
+			? "mobile.asks.proof.pair_remedy"
+			: "mobile.asks.proof.not_counted",
+	shown:
+		input.bucket === "full" &&
+		input.kind === "not_counted" &&
+		!input.withPairAction
+			? "mobile.asks.proof.not_counted"
+			: input.bucket === "full" || input.bucket === "short"
+				? "mobile.asks.approval_notice_short"
+				: "mobile.asks.approval_notice_brief",
+});
 
 /** What the open `⋯` menu takes from the footer, per unit of text scale (216 pt
  *  measured at 200 %, its Decline and Dismiss… rows). */

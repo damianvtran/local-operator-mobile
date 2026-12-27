@@ -368,6 +368,10 @@ export default function NotificationDetail({ itemId }: { itemId: string }) {
 					setAsksOpen(false);
 					openConversation(target);
 				}}
+				onPairPhone={() => {
+					setAsksOpen(false);
+					router.push("/pair");
+				}}
 			/>
 			<Dialog
 				visible={dismissAll.phase.kind === "confirming"}

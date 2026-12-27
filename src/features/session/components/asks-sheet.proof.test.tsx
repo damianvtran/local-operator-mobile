@@ -1,20 +1,28 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Capabilities, PendingAsk } from "@/contracts";
+import type { Capabilities, PendingAsk, SessionProjection } from "@/contracts";
 import type { AskPairingState } from "@/features/operator-pairing/ask-answer-proof";
-import { askAnswerMessageBytes } from "@/features/operator-pairing/ask-answer-proof";
+import {
+	askAnswerMessageBytes,
+	readAskPairingState,
+} from "@/features/operator-pairing/ask-answer-proof";
 import {
 	askDraftKey,
 	forgetAskDrafts,
 	writeAskDraft,
 } from "@/features/session/ask-drafts";
-import { NEXT_LINE_MS, SENT_HOLD_MS } from "@/features/session/ask-queue";
+import {
+	CAUGHT_UP_CLOSE_MS,
+	NEXT_LINE_MS,
+	SENT_HOLD_MS,
+} from "@/features/session/ask-queue";
 import { resetAskSheetPresence } from "@/features/session/ask-sheet-presence";
+import { sessions } from "@/features/session/runtime";
 import { t } from "@/i18n";
 import { relayErrorFromResponse } from "@/relay/errors";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
-import { CONTROL, SURFACE } from "@/ui/a11y";
+import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
 
 /**
  * Mounted proof tests for `AsksSheet` (issue #583): real `AsksSheet` -> real
@@ -37,7 +45,14 @@ const host = vi.hoisted(() => ({
 	marked: new Map<string, string>(),
 	labels: new Map<string, string>(),
 	inputs: new Map<string, Record<string, unknown>>(),
+	textsBySlot: {} as Record<string, string[]>,
+	footerClasses: [] as string[],
+	viewProps: new Map<string, Record<string, unknown>>(),
+	viewCounts: new Map<string, number>(),
+	viewSlots: new Map<string, string>(),
+	textLabels: [] as string[],
 	pairing: "unpaired" as "paired" | "unpaired" | "key_lost",
+	pairingImpl: null as null | (() => Promise<AskPairingState>),
 	/** Set to make the hardware signer throw on the next attempt(s). */
 	signError: null as unknown,
 	os: "ios",
@@ -60,7 +75,9 @@ vi.mock(
 			>();
 		return {
 			...actual,
-			readAskPairingState: vi.fn(async () => host.pairing),
+			readAskPairingState: vi.fn(() =>
+				host.pairingImpl ? host.pairingImpl() : Promise.resolve(host.pairing),
+			),
 			signAskAnswerProof: vi.fn(
 				async (
 					input: Parameters<
@@ -98,60 +115,99 @@ vi.mock("@/state/ui-store", () => ({
 vi.mock("expo-clipboard", () => ({
 	setStringAsync: async () => true,
 }));
-vi.mock("react-native", () => ({
-	AccessibilityInfo: {
-		setAccessibilityFocus: vi.fn(),
-		announceForAccessibility: vi.fn(),
-	},
-	PanResponder: {
-		create: (config: NonNullable<typeof host.pan>) => {
-			host.pan = config;
-			return { panHandlers: {} };
-		},
-	},
-	findNodeHandle: () => 1,
-	Keyboard: { dismiss: vi.fn() },
-	Platform: {
-		get OS() {
-			return host.os;
-		},
-	},
-	useWindowDimensions: () => ({ height: host.windowHeight, width: 390 }),
-	View: ({ children }: { children?: ReactNode }) => children ?? null,
-	Text: ({ children, testID }: { children?: ReactNode; testID?: string }) => {
-		if (testID && typeof children === "string")
-			host.marked.set(testID, children);
-		for (const child of Array.isArray(children) ? children : [children])
-			if (typeof child === "string") host.texts.push(child);
-		return children ?? null;
-	},
-	TextInput: Object.assign(
-		(props: { testID?: string }) => {
-			if (props.testID) host.inputs.set(props.testID, props);
-			return null;
-		},
-		{ State: { currentlyFocusedInput: () => null } },
-	),
-	Pressable: ({
-		children,
-		testID,
-		onPress,
-		disabled,
-	}: {
-		children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
-		testID?: string;
-		onPress?: () => void;
-		disabled?: boolean;
-	}) => {
-		if (testID && onPress)
-			host.presses.set(testID, disabled === true ? () => undefined : onPress);
-		return (
-			(typeof children === "function"
-				? children({ pressed: false })
-				: children) ?? null
-		);
-	},
+const hostSlotContext = vi.hoisted(() => ({
+	ctx: null as unknown as import("react").Context<string>,
 }));
+
+vi.mock("react-native", async () => {
+	const { createContext, useContext } = await import("react");
+	const SlotContext = createContext<string>("body");
+	hostSlotContext.ctx = SlotContext;
+	return {
+		AccessibilityInfo: {
+			setAccessibilityFocus: vi.fn(),
+			announceForAccessibility: vi.fn(),
+		},
+		PanResponder: {
+			create: (config: NonNullable<typeof host.pan>) => {
+				host.pan = config;
+				return { panHandlers: {} };
+			},
+		},
+		findNodeHandle: () => 1,
+		Keyboard: { dismiss: vi.fn() },
+		Platform: {
+			get OS() {
+				return host.os;
+			},
+		},
+		useWindowDimensions: () => ({ height: host.windowHeight, width: 390 }),
+		View: (props: {
+			children?: ReactNode;
+			testID?: string;
+			className?: string;
+		}) => {
+			const slot = useContext(SlotContext);
+			if (slot === "footer" && props.className)
+				host.footerClasses.push(props.className);
+			if (props.testID) {
+				host.viewProps.set(props.testID, { ...props });
+				host.viewCounts.set(
+					props.testID,
+					(host.viewCounts.get(props.testID) ?? 0) + 1,
+				);
+				host.viewSlots.set(props.testID, slot);
+			}
+			return props.children ?? null;
+		},
+		Text: (props: {
+			children?: ReactNode;
+			testID?: string;
+			accessibilityLabel?: string;
+		}) => {
+			const slot = useContext(SlotContext);
+			if (props.testID && typeof props.children === "string")
+				host.marked.set(props.testID, props.children);
+			if (props.accessibilityLabel)
+				host.textLabels.push(props.accessibilityLabel);
+			for (const child of Array.isArray(props.children)
+				? props.children
+				: [props.children]) {
+				if (typeof child === "string") {
+					host.texts.push(child);
+					host.textsBySlot[slot] = [...(host.textsBySlot[slot] ?? []), child];
+				}
+			}
+			return props.children ?? null;
+		},
+		TextInput: Object.assign(
+			(props: { testID?: string }) => {
+				if (props.testID) host.inputs.set(props.testID, props);
+				return null;
+			},
+			{ State: { currentlyFocusedInput: () => null } },
+		),
+		Pressable: ({
+			children,
+			testID,
+			onPress,
+			disabled,
+		}: {
+			children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
+			testID?: string;
+			onPress?: () => void;
+			disabled?: boolean;
+		}) => {
+			if (testID && onPress)
+				host.presses.set(testID, disabled === true ? () => undefined : onPress);
+			return (
+				(typeof children === "function"
+					? children({ pressed: false })
+					: children) ?? null
+			);
+		},
+	};
+});
 vi.mock("@/ui/appearance", () => ({
 	useTokenColor: () => "black",
 	useReducedMotion: () => host.reduceMotion,
@@ -238,15 +294,22 @@ vi.mock("@/ui/components/sheet", () => ({
 		pinned?: ReactNode;
 	}) => {
 		host.texts = [];
+		host.textsBySlot = {};
+		host.footerClasses = [];
 		host.presses.clear();
 		host.marked.clear();
 		host.hints.clear();
 		host.disabled.clear();
+		host.viewProps.clear();
+		host.viewCounts.clear();
+		host.viewSlots.clear();
+		host.textLabels = [];
+		const Ctx = hostSlotContext.ctx;
 		return (
 			<>
-				{pinned}
-				{children}
-				{footer}
+				<Ctx.Provider value="pinned">{pinned}</Ctx.Provider>
+				<Ctx.Provider value="body">{children}</Ctx.Provider>
+				<Ctx.Provider value="footer">{footer}</Ctx.Provider>
 			</>
 		);
 	},
@@ -304,11 +367,20 @@ type RenderOptions = {
 	frameRows?: PendingAsk[];
 	initialOpenAsk?: string | null;
 	visible?: boolean;
+	onPairPhone?: () => void;
+	onClose?: () => void;
+	currentSessionId?: string;
+	client?: unknown;
+	read?: () => Promise<{ asks: PendingAsk[] }>;
+};
+
+const flushMicrotasks = async () => {
+	for (let i = 0; i < 16; i += 1) await Promise.resolve();
 };
 
 const render = async (rows: PendingAsk[], opts: RenderOptions = {}) => {
-	const client = {
-		asks: async () => ({ asks: [...rows] }),
+	const client = opts.client ?? {
+		asks: opts.read ?? (async () => ({ asks: [...rows] })),
 		command,
 		operatorChallenge,
 	};
@@ -316,19 +388,21 @@ const render = async (rows: PendingAsk[], opts: RenderOptions = {}) => {
 		root.render(
 			<AsksSheet
 				visible={visible}
-				onClose={() => undefined}
+				onClose={opts.onClose ?? (() => undefined)}
 				client={client as never}
-				currentSessionId="s1"
+				currentSessionId={opts.currentSessionId ?? "s1"}
 				initialOpenAsk={opts.initialOpenAsk ?? null}
 				frameRows={opts.frameRows ?? null}
 				capabilities={opts.capabilities ?? CAPS}
 				projectionAskProof={opts.projectionAskProof}
+				onPairPhone={opts.onPairPhone}
 			/>,
 		);
 	await act(async () => draw(opts.visible ?? true));
 	await act(async () => {
 		if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
 		else await new Promise((resolve) => setTimeout(resolve, 0));
+		await flushMicrotasks();
 	});
 	return draw;
 };
@@ -338,6 +412,7 @@ const press = async (id: string) => {
 		host.presses.get(id)?.();
 		if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
 		else await new Promise((resolve) => setTimeout(resolve, 0));
+		await flushMicrotasks();
 	});
 };
 
@@ -353,6 +428,7 @@ const shownNotice = () => host.marked.get(SURFACE.asksSheetApprovalNotice);
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	sessions.getState().reset();
 	command.mockReset();
 	operatorChallenge.mockReset();
 	command.mockImplementation(async () => ({ ...PROOF_REPLY }));
@@ -369,10 +445,14 @@ beforeEach(() => {
 		}),
 	);
 	host.pairing = "paired";
+	host.pairingImpl = null;
 	host.signError = null;
 	host.os = "ios";
 	host.scale = 1;
 	host.windowHeight = 844;
+	host.keyboardVisible = false;
+	host.screenReader = false;
+	host.reduceMotion = false;
 	forgetAskDrafts();
 	resetAskSheetPresence();
 	vi.stubGlobal("requestAnimationFrame", (run: () => void) => {
@@ -702,7 +782,7 @@ describe("AsksSheet signed answers — refusals and honest outcome", () => {
 		expect(command.mock.calls[0]![1]).not.toHaveProperty("operator_sig");
 	});
 
-	it("renders the pair-remedy note for an uncounted answer and keeps it past SENT_HOLD_MS and after-line clearing", async () => {
+	it("renders ONE budgeted pair-remedy note in footer (never pinned), holds past auto-advance/auto-close, and offers a tappable Pair action (D1-1, D1-2, D1-6)", async () => {
 		vi.useFakeTimers();
 		host.pairing = "unpaired";
 		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
@@ -717,25 +797,49 @@ describe("AsksSheet signed answers — refusals and honest outcome", () => {
 			created_at: 2_000,
 		});
 		seedDraft("A");
+		const onPairPhone = vi.fn();
+		const onClose = vi.fn();
 		await render([first, second], {
 			initialOpenAsk: "A",
+			onPairPhone,
+			onClose,
 		});
 		await press(CONTROL.askRespond);
 
-		// Immediately after send: non-counted note is drawn alongside the Sent strip.
-		expect(host.texts).toContain(t("mobile.asks.proof.pair_remedy"));
-		expect(host.texts).not.toContain(t("mobile.asks.proof.not_counted"));
+		// ONE outcome note, in the budgeted bottom footer, NEVER in Sheet.pinned.
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome)).toBe(1);
+		expect(host.viewSlots.get(SURFACE.asksSheetProofOutcome)).toBe("footer");
+		const fullPair = t("mobile.asks.proof.pair_remedy");
+		const compactPair = t("mobile.asks.approval_notice_short");
+		expect(host.textsBySlot.footer ?? []).toContain(compactPair);
+		expect(host.textLabels).toContain(fullPair);
+		expect(host.textsBySlot.pinned ?? []).not.toContain(compactPair);
+		expect(host.textsBySlot.pinned ?? []).not.toContain(fullPair);
+		expect(host.textsBySlot.pinned ?? []).not.toContain(
+			t("mobile.asks.queue.sent", { done: 1, total: 2 }),
+		);
 
-		// Advance past the Sent hold AND the following Next line's lifetime:
-		// `after` advances and then clears to null; the outcome note must stay.
+		// Tappable Pair action with existing pairing label.
+		expect(host.presses.has(CONTROL.askProofPair)).toBe(true);
+		expect(host.texts).toContain(t("mobile.operator_pairing.pair_phone"));
+
+		// Well past SENT_HOLD_MS + NEXT_LINE_MS + CAUGHT_UP_CLOSE_MS (~3.2 s):
+		// neither auto-advance to B nor auto-close fires while the note is held.
 		await act(async () => {
-			await vi.advanceTimersByTimeAsync(SENT_HOLD_MS + 50);
+			await vi.advanceTimersByTimeAsync(
+				SENT_HOLD_MS + NEXT_LINE_MS + CAUGHT_UP_CLOSE_MS + 5_000,
+			);
+			await flushMicrotasks();
 		});
-		expect(host.texts).toContain(t("mobile.asks.proof.pair_remedy"));
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(NEXT_LINE_MS + 100);
-		});
-		expect(host.texts).toContain(t("mobile.asks.proof.pair_remedy"));
+		expect(onClose).not.toHaveBeenCalled();
+		expect(host.texts).toContain(first.questions[0]!.question);
+		expect(host.texts).not.toContain(second.questions[0]!.question);
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome)).toBe(1);
+
+		// Pressing Pair invokes the parent's handler and clears the note.
+		await press(CONTROL.askProofPair);
+		expect(onPairPhone).toHaveBeenCalledTimes(1);
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome) ?? 0).toBe(0);
 	});
 
 	it("renders the generic not-counted note when a proof was not countable for host policy (file-only key)", async () => {
@@ -769,6 +873,692 @@ describe("AsksSheet signed answers — refusals and honest outcome", () => {
 		await press(CONTROL.askRespond);
 		expect(host.texts).not.toContain(t("mobile.asks.proof.not_counted"));
 		expect(host.texts).not.toContain(t("mobile.asks.proof.pair_remedy"));
+	});
+});
+
+describe("AsksSheet outcome scope and accessibility (round 1 remediation)", () => {
+	const pairFull = () => t("mobile.asks.proof.pair_remedy");
+	const notCountedFull = () => t("mobile.asks.proof.not_counted");
+
+	it("scopes the outcome to its own ask: never in List view, never on unrelated B, never after a counted settle (D1-2 / R1-m2)", async () => {
+		vi.useFakeTimers();
+		host.pairing = "unpaired";
+		command.mockImplementation(async () => ({
+			ok: true,
+			answer_proof: {
+				counted: false,
+				surface: "remote",
+				reason: "operator_key_file_only",
+			},
+		}));
+		const a = ask({
+			ask_id: "A",
+			session_id: "s1",
+			ask_proof: { counts: false, reason: "operator_key_file_only" },
+		});
+		const b = ask({
+			ask_id: "B",
+			session_id: "s1",
+			created_at: 2_000,
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		seedDraft("A");
+		seedDraft("B");
+		await render([a, b], { initialOpenAsk: "A" });
+		await press(CONTROL.askRespond);
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome)).toBe(1);
+		expect(host.textsBySlot.footer ?? []).toContain(notCountedFull());
+
+		// List view never shows it.
+		await press(CONTROL.askViewList);
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome) ?? 0).toBe(0);
+		expect(host.texts).not.toContain(notCountedFull());
+
+		// Back to Step (picks A's position or head), then explicitly step to B:
+		// A's note must never appear over unrelated B.
+		await press(CONTROL.askViewStep);
+		await press(CONTROL.askStepNext);
+		expect(host.texts).toContain("Delete files of B?");
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome) ?? 0).toBe(0);
+		expect(host.texts).not.toContain(notCountedFull());
+
+		// Now B settles with counted:true proof -> never shows A's note or any note.
+		host.pairing = "paired";
+		command.mockImplementation(
+			async (_sid: string, body: Record<string, unknown>) =>
+				body.operator_sig ? { ...PROOF_REPLY } : { ...PLAIN_REPLY },
+		);
+		await press(CONTROL.askRespond);
+		expect(command.mock.calls.at(-1)![1]).toHaveProperty("operator_sig");
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome) ?? 0).toBe(0);
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(SENT_HOLD_MS + 100);
+			await flushMicrotasks();
+		});
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome) ?? 0).toBe(0);
+		expect(host.texts).not.toContain(notCountedFull());
+		expect(host.texts).not.toContain(pairFull());
+	});
+
+	it("renders text without a dead Pair button when onPairPhone is absent and still holds it (D1-2)", async () => {
+		vi.useFakeTimers();
+		host.pairing = "unpaired";
+		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+		const row = ask({
+			ask_id: "A",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		seedDraft("A");
+		const onClose = vi.fn();
+		await render([row], { initialOpenAsk: "A", onClose }); // no onPairPhone
+		await press(CONTROL.askRespond);
+
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome)).toBe(1);
+		expect(host.viewSlots.get(SURFACE.asksSheetProofOutcome)).toBe("footer");
+		expect(host.textLabels).toContain(pairFull());
+		expect(host.presses.has(CONTROL.askProofPair)).toBe(false);
+		expect(host.texts).not.toContain(t("mobile.operator_pairing.pair_phone"));
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(
+				SENT_HOLD_MS + CAUGHT_UP_CLOSE_MS + 6_000,
+			);
+			await flushMicrotasks();
+		});
+		expect(onClose).not.toHaveBeenCalled();
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome)).toBe(1);
+	});
+
+	it.each([
+		["short bucket", 568, 2, false, "mobile.asks.approval_notice_short"],
+		["brief bucket", 568, 2, true, "mobile.asks.approval_notice_brief"],
+	] as const)(
+		"uses footerFit budgeted complete words at tight geometry (%s) in footer, full sentence in accessibilityLabel (D1-1)",
+		async (_label, height, scale, keyboard, shownKey) => {
+			host.windowHeight = height;
+			host.scale = scale;
+			host.keyboardVisible = keyboard;
+			command.mockImplementation(async () => ({
+				ok: true,
+				answer_proof: {
+					counted: false,
+					surface: "remote",
+					reason: "operator_key_file_only",
+				},
+			}));
+			const row = ask({
+				ask_id: "A",
+				ask_proof: { counts: false, reason: "operator_key_file_only" },
+			});
+			seedDraft("A");
+			await render([row], { initialOpenAsk: "A" });
+			await press(CONTROL.askRespond);
+
+			expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome)).toBe(1);
+			expect(host.viewSlots.get(SURFACE.asksSheetProofOutcome)).toBe("footer");
+			const shown = t(shownKey);
+			expect(host.textsBySlot.footer ?? []).toContain(shown);
+			expect(host.textsBySlot.pinned ?? []).not.toContain(shown);
+			expect(host.textLabels).toContain(notCountedFull());
+		},
+	);
+
+	it("normal counted:true respond keeps byte-identical SENT_HOLD_MS advance and green strip", async () => {
+		vi.useFakeTimers();
+		host.pairing = "paired";
+		const a = ask({
+			ask_id: "A",
+			session_id: "s1",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		const b = ask({
+			ask_id: "B",
+			session_id: "s1",
+			created_at: 2_000,
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		let current = [a, b];
+		seedDraft("A");
+		const onClose = vi.fn();
+		await render([a, b], {
+			initialOpenAsk: "A",
+			onClose,
+			read: async () => ({ asks: [...current] }),
+		});
+		command.mockImplementationOnce(async () => {
+			current = current.map((r) =>
+				r.ask_id === "A" ? { ...r, status: "answered" } : r,
+			);
+			return { ...PROOF_REPLY };
+		});
+		await press(CONTROL.askRespond);
+
+		expect(host.textsBySlot.pinned ?? []).toContain(
+			t("mobile.asks.queue.sent", { done: 1, total: 2 }),
+		);
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome) ?? 0).toBe(0);
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(SENT_HOLD_MS + 50);
+			await flushMicrotasks();
+		});
+		expect(host.textsBySlot.pinned ?? []).toContain(
+			t("mobile.asks.queue.sent_next", { done: 1, total: 2, id: "B" }),
+		);
+		expect(host.texts).toContain("Delete files of B?");
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it("normal counted:true last respond moves to All caught up on SENT_HOLD_MS and closes on CAUGHT_UP_CLOSE_MS", async () => {
+		vi.useFakeTimers();
+		host.pairing = "paired";
+		const a = ask({
+			ask_id: "A",
+			session_id: "s1",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		let current = [a];
+		seedDraft("A");
+		const onClose = vi.fn();
+		await render([a], {
+			initialOpenAsk: "A",
+			onClose,
+			read: async () => ({ asks: [...current] }),
+		});
+		command.mockImplementationOnce(async () => {
+			current = [{ ...a, status: "answered" }];
+			return { ...PROOF_REPLY };
+		});
+		await press(CONTROL.askRespond);
+		expect(host.textsBySlot.pinned ?? []).toContain(
+			t("mobile.asks.queue.sent", { done: 1, total: 1 }),
+		);
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome) ?? 0).toBe(0);
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(SENT_HOLD_MS + 50);
+			await flushMicrotasks();
+		});
+		expect(onClose).not.toHaveBeenCalled();
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(CAUGHT_UP_CLOSE_MS + 50);
+			await flushMicrotasks();
+		});
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("iOS announces the exact outcome sentence once on appearance, none on re-render or scale bucket change, again for a new outcome, and resets on close (D1-5)", async () => {
+		const { AccessibilityInfo } = await import("react-native");
+		const announce = vi.mocked(AccessibilityInfo.announceForAccessibility);
+		host.os = "ios";
+		host.pairing = "unpaired";
+		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+		const a = ask({
+			ask_id: "A",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		const b = ask({
+			ask_id: "B",
+			created_at: 2_000,
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		const c = ask({
+			ask_id: "C",
+			created_at: 3_000,
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		seedDraft("A");
+		seedDraft("B");
+		seedDraft("C");
+		const opts: RenderOptions = { initialOpenAsk: "A" };
+		const draw = await render([a, b, c], opts);
+
+		announce.mockClear();
+		await press(CONTROL.askRespond);
+		const firstText = pairFull();
+		expect(announce).toHaveBeenCalledTimes(1);
+		expect(announce).toHaveBeenCalledWith(firstText);
+		expect(host.textLabels).toContain(firstText);
+
+		// Re-render at same scale AND after a text-scale bucket change: no re-announce.
+		await act(async () => {
+			draw(true);
+			await flushMicrotasks();
+		});
+		host.scale = 2;
+		await act(async () => {
+			draw(true);
+			await flushMicrotasks();
+		});
+		expect(announce).toHaveBeenCalledTimes(1);
+
+		// A NEW outcome on B announces once with its own exact sentence.
+		await press(CONTROL.askStepNext);
+		command.mockImplementation(async () => ({
+			ok: true,
+			answer_proof: {
+				counted: false,
+				surface: "remote",
+				reason: "operator_key_file_only",
+			},
+		}));
+		await press(CONTROL.askRespond);
+		const secondText = notCountedFull();
+		expect(announce).toHaveBeenCalledTimes(2);
+		expect(announce).toHaveBeenLastCalledWith(secondText);
+
+		// Close clears outcome + announcement ref; reopen does not re-announce stale text.
+		announce.mockClear();
+		await act(async () => {
+			draw(false);
+			await flushMicrotasks();
+		});
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome) ?? 0).toBe(0);
+		opts.initialOpenAsk = "C";
+		await act(async () => {
+			draw(true);
+			await flushMicrotasks();
+		});
+		expect(announce).not.toHaveBeenCalledWith(firstText);
+		expect(announce).not.toHaveBeenCalledWith(secondText);
+
+		// A fresh outcome after reopen announces normally again.
+		announce.mockClear();
+		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+		await press(CONTROL.askRespond);
+		expect(
+			announce.mock.calls.filter((call) => call[0] === firstText),
+		).toHaveLength(1);
+	});
+
+	it("Android sets accessibilityLiveRegion='polite' and role='status' and does NOT call iOS announceForAccessibility (D1-5)", async () => {
+		const { AccessibilityInfo } = await import("react-native");
+		const announce = vi.mocked(AccessibilityInfo.announceForAccessibility);
+		host.os = "android";
+		host.pairing = "unpaired";
+		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+		const row = ask({
+			ask_id: "A",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		seedDraft("A");
+		await render([row], { initialOpenAsk: "A" });
+		announce.mockClear();
+		await press(CONTROL.askRespond);
+
+		const props = host.viewProps.get(SURFACE.asksSheetProofOutcome);
+		expect(props).toBeDefined();
+		expect(props?.accessibilityLiveRegion).toBe("polite");
+		expect(props?.role).toBe(ROLE.status);
+		expect(announce).not.toHaveBeenCalledWith(pairFull());
+		expect(announce).not.toHaveBeenCalledWith(notCountedFull());
+	});
+});
+
+describe("AsksSheet tri-state pairing & fresh read on Send (D1-3 / R1-m1)", () => {
+	it("while deferred initial pairing read is pending on a countable host: no notice flash, no Send hint flash, and footer layout identical before/after resolving 'paired'", async () => {
+		let resolvePairing: (value: AskPairingState) => void = () => undefined;
+		const deferred = new Promise<AskPairingState>((resolve) => {
+			resolvePairing = resolve;
+		});
+		host.pairingImpl = () => deferred;
+		host.pairing = "paired";
+		const row = ask({
+			ask_id: "A",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		// Intentionally leave the question unfilled so progressLine renders:
+		// its visibility must not jump when pairing resolves to paired.
+		await render([row], { initialOpenAsk: "A" });
+
+		expect(vi.mocked(readAskPairingState)).toHaveBeenCalledTimes(1);
+		expect(shownNotice()).toBeUndefined();
+		expect(host.hints.get(CONTROL.askRespond)).toBeUndefined();
+		const progress = t("mobile.asks.progress.pick_or_type");
+		expect(host.textsBySlot.footer ?? []).toContain(progress);
+		const before = {
+			texts: [...(host.textsBySlot.footer ?? [])],
+			classes: [...host.footerClasses],
+			hint: host.hints.get(CONTROL.askRespond),
+		};
+
+		await act(async () => {
+			resolvePairing("paired");
+			await flushMicrotasks();
+		});
+
+		expect(vi.mocked(readAskPairingState)).toHaveBeenCalledTimes(1);
+		expect(shownNotice()).toBeUndefined();
+		const after = {
+			texts: [...(host.textsBySlot.footer ?? [])],
+			classes: [...host.footerClasses],
+			hint: host.hints.get(CONTROL.askRespond),
+		};
+		expect(after).toEqual(before);
+	});
+
+	it("early Send tap before initial pairing read resolves awaits the SHARED read (1 native read total) and signs instead of sending plain", async () => {
+		let resolvePairing: (value: AskPairingState) => void = () => undefined;
+		const deferred = new Promise<AskPairingState>((resolve) => {
+			resolvePairing = resolve;
+		});
+		host.pairingImpl = () => deferred;
+		host.pairing = "paired";
+		const row = ask({
+			ask_id: "A",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		seedDraft("A");
+		await render([row], { initialOpenAsk: "A" });
+		expect(vi.mocked(readAskPairingState)).toHaveBeenCalledTimes(1);
+
+		// Tap Send while the opening read is still unresolved.
+		await press(CONTROL.askRespond);
+		expect(command).not.toHaveBeenCalled();
+		expect(operatorChallenge).not.toHaveBeenCalled();
+		// Shares the in-flight promise: no second native read started.
+		expect(vi.mocked(readAskPairingState)).toHaveBeenCalledTimes(1);
+
+		await act(async () => {
+			resolvePairing("paired");
+			await flushMicrotasks();
+		});
+		expect(operatorChallenge).toHaveBeenCalledTimes(1);
+		expect(command).toHaveBeenCalledTimes(1);
+		expect(command.mock.calls[0]![1]).toHaveProperty("operator_sig");
+		expect(vi.mocked(readAskPairingState)).toHaveBeenCalledTimes(1);
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome) ?? 0).toBe(0);
+		expect(host.texts).not.toContain(t("mobile.asks.proof.pair_remedy"));
+	});
+
+	it("phone paired while visible stayed true refreshes on Send and signs (U2: no stale notice, no plain send, no pair_remedy)", async () => {
+		host.pairing = "unpaired";
+		const row = ask({
+			ask_id: "A",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		seedDraft("A");
+		await render([row], { initialOpenAsk: "A" }); // visible stays true throughout
+		expect(shownNotice()).toBe(t("mobile.asks.approval_notice"));
+		expect(vi.mocked(readAskPairingState)).toHaveBeenCalledTimes(1);
+
+		host.pairing = "paired";
+		await press(CONTROL.askRespond);
+
+		expect(vi.mocked(readAskPairingState)).toHaveBeenCalledTimes(2);
+		expect(operatorChallenge).toHaveBeenCalledTimes(1);
+		expect(command).toHaveBeenCalledTimes(1);
+		expect(command.mock.calls[0]![1]).toHaveProperty("operator_sig");
+		expect(shownNotice()).toBeUndefined();
+		expect(host.texts).not.toContain(t("mobile.asks.proof.pair_remedy"));
+		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome) ?? 0).toBe(0);
+	});
+
+	it("unpaired phone on a stale counts:true host block refreshes and sends plain immediately with 0 challenges (no wake loop)", async () => {
+		host.pairing = "unpaired";
+		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+		const row = ask({
+			ask_id: "A",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		seedDraft("A");
+		await render([row], { initialOpenAsk: "A" });
+		expect(shownNotice()).toBe(t("mobile.asks.approval_notice"));
+		expect(vi.mocked(readAskPairingState)).toHaveBeenCalledTimes(1);
+
+		await press(CONTROL.askRespond);
+		expect(vi.mocked(readAskPairingState)).toHaveBeenCalledTimes(2);
+		expect(operatorChallenge).not.toHaveBeenCalled();
+		expect(command).toHaveBeenCalledTimes(1);
+		expect(command.mock.calls[0]![1]).not.toHaveProperty("operator_sig");
+	});
+
+	it("resets pairingState to null on close: reopen after unpair never inherits stale 'paired' and an early reopen Send reads fresh", async () => {
+		host.pairing = "paired";
+		const row = ask({
+			ask_id: "A",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		const second = ask({
+			ask_id: "B",
+			session_id: "s1",
+			created_at: 2_000,
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		seedDraft("A");
+		seedDraft("B");
+		const opts: RenderOptions = { initialOpenAsk: "A" };
+		const draw = await render([row, second], opts);
+		expect(shownNotice()).toBeUndefined();
+
+		await act(async () => {
+			draw(false);
+			await flushMicrotasks();
+		});
+
+		// Unpaired while closed; make the reopen read deferred so we can press Send mid-read.
+		host.pairing = "unpaired";
+		let resolveReopen: (value: AskPairingState) => void = () => undefined;
+		const reopenDeferred = new Promise<AskPairingState>((resolve) => {
+			resolveReopen = resolve;
+		});
+		host.pairingImpl = () => reopenDeferred;
+		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+		await act(async () => {
+			draw(true);
+			await flushMicrotasks();
+		});
+		// Still reading after reopen: no notice claim yet (not stale unpaired or paired).
+		expect(shownNotice()).toBeUndefined();
+
+		// Early Send on reopened sheet must NOT take stale `pairingState === "paired"`
+		// challenge path: it awaits fresh read -> "unpaired" -> plain, 0 challenges.
+		await press(CONTROL.askRespond);
+		expect(operatorChallenge).not.toHaveBeenCalled();
+		await act(async () => {
+			resolveReopen("unpaired");
+			await flushMicrotasks();
+		});
+		expect(operatorChallenge).not.toHaveBeenCalled();
+		expect(command).toHaveBeenCalledTimes(1);
+		expect(command.mock.calls[0]![1]).not.toHaveProperty("operator_sig");
+		expect(host.textLabels).toContain(t("mobile.asks.proof.pair_remedy"));
+
+		// Move to still-open B: notice reflects the fresh `unpaired` state update.
+		await press(CONTROL.askStepNext);
+		expect(shownNotice()).toBe(t("mobile.asks.approval_notice"));
+	});
+});
+
+describe("AsksSheet projection-store ask_proof fallback and parity (D1-4)", () => {
+	let projVersion = 0;
+	const applyCachedProjection = (
+		sessionId: string,
+		askProof: { counts: boolean; reason: string } | undefined,
+	) => {
+		projVersion += 1;
+		sessions.getState().applyFrame(
+			sessionId,
+			{
+				version: projVersion,
+				ask_proof: askProof,
+			} as unknown as SessionProjection,
+			false,
+		);
+	};
+
+	it("session mount and notification mount give the SAME forecast & signed outcome on a #5712-era daemon (row lacks ask_proof, cached projection has ask_proof.counts:true)", async () => {
+		applyCachedProjection("s1", { counts: true, reason: "ok" });
+		const row = ask({ ask_id: "A", session_id: "s1" }); // no row.ask_proof
+		host.pairing = "paired";
+		seedDraft("A");
+		const opts: RenderOptions = {
+			initialOpenAsk: "A",
+			currentSessionId: "s1",
+			projectionAskProof: { counts: true, reason: "ok" }, // session-screen prop
+		};
+		const draw = await render([row], opts);
+		const sessionMountNotice = shownNotice();
+		expect(sessionMountNotice).toBeUndefined();
+
+		// Close and reopen with notification-mount props (no projectionAskProof prop).
+		await act(async () => {
+			draw(false);
+			await flushMicrotasks();
+		});
+		opts.projectionAskProof = undefined;
+		await act(async () => {
+			draw(true);
+			await flushMicrotasks();
+		});
+		expect(shownNotice()).toBe(sessionMountNotice);
+
+		await press(CONTROL.askRespond);
+		expect(operatorChallenge).toHaveBeenCalledTimes(1);
+		expect(command).toHaveBeenCalledTimes(1);
+		expect(command.mock.calls[0]![1]).toHaveProperty("operator_sig");
+	});
+
+	it("opens ZERO SSE streams and calls NO stream endpoints on client (reads only existing store)", async () => {
+		applyCachedProjection("s1", { counts: true, reason: "ok" });
+		const touched: string[] = [];
+		const strictClient = new Proxy(
+			{
+				asks: async () => ({ asks: [ask({ ask_id: "A", session_id: "s1" })] }),
+				command,
+				operatorChallenge,
+			},
+			{
+				get(target, prop, receiver) {
+					const key = String(prop);
+					if (!["asks", "command", "operatorChallenge"].includes(key)) {
+						throw new Error(`unexpected relay client access: ${key}`);
+					}
+					touched.push(key);
+					return Reflect.get(target, prop, receiver);
+				},
+			},
+		);
+		seedDraft("A");
+		await render([ask({ ask_id: "A", session_id: "s1" })], {
+			initialOpenAsk: "A",
+			client: strictClient,
+		});
+		expect(shownNotice()).toBeUndefined();
+		await press(CONTROL.askRespond);
+		expect(operatorChallenge).toHaveBeenCalledTimes(1);
+		expect(command.mock.calls[0]![1]).toHaveProperty("operator_sig");
+		expect(
+			touched.every((key) =>
+				["asks", "command", "operatorChallenge"].includes(key),
+			),
+		).toBe(true);
+	});
+
+	it("uses cached projection ask_proof ONLY for a row matching THAT session_id — never borrows currentSessionId's or another session's", async () => {
+		applyCachedProjection("s2", { counts: true, reason: "ok" });
+		// s2's OWN cached projection ask_proof applies to s2's row even though currentSessionId is s1.
+		const s2Row = ask({ ask_id: "B2", session_id: "s2" });
+		seedDraft("B2", "s2");
+		const d2 = await render([s2Row], {
+			initialOpenAsk: "B2",
+			currentSessionId: "s1",
+			projectionAskProof: { counts: true, reason: "ok" }, // s1's block
+		});
+		expect(shownNotice()).toBeUndefined();
+		await press(CONTROL.askRespond);
+		expect(operatorChallenge).toHaveBeenCalledWith(
+			"s2",
+			expect.objectContaining({ action: "answer", request_id: "B2" }),
+		);
+		expect(command.mock.calls[0]![0]).toBe("s2");
+		expect(command.mock.calls[0]![1]).toHaveProperty("operator_sig");
+		await act(async () => {
+			d2(false);
+			await flushMicrotasks();
+		});
+
+		// s3 has NO row.ask_proof and NO cached projection: must NOT borrow s1's or s2's.
+		command.mockClear();
+		operatorChallenge.mockClear();
+		const s3Row = ask({ ask_id: "F3", session_id: "s3" });
+		seedDraft("F3", "s3");
+		await render([s3Row], {
+			initialOpenAsk: "F3",
+			currentSessionId: "s1",
+			projectionAskProof: { counts: true, reason: "ok" },
+		});
+		expect(shownNotice()).toBe(t("mobile.asks.approval_notice"));
+		await press(CONTROL.askRespond);
+		expect(operatorChallenge).not.toHaveBeenCalled();
+		expect(command.mock.calls.at(-1)![0]).toBe("s3");
+		expect(command.mock.calls.at(-1)![1]).not.toHaveProperty("operator_sig");
+	});
+
+	it("row.ask_proof always wins over a cached projection ask_proof", async () => {
+		applyCachedProjection("s1", { counts: true, reason: "ok" });
+		const row = ask({
+			ask_id: "A",
+			ask_proof: { counts: false, reason: "operator_key_file_only" },
+		});
+		seedDraft("A");
+		await render([row], { initialOpenAsk: "A" });
+		expect(shownNotice()).toBe(t("mobile.asks.approval_notice"));
+		await press(CONTROL.askRespond);
+		expect(operatorChallenge).not.toHaveBeenCalled();
+		expect(command.mock.calls[0]![1]).not.toHaveProperty("operator_sig");
+	});
+
+	it("treats an open stream awaiting its seed snapshot as unknown (no premature runtime_unsupported flash), then deterministic once loaded lacking ask_proof", async () => {
+		sessions.getState().beginStream("s1");
+		const row = ask({ ask_id: "A", session_id: "s1" }); // no row.ask_proof
+		host.pairing = "paired";
+		seedDraft("A");
+		await render([row], { initialOpenAsk: "A" });
+		// Snapshot still loading: no false "won't count" claim.
+		expect(shownNotice()).toBeUndefined();
+
+		// Snapshot lands and genuinely LACKS ask_proof: deterministic runtime_unsupported.
+		await act(async () => {
+			applyCachedProjection("s1", undefined);
+			await flushMicrotasks();
+		});
+		expect(shownNotice()).toBe(t("mobile.asks.approval_notice"));
+
+		// Plain once, never signed on absent block.
+		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+		await press(CONTROL.askRespond);
+		expect(operatorChallenge).not.toHaveBeenCalled();
+		expect(command).toHaveBeenCalledTimes(1);
+		expect(command.mock.calls[0]![1]).not.toHaveProperty("operator_sig");
+	});
+
+	it("unknown snapshot loading NEVER signs blind on Send (plain once, 0 challenges), and a snapshot carrying ask_proof signs", async () => {
+		sessions.getState().beginStream("s1");
+		const row = ask({ ask_id: "A", session_id: "s1" });
+		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+		seedDraft("A");
+		await render([row], { initialOpenAsk: "A" });
+		expect(shownNotice()).toBeUndefined();
+		await press(CONTROL.askRespond);
+		expect(operatorChallenge).not.toHaveBeenCalled();
+		expect(command).toHaveBeenCalledTimes(1);
+		expect(command.mock.calls[0]![1]).not.toHaveProperty("operator_sig");
+	});
+
+	it("resolves unknown to countable (notice stays hidden, Send signs) when a pending snapshot lands with ask_proof.counts:true", async () => {
+		sessions.getState().beginStream("s1");
+		const row = ask({ ask_id: "A", session_id: "s1" });
+		host.pairing = "paired";
+		seedDraft("A");
+		await render([row], { initialOpenAsk: "A" });
+		expect(shownNotice()).toBeUndefined();
+		await act(async () => {
+			applyCachedProjection("s1", { counts: true, reason: "ok" });
+			await flushMicrotasks();
+		});
+		expect(shownNotice()).toBeUndefined();
+		await press(CONTROL.askRespond);
+		expect(operatorChallenge).toHaveBeenCalledTimes(1);
+		expect(command.mock.calls[0]![1]).toHaveProperty("operator_sig");
 	});
 });
 

@@ -83,6 +83,19 @@ describe("the detail keeps read-only ask context separate from answering", () =>
 		expect(detail).toContain(
 			"mobile.notifications.detail.answer_in_conversation",
 		);
+	});
+});
+
+describe("notification AsksSheet mounts wire the Pair remedy", () => {
+	it("passes onPairPhone navigating to /pair on both notification mounts", () => {
+		const detail = readFileSync(
+			new URL("./notification-detail.tsx", import.meta.url),
+			"utf8",
+		);
+		for (const src of [source, detail]) {
+			expect(src).toContain("onPairPhone=");
+			expect(src).toContain('router.push("/pair")');
+		}
 		/* The sheet expands the row whose `ask_id` equals `initialOpenAsk`, so the
 		 * detail must hand it the BARE ask id. It used to hand the item's own
 		 * composite id (`ask:<session>:<ask_id>`), which no row matches and which

@@ -822,6 +822,10 @@ export default function Notifications() {
 					setAnswerSession(null);
 					openTopLevel(sessionTarget(target));
 				}}
+				onPairPhone={() => {
+					setAnswerSession(null);
+					router.push("/pair");
+				}}
 			/>
 			<Dialog
 				visible={dismissAll.phase.kind === "confirming"}

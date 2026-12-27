@@ -9,6 +9,7 @@ import {
 	foldedQuestions,
 	footerFit,
 	phoneAnswerCanApprove,
+	proofOutcomeNoticeKeys,
 	questionDone,
 	refusalFor,
 	sendLabel,
@@ -366,9 +367,29 @@ describe("what an answer from this phone can approve", () => {
 	const QUESTION = { secret: false };
 	const SECRET = { secret: true };
 
-	it("counts as approval exactly when the proof forecast can approve", () => {
+	it("counts as approval only when the proof forecast affirmatively can approve (null is not approval)", () => {
 		expect(phoneAnswerCanApprove({ canApprove: false })).toBe(false);
+		expect(phoneAnswerCanApprove({ canApprove: null })).toBe(false);
 		expect(phoneAnswerCanApprove({ canApprove: true })).toBe(true);
+	});
+
+	it("never claims 'won't count' while canApprove is still unknown (null)", () => {
+		for (const mode of [
+			"answer",
+			"late",
+			"kept",
+			"expired",
+			"receipt",
+			null,
+		] as const) {
+			expect(
+				approvalNoticeShown({
+					mode,
+					questions: [QUESTION, SECRET],
+					canApprove: null,
+				}),
+			).toBe(false);
+		}
 	});
 
 	it("is said wherever an answer can be sent without counting proof, whatever the question asks", () => {
@@ -411,12 +432,12 @@ describe("what an answer from this phone can approve", () => {
 
 	it("is not said where nothing can be sent, or where only a secret is handed over", () => {
 		for (const mode of ["kept", "expired", "receipt", null] as const) {
-			for (const canApprove of [false, true])
+			for (const canApprove of [false, true, null])
 				expect(
 					approvalNoticeShown({ mode, questions: [QUESTION], canApprove }),
 				).toBe(false);
 		}
-		for (const canApprove of [false, true]) {
+		for (const canApprove of [false, true, null]) {
 			expect(
 				approvalNoticeShown({
 					mode: "answer",
@@ -432,6 +453,69 @@ describe("what an answer from this phone can approve", () => {
 				}),
 			).toBe(false);
 		}
+	});
+});
+
+describe("proofOutcomeNoticeKeys: one budgeted footer outcome", () => {
+	it("always exposes the full mobile.asks.proof.* sentence as its spoken/accessibility text", () => {
+		for (const kind of ["pair_remedy", "not_counted"] as const) {
+			for (const bucket of ["full", "short", "brief", null] as const) {
+				for (const withPairAction of [false, true]) {
+					const keys = proofOutcomeNoticeKeys({
+						kind,
+						bucket,
+						withPairAction,
+					});
+					expect(keys.text).toBe(
+						kind === "pair_remedy"
+							? "mobile.asks.proof.pair_remedy"
+							: "mobile.asks.proof.not_counted",
+					);
+				}
+			}
+		}
+	});
+
+	it("uses budgeted complete sentences that never exceed the footerFit notice bucket", () => {
+		for (const kind of ["pair_remedy", "not_counted"] as const) {
+			for (const withPairAction of [false, true]) {
+				expect(
+					proofOutcomeNoticeKeys({ kind, bucket: "short", withPairAction })
+						.shown,
+				).toBe("mobile.asks.approval_notice_short");
+				expect(
+					proofOutcomeNoticeKeys({ kind, bucket: "brief", withPairAction })
+						.shown,
+				).toBe("mobile.asks.approval_notice_brief");
+				expect(
+					proofOutcomeNoticeKeys({ kind, bucket: null, withPairAction }).shown,
+				).toBe("mobile.asks.approval_notice_brief");
+			}
+			// `full` only draws the longer proof.not_counted when no Pair button is
+			// added beneath it (with a button, `_short` keeps the Pair button inside
+			// the pre-send notice+Send row budget in all 12 locales).
+			expect(
+				proofOutcomeNoticeKeys({
+					kind: "not_counted",
+					bucket: "full",
+					withPairAction: false,
+				}).shown,
+			).toBe("mobile.asks.proof.not_counted");
+			expect(
+				proofOutcomeNoticeKeys({
+					kind,
+					bucket: "full",
+					withPairAction: kind === "not_counted",
+				}).shown,
+			).toBe("mobile.asks.approval_notice_short");
+		}
+		expect(
+			proofOutcomeNoticeKeys({
+				kind: "pair_remedy",
+				bucket: "full",
+				withPairAction: false,
+			}).shown,
+		).toBe("mobile.asks.approval_notice_short");
 	});
 });
 
