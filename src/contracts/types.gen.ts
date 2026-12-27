@@ -383,6 +383,17 @@ export interface PendingAsk {
 	/** Question ids the legacy incremental path already took in this runtime;
 	 *  drafts, not settled answers. Absent on atomically answered asks. */
 	draft_question_ids?: string[];
+	/** Core's additive per-row `/api/asks` forecast of whether a phone signature
+	 *  would count on this ask (`answer_proof.mode_for`). Optional because only
+	 *  relays carrying that field emit it; absence reads as unknown, never true. */
+	ask_proof?: AskProofBlock;
+}
+
+/** Whether a paired phone's device signature would count here, and why not
+ *  (`asks/answer_proof.py` `mode_for` / `blocked`). */
+export interface AskProofBlock {
+	counts: boolean;
+	reason: string;
 }
 
 /* ----------------------------------------------------------------- attention */
@@ -499,6 +510,11 @@ export interface SessionProjection {
 	 *  render exactly today's view. Once present, IGNORE any `pending` card whose
 	 *  `kind == "ask"` — the legacy mirror of one of these rows. */
 	asks?: PendingAsk[];
+	/** The runtime's forecast of whether a phone signature counts on this
+	 *  computer (`docs/mobile.md` "Signed ask answers"). Present when the runtime
+	 *  carries asks on a build with `ask_answer_proof`; `null` or absent on an
+	 *  older runtime (`session_on_other_device` for a mesh-owned session). */
+	ask_proof?: AskProofBlock | null;
 	/** The session's OUTSTANDING tally — open plus timed-out-and-answerable asks,
 	 *  passed through verbatim. Never `rows.length`: the frame's list can be a
 	 *  prefix of the tally. */
@@ -920,6 +936,13 @@ export interface Capabilities {
 	steer_journal_order?: { available?: boolean; [key: string]: unknown };
 	/** Incremental session projection SSE deltas (`?delta=1`, `event: projection_delta`). */
 	projection_delta?: {
+		available: boolean;
+		version?: number;
+		[key: string]: unknown;
+	};
+	/** Signed queued-ask answers (`docs/mobile.md` "Signed ask answers"). Only
+	 *  `{available: true, version: 1}` licenses requesting an answer challenge. */
+	ask_answer_proof?: {
 		available: boolean;
 		version?: number;
 		[key: string]: unknown;
@@ -1487,6 +1510,13 @@ export interface CommandAck {
 	/* `child_set_model`'s receipt. */
 	model_label?: string;
 	effort?: string;
+	/** On `ask_respond`/`ask_decline`: the label and reason recorded on the ask
+	 *  (`counted` true only when the answer's surface is guard-trusted). */
+	answer_proof?: {
+		counted: boolean;
+		surface: string;
+		reason: string;
+	};
 }
 
 /** `child_status`'s payload (`docs/SUBAGENT_COMPOSER.md` §3.5): the child's

@@ -268,3 +268,90 @@ describe("operator pairing relay routes", () => {
 		});
 	});
 });
+
+describe("operatorChallenge 'answer' and signed ask command (#583)", () => {
+	it("requests an action=answer challenge with a >30 s wake timeout and validates the echoed binding", async () => {
+		const { client, requests } = harness(() => ({
+			challenge: CHALLENGE,
+			expires_s: 30,
+			session_id: "session-1",
+			action: "answer",
+			request_id: "a-1234",
+		}));
+		const answer = await client.operatorChallenge("session-1", {
+			action: "answer",
+			request_id: "a-1234",
+		});
+		expect(answer.action).toBe("answer");
+		expect(requests[0]).toMatchObject({
+			method: "POST",
+			path: "/api/sessions/session-1/operator/challenge",
+			body: { action: "answer", request_id: "a-1234" },
+		});
+		// docs/mobile.md step 3 documents a 30 s wake for a stopped session;
+		// the transport default (20 s) would cut it off.
+		const timeoutMs = requests[0]?.timeoutMs ?? 0;
+		expect(timeoutMs).toBeGreaterThan(30_000);
+
+		await client.operatorChallenge(
+			"session-1",
+			{ action: "answer", request_id: "a-1234" },
+			{ timeoutMs: 60_000 },
+		);
+		expect(requests[1]?.timeoutMs).toBe(60_000);
+
+		const wrong = harness(() => ({
+			challenge: CHALLENGE,
+			expires_s: 30,
+			session_id: "session-1",
+			action: "approve",
+			request_id: "a-1234",
+		}));
+		await expect(
+			wrong.client.operatorChallenge("session-1", {
+				action: "answer",
+				request_id: "a-1234",
+			}),
+		).rejects.toThrow(/relay contract/i);
+	});
+
+	it("client.command sends operator_sig/key_id/cert intact and returns typed answer_proof", async () => {
+		const seenBodies: unknown[] = [];
+		const http = {
+			async json(schema: SchemaName, request: RelayRequest) {
+				seenBodies.push(request.body);
+				return parsePayload(schema, {
+					ok: true,
+					detail: "answered",
+					answer_proof: { counted: true, surface: "phone", reason: "ok" },
+				});
+			},
+		} as unknown as RelayHttpClient;
+		const client = new RelayEndpoints(http);
+		const body: CommandBody = {
+			op: "ask_respond",
+			ask_id: "a-1",
+			answers: { q1: ["Approve"] },
+			operator_sig: "3045022100" + "ab".repeat(32),
+			operator_key_id: "cd".repeat(16),
+			operator_cert: "cert.body.sig",
+		};
+		const ack = await client.command("session-1", body);
+		expect(ack.answer_proof).toEqual({
+			counted: true,
+			surface: "phone",
+			reason: "ok",
+		});
+		expect(seenBodies).toHaveLength(1);
+		expect(seenBodies[0]).toMatchObject({
+			op: "ask_respond",
+			ask_id: "a-1",
+			answers: { q1: ["Approve"] },
+			operator_sig: body.op === "ask_respond" ? body.operator_sig : undefined,
+		});
+		const sent = seenBodies[0] as Record<string, unknown>;
+		expect(sent.operator_sig).toBeDefined();
+		expect(sent.operator_key_id).toBe("cd".repeat(16));
+		expect(sent.operator_cert).toBe("cert.body.sig");
+	});
+});

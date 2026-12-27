@@ -28,6 +28,7 @@ import {
 	EMPTY_OTHER,
 	questionIsAnswered,
 } from "@/features/session/asks";
+import type { NoParamKey } from "@/i18n";
 import { isRelayError, type RelayError } from "@/relay";
 
 /** The statuses whose card may still send something: a waiting ask, and a
@@ -59,16 +60,26 @@ export function cardMode(input: {
 }
 
 /** Whether an answer sent from this phone can count as the reader's APPROVAL to
- *  delete or move files. Always no today: the computer records a phone's answer
- *  as `remote`, and its delete safeguard takes consent only from an answer given
- *  at the computer itself. The agent still receives the words.
+ *  delete or move files: true only when the pre-send proof forecast says a
+ *  device signature from this paired phone would count on that computer
+ *  (`askProofForecast(...).counts`). Without a proof (or when proof fails and
+ *  delivery falls back to plain) the computer records `surface: "remote"`,
+ *  which the delete guard refuses as consent. The agent receives the words
+ *  either way — a proof decides the label, never delivery.
  *
- *  This is the ONE place that decides it. When a phone can prove who answered,
- *  this function changes and the card's layout does not. */
-export const phoneAnswerCanApprove = (): boolean => false;
+ *  `canApprove` is tri-state because the local pairing read is async: `null`
+ *  means still reading. `null` is NEVER approval (`canApprove === true`), nor is
+ *  it a non-approval verdict — see `approvalNoticeShown`. */
+export const phoneAnswerCanApprove = (input: {
+	canApprove: boolean | null;
+}): boolean => input.canApprove === true;
 
 /** Whether the card says, before anything is picked, that the answer will not
- *  count as approval: wherever something can be sent (`answer`, `late`).
+ *  count as approval: wherever something can be sent (`answer`, `late`) and the
+ *  forecast has AFFIRMED a proof would NOT count here (`canApprove === false`).
+ *  While `canApprove === null` (pairing read or session snapshot still pending)
+ *  the card says nothing yet, so an already-paired phone never flashes a false
+ *  "won't count" warning on open.
  *
  *  NOT narrowed to questions that look like deletions: no wording rule catches
  *  them all, and the missed one is the harmful case (the reader approves, the
@@ -77,10 +88,44 @@ export const phoneAnswerCanApprove = (): boolean => false;
 export const approvalNoticeShown = (input: {
 	mode: CardMode | null;
 	questions: readonly Pick<AskQuestion, "secret">[];
+	canApprove: boolean | null;
 }): boolean =>
 	(input.mode === "answer" || input.mode === "late") &&
 	input.questions.some((question) => question.secret !== true) &&
-	!phoneAnswerCanApprove();
+	input.canApprove === false;
+
+/** Catalogue keys for the ONE post-send non-counted outcome note, placed in the
+ *  budgeted bottom `footer` (never `Sheet.pinned`).
+ *
+ *  `text` is always the whole localized post-send sentence (`accessibilityLabel`,
+ *  the iOS explicit announcement, Android's polite live region and web's hidden
+ *  live-region node all read it whole). `shown` is the complete post-send
+ *  sentence drawn for sighted readers at `footerFit`'s `notice` bucket, never an
+ *  ellipsis cut and NEVER an `approval_notice*` key: those are pre-send future
+ *  tense caveats ("Won't count…") that omit that the answer already reached the
+ *  agent, and `approval_notice_brief` omits even non-count (D2-1). `full` draws
+ *  the whole `proof.*` sentence; tighter buckets (`short`/`brief`/`null`) draw
+ *  `proof.not_counted_short`, measured with CoreText on all 12 locales' strings
+ *  at 358 pt footer width to 1 line at 100 % and 2 lines (67.2 pt) at 200 % — so
+ *  even with a 44 pt Pair button below it (`withPairAction`) the outcome footer
+ *  stays inside `footerFit`'s budgeted pre-send height at every bucket, and
+ *  pairing state changes never alter the budgeted text. */
+export const proofOutcomeNoticeKeys = (input: {
+	kind: "pair_remedy" | "not_counted";
+	bucket: "full" | "short" | "brief" | null;
+	withPairAction: boolean;
+}): { text: NoParamKey; shown: NoParamKey } => ({
+	text:
+		input.kind === "pair_remedy"
+			? "mobile.asks.proof.pair_remedy"
+			: "mobile.asks.proof.not_counted",
+	shown:
+		input.bucket === "full"
+			? input.kind === "pair_remedy"
+				? "mobile.asks.proof.pair_remedy"
+				: "mobile.asks.proof.not_counted"
+			: "mobile.asks.proof.not_counted_short",
+});
 
 /** What the open `⋯` menu takes from the footer, per unit of text scale (216 pt
  *  measured at 200 %, its Decline and Dismiss… rows). */

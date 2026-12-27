@@ -604,6 +604,12 @@ function Session() {
 		},
 		[asksSheet.leave, openTopLevel],
 	);
+	/* Close the sheet before pushing `/pair`: the asks sheet is a native modal,
+	 * so a route pushed underneath it would stay hidden until dismissed. */
+	const openPairPhone = useCallback(() => {
+		asksSheet.close();
+		router.push("/pair");
+	}, [asksSheet.close, router]);
 	const askPulse = useAskPulse(sessionId);
 	/* "May be out of date" only after a real not-live grace (not on every cold
 	 *  mount / hydrated frame), and the bar is pressable either way: a press while
@@ -2727,6 +2733,7 @@ function Session() {
 				canSettle={runtime.canActOnVisit}
 				initialOpenAsk={asksSheet.initialOpenAsk}
 				frameRows={asksAnswerable ? asksSheet.frameRows : null}
+				projectionAskProof={projection?.ask_proof}
 				/* The queue's own read, back to the screen: the ask-id chips in the
 				   prose resolve an id against what this sheet can show — the one
 				   place a WITHDRAWN ask is named at all. */
@@ -2734,6 +2741,7 @@ function Session() {
 				client={runtime.source.endpoints}
 				currentSessionId={sessionId}
 				onOpenConversation={openAskConversation}
+				onPairPhone={openPairPhone}
 			/>
 		</Screen>
 	);

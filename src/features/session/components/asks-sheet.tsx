@@ -28,10 +28,23 @@ import { useStore } from "zustand";
 import type {
 	AskOption,
 	AskQuestion,
+	Capabilities,
 	PendingAsk,
 	SessionSummary,
 } from "@/contracts";
-import { useLocaleFrame } from "@/features/auth/connection-provider";
+import {
+	useListState,
+	useLocaleFrame,
+} from "@/features/auth/connection-provider";
+import {
+	type AskPairingState,
+	askProofForecast,
+	askProofOutcomeKind,
+	deliverAskAnswer,
+	readAskPairingState,
+	relaySupportsAskProof,
+	signAskAnswerProof,
+} from "@/features/operator-pairing/ask-answer-proof";
 import {
 	approvalNoticeShown,
 	type CardMode,
@@ -42,6 +55,7 @@ import {
 	foldedQuestions,
 	footerFit,
 	isLateAnswerable,
+	proofOutcomeNoticeKeys,
 	questionDone,
 	refusalFor,
 	sendLabel,
@@ -115,8 +129,9 @@ import {
 	type KeyboardFrame,
 	useKeyboardFrameValue,
 } from "@/features/session/keyboard-frame";
+import { sessions as projectionStore } from "@/features/session/runtime";
 import { type NoParamKey, t } from "@/i18n";
-import type { RelayEndpoints } from "@/relay";
+import type { CommandBody, RelayEndpoints } from "@/relay";
 import {
 	askAnswerFieldId,
 	askDismissReasonId,
@@ -299,6 +314,21 @@ export type AsksSheetProps = {
 	 *  trace. Optional: a surface with no chips passes nothing and the sheet's
 	 *  behaviour is unchanged. */
 	onRows?: (rows: readonly PendingAsk[]) => void;
+	/** Relay capabilities. Defaults to the live list store's `capabilities`
+	 *  (`useListState`), which every mount shares — pass explicitly only in
+	 *  hosts/tests that already hold a newer capability frame. */
+	capabilities?: Capabilities;
+	/** `SessionProjection.ask_proof` for `currentSessionId`. Used ONLY for rows
+	 *  without their own `row.ask_proof` that belong to `currentSessionId` (or
+	 *  came from its `frameRows`); a cross-session row never borrows it. When
+	 *  absent, a cached snapshot for the row's own session in `sessions` is used
+	 *  next (no new SSE stream); `runtime_unsupported` only once no snapshot is
+	 *  arriving and none carries `ask_proof`. */
+	projectionAskProof?: { counts?: unknown; reason?: unknown } | null;
+	/** Navigate to pairing (`/pair`) after closing the sheet. Optional: a host
+	 *  without pairing navigation (e.g. the hosted preview) omits it and the
+	 *  outcome note renders without a Pair button. */
+	onPairPhone?: () => void;
 };
 
 /** The recommendation as a small tag beside the option's label (spec §4). Its
@@ -1176,11 +1206,53 @@ export const AsksSheet = memo(function AsksSheet({
 	frameRows = null,
 	onReadFailed,
 	onRows,
+	capabilities: capabilitiesProp,
+	projectionAskProof,
+	onPairPhone,
 }: AsksSheetProps) {
 	/* `t()` reads the locale at CALL time. As a memoised boundary the sheet no
 	 * longer re-renders just because its screen did; this subscription is what
 	 * repaints every memoless label on a language switch. */
 	useLocaleFrame();
+	const storeCapabilities = useListState((state) => state.capabilities);
+	const capabilities = capabilitiesProp ?? storeCapabilities;
+	/* `null` while the local pairing read is in flight: never claim "won't count"
+	 * on frame 1 to a paired phone, nor treat a paired phone as plain on an early
+	 * Send. Reset on close so a reopen never inherits last sitting's state. */
+	const [pairingState, setPairingState] = useState<AskPairingState | null>(
+		null,
+	);
+	const inFlightPairingReadRef = useRef<Promise<AskPairingState> | null>(null);
+	const visibleRef = useRef(visible);
+	visibleRef.current = visible;
+	/* ONE in-flight local pairing read shared by the open effect and `settle`:
+	 * concurrent callers await the same native-bridge read instead of starting
+	 * parallel SecureStore/keystore reads. A read failure degrades to `unpaired`
+	 * (fail-safe: plain + notice), never leaves `pairingState` stuck at `null`. */
+	const readPairingShared = useCallback((): Promise<AskPairingState> => {
+		const held = inFlightPairingReadRef.current;
+		if (held !== null) return held;
+		const pending: Promise<AskPairingState> = readAskPairingState()
+			.catch((): AskPairingState => "unpaired")
+			.finally(() => {
+				if (inFlightPairingReadRef.current === pending)
+					inFlightPairingReadRef.current = null;
+			});
+		inFlightPairingReadRef.current = pending;
+		return pending;
+	}, []);
+	/** The single latest non-counted `respond` outcome. Scoped to the ask it
+	 *  belongs to, cleared on close, on any new settle (including a `counted: true`
+	 *  one), and when the reader moves to another ask or to List view. */
+	const [proofOutcome, setProofOutcome] = useState<{
+		askId: string;
+		kind: "pair_remedy" | "not_counted";
+	} | null>(null);
+	/* Subscribe to the existing in-memory projection store (one zustand
+	 * selector, stable `entries` reference). NEVER opens an SSE stream: both
+	 * notification mounts already run `useSessionRuntime` for the session they
+	 * open, which populates this store. */
+	const projectionEntries = useStore(projectionStore, (state) => state.entries);
 	const [rows, setRows] = useState<PendingAsk[]>([]);
 	/* The reads handed back to the screen (see `onRows`): the chips in the prose
 	 *  resolve against the same queue this sheet draws, which is the only trace a
@@ -1479,6 +1551,7 @@ export const AsksSheet = memo(function AsksSheet({
 			/* A closed sheet says nothing and holds no timers (the caught-up close, the
 			 *  Sent hold): they would otherwise fire into a hidden sheet. */
 			setAfter(null);
+			setProofOutcome(null);
 			/* The next opening's first pass must not draw this one's rows under a count. */
 			setReadNow(false);
 			return;
@@ -1664,13 +1737,105 @@ export const AsksSheet = memo(function AsksSheet({
 				: progress.kind === "pick_or_type"
 					? t("mobile.asks.progress.pick_or_type")
 					: t("mobile.asks.progress.type");
-	/* SAID BEFORE THE READER ANSWERS, on every ask that can be sent from here: an
-	 *  answer from this phone is not consent to delete or move files, and approving
-	 *  one here would otherwise look like it worked. Every question of the ask
-	 *  counts, not only the unfilled ones: Send carries the whole map. */
+	/* Read-only local pairing readiness while the sheet is open: SecureStore +
+	 * hardware public point only (no network, never mints a key). Failures land
+	 * on `unpaired` via `readPairingShared` so a notice-less answer never happens
+	 * silently. */
+	useEffect(() => {
+		if (!visible) {
+			setPairingState(null);
+			return;
+		}
+		let live = true;
+		void readPairingShared().then((next) => {
+			if (live) setPairingState(next);
+		});
+		return () => {
+			live = false;
+		};
+	}, [visible, readPairingShared]);
+
+	/* The ONE proof source for a row: its own per-row `ask_proof` first, else
+	 * `projectionAskProof` (when the row belongs to `currentSessionId`), else
+	 * `SessionProjection.ask_proof` cached in `sessions` for THAT row's own
+	 * `session_id`. Never lends another session's block. `loading` is true ONLY
+	 * while a stream for that session is open and awaiting its seed snapshot
+	 * (`projection` still null); a loaded snapshot with `ask_proof` absent is a
+	 * deterministic `runtime_unsupported`, not `loading`. */
+	const askProofSourceForRow = useCallback(
+		(
+			row: PendingAsk,
+		): {
+			block: { counts?: unknown; reason?: unknown } | null | undefined;
+			loading: boolean;
+		} => {
+			if (row.ask_proof !== undefined && row.ask_proof !== null) {
+				return { block: row.ask_proof, loading: false };
+			}
+			const rowSession =
+				typeof row.session_id === "string" && row.session_id !== ""
+					? row.session_id
+					: undefined;
+			const belongsToCurrent =
+				currentSessionId !== undefined &&
+				(rowSession !== undefined
+					? rowSession === currentSessionId
+					: frameRows?.some((entry) => entry.ask_id === row.ask_id) === true);
+			if (
+				belongsToCurrent &&
+				projectionAskProof !== undefined &&
+				projectionAskProof !== null
+			) {
+				return { block: projectionAskProof, loading: false };
+			}
+			const ownerSessionId =
+				rowSession ?? (belongsToCurrent ? currentSessionId : undefined);
+			const entry =
+				ownerSessionId !== undefined
+					? projectionEntries[ownerSessionId]
+					: undefined;
+			if (entry !== undefined && entry.projection != null) {
+				const cached = entry.projection.ask_proof;
+				return cached !== undefined && cached !== null
+					? { block: cached, loading: false }
+					: { block: undefined, loading: false };
+			}
+			if (entry !== undefined && entry.awaitingSnapshot) {
+				return { block: undefined, loading: true };
+			}
+			return { block: undefined, loading: false };
+		},
+		[currentSessionId, frameRows, projectionAskProof, projectionEntries],
+	);
+
+	/* SAID BEFORE THE READER ANSWERS, only when this phone's proof is AFFIRMED not
+	 * to count on the ask's computer. `canApprove` is `null` (unknown) while the
+	 * local pairing read or a connecting session's snapshot is still pending on
+	 * an otherwise countable host — never flash "won't count" on frame 1 to a
+	 * paired phone, and never hide a `relay_unsupported` or host-policy refusal
+	 * that is already independent of pairing. */
+	const openProofSource = openRow ? askProofSourceForRow(openRow) : null;
+	const canApprove = (() => {
+		if (openRow === null || openProofSource === null) return null;
+		if (!relaySupportsAskProof(capabilities)) return false;
+		if (openProofSource.loading) return null;
+		const hostCounts = askProofForecast({
+			capabilities,
+			askProof: openProofSource.block,
+			pairing: "paired",
+		}).counts;
+		if (!hostCounts) return false;
+		if (pairingState === null) return null;
+		return askProofForecast({
+			capabilities,
+			askProof: openProofSource.block,
+			pairing: pairingState,
+		}).counts;
+	})();
 	const noticeShown = approvalNoticeShown({
 		mode: openMode,
 		questions: openAllQuestions,
+		canApprove,
 	});
 	const reasonsOpen = openRow !== null && dismissingAsk === openRow.ask_id;
 	/* THE KEYBOARD-UP FOLD (spec §4): with several questions, the ones that are
@@ -1725,6 +1890,41 @@ export const AsksSheet = memo(function AsksSheet({
 				shown: fit.notice === null ? null : t(NOTICE_WORDS[fit.notice]),
 			}
 		: undefined;
+	/* While `canApprove === null`, `approvalNotice` stays `undefined`: the sheet
+	 * starts in the exact layout a `paired` resolve settles into (`notice`
+	 * absent, `SendBar` `gap-1`, `progressLine` shown), so resolving `paired`
+	 * removes NOTHING and cannot shrink `chrome` or spring `body` on open.
+	 * A later `unpaired` resolve draws the notice once in its `footerFit` bucket. */
+	const pairActionForOutcome =
+		proofOutcome !== null &&
+		proofOutcome.kind === "pair_remedy" &&
+		onPairPhone !== undefined;
+	/** At most ONE outcome note, shown only for the ask currently in front in
+	 *  Step view — never in `pinned`, never over an unrelated ask or List view. */
+	const visibleProofOutcome = useMemo(() => {
+		if (
+			proofOutcome === null ||
+			view !== "step" ||
+			openRow === null ||
+			proofOutcome.askId !== openRow.ask_id
+		) {
+			return null;
+		}
+		const keys = proofOutcomeNoticeKeys({
+			kind: proofOutcome.kind,
+			bucket: fit.notice,
+			withPairAction: pairActionForOutcome,
+		});
+		return {
+			askId: proofOutcome.askId,
+			kind: proofOutcome.kind,
+			text: t(keys.text),
+			shown: t(keys.shown),
+			pairAction: pairActionForOutcome,
+		};
+	}, [proofOutcome, view, openRow, fit.notice, pairActionForOutcome]);
+	const holdingOutcome = visibleProofOutcome !== null;
+	const announcedOutcomeRef = useRef<string | null>(null);
 
 	/* A menu left open must not survive the sheet closing, nor greet the reader
 	 *  again on an ask they stepped away from and came back to. */
@@ -1800,6 +2000,7 @@ export const AsksSheet = memo(function AsksSheet({
 	 *  "Next" line when `strip`), or "All caught up". */
 	const moveOn = useCallback(
 		(verdict: AfterState, strip: boolean, via?: "declined" | "dismissed") => {
+			setProofOutcome(null);
 			if (verdict.phase === "next") {
 				dispatchExpansion({ type: "pick", ask: verdict.next });
 				/* The reader's place goes with it, so the next question is the next thing
@@ -1823,7 +2024,7 @@ export const AsksSheet = memo(function AsksSheet({
 	 *  arrived in the meantime is not walked past. Any press that takes the reader
 	 *  elsewhere replaces `after`, which cancels this. */
 	useEffect(() => {
-		if (!visible || after?.phase !== "sent") return;
+		if (!visible || after?.phase !== "sent" || holdingOutcome) return;
 		const { askId, done } = after;
 		const timer = setTimeout(
 			() => {
@@ -1842,7 +2043,7 @@ export const AsksSheet = memo(function AsksSheet({
 			screenReader ? SENT_HOLD_SCREEN_READER_MS : SENT_HOLD_MS,
 		);
 		return () => clearTimeout(timer);
-	}, [after, visible, screenReader, moveOn]);
+	}, [after, visible, screenReader, moveOn, holdingOutcome]);
 
 	/* The "Next: a-xxxx" line is a pointer, not a status to keep: it goes after
 	 *  `NEXT_LINE_MS` (it was already announced when it appeared), or at the
@@ -1860,7 +2061,7 @@ export const AsksSheet = memo(function AsksSheet({
 	 *  the countdown. */
 	const waitingNow = waitingAsks(shownRows).length;
 	useEffect(() => {
-		if (after?.phase !== "done" || !visible) return;
+		if (after?.phase !== "done" || !visible || holdingOutcome) return;
 		if (waitingNow > 0) {
 			setAfter(null);
 			return;
@@ -1868,7 +2069,7 @@ export const AsksSheet = memo(function AsksSheet({
 		if (!closeAllowed) return;
 		const timer = setTimeout(() => onCloseRef.current(), CAUGHT_UP_CLOSE_MS);
 		return () => clearTimeout(timer);
-	}, [after, visible, waitingNow, closeAllowed]);
+	}, [after, visible, waitingNow, closeAllowed, holdingOutcome]);
 
 	/* Each line the sheet shows after a settle is also SAID: a strip is a live
 	 *  region where the platform has one (web, Android); iOS has no such thing for
@@ -1877,8 +2078,11 @@ export const AsksSheet = memo(function AsksSheet({
 	 *  announcement carries the sentence. "Sent" is only the word for a count of
 	 *  answers: once the sitting has declined or dismissed anything it is "Done". */
 	const neutral = declinedInSitting.current;
+	/* While an uncounted outcome holds the card, the competing green "Sent" strip
+	 *  and its announcement step aside so the outcome is one status, not two
+	 *  contradictory banners and one garbled double-announcement. */
 	const afterLine =
-		after === null
+		holdingOutcome || after === null
 			? null
 			: after.phase === "next" && after.via !== undefined
 				? t(
@@ -1905,13 +2109,34 @@ export const AsksSheet = memo(function AsksSheet({
 									total: after.total,
 								});
 	const announced =
-		after?.phase === "done" ? t("mobile.asks.queue.caught_up") : afterLine;
+		holdingOutcome || after === null
+			? null
+			: after.phase === "done"
+				? t("mobile.asks.queue.caught_up")
+				: afterLine;
 	/* A decline's cue is neutral grey, not the green of a send. */
 	const afterNeutral = after?.phase === "next" && after.via !== undefined;
 	useEffect(() => {
 		if (announced === null || Platform.OS !== "ios") return;
 		AccessibilityInfo.announceForAccessibility?.(announced);
 	}, [announced]);
+
+	/* Android has `accessibilityLiveRegion="polite"` on the outcome view; iOS
+	 * maps `role="status"` to `UIAccessibilityTraitNone` and never speaks a newly
+	 * mounted note on its own. Announce the exact sentence rendered on the
+	 * outcome's `accessibilityLabel` ONCE per newly displayed outcome: the ref
+	 * dedupes re-renders and text-bucket changes, and resets on close/clear. */
+	useEffect(() => {
+		if (!visible || visibleProofOutcome === null) {
+			announcedOutcomeRef.current = null;
+			return;
+		}
+		if (Platform.OS !== "ios") return;
+		const key = `${visibleProofOutcome.askId}:${visibleProofOutcome.kind}`;
+		if (announcedOutcomeRef.current === key) return;
+		announcedOutcomeRef.current = key;
+		AccessibilityInfo.announceForAccessibility?.(visibleProofOutcome.text);
+	}, [visible, visibleProofOutcome]);
 
 	/* A card that was open changes state under the reader (timed out, withdrawn,
 	 *  answered elsewhere): say so politely. Android and the web read the card's
@@ -2028,18 +2253,89 @@ export const AsksSheet = memo(function AsksSheet({
 			sentAsks.current.add(row.ask_id);
 			setPendingAction({ askId: row.ask_id, kind });
 			setRowError(null);
+			/* A new attempt clears any prior outcome; it is re-set below only if
+			 * THIS `respond` resolves `counted: false`. */
+			setProofOutcome(null);
 			try {
-				if (kind === "respond") {
-					await client.command(sessionId, {
-						op: "ask_respond",
-						ask_id: row.ask_id,
-						answers: body?.answers ?? {},
+				if (kind === "respond" || kind === "decline") {
+					/* ONE exact command body per attempt: the plain fallback and the
+					 * signed body are built from this same object so `answers` on the
+					 * wire equals `answers` in the digest byte-for-byte. Missing or
+					 * skipped question ids normalize to `[]` (the queue's whole-map
+					 * rule), never omitted. */
+					let command: Record<string, unknown>;
+					let digestAnswers: Record<string, string[]> | null = null;
+					if (kind === "respond") {
+						const answers: Record<string, string[]> = {};
+						for (const question of row.questions) {
+							const id = String(question.id);
+							answers[id] = body?.answers?.[id] ?? [];
+						}
+						command = { op: "ask_respond", ask_id: row.ask_id, answers };
+						digestAnswers = answers;
+					} else {
+						command = { op: "ask_decline", ask_id: row.ask_id };
+					}
+					/* Never dispatch on a guessed pairing state. An unresolved initial
+					 * read, or a phone not yet `paired` whose host block IS countable,
+					 * awaits the shared local read so an already-paired phone signs on
+					 * an early tap and a phone that just paired while `visible` stayed
+					 * true refreshes — while an unpaired phone resolves `unpaired` and
+					 * sends plain at once with zero challenges (no wake retry loop).
+					 * Runs AFTER `sentAsks` claimed the id, so concurrent taps still
+					 * dispatch at most once. */
+					const currentPairing = pairingState;
+					const source = askProofSourceForRow(row);
+					const hostCounts = askProofForecast({
+						capabilities,
+						askProof: source.block,
+						pairing: "paired",
+					}).counts;
+					let pairing: AskPairingState;
+					if (
+						currentPairing === null ||
+						(currentPairing !== "paired" && hostCounts)
+					) {
+						const fresh = await readPairingShared();
+						if (visibleRef.current) setPairingState(fresh);
+						pairing = fresh;
+					} else {
+						pairing = currentPairing;
+					}
+					const mode = askProofForecast({
+						capabilities,
+						askProof: source.block,
+						pairing,
 					});
-				} else if (kind === "decline") {
-					await client.command(sessionId, {
-						op: "ask_decline",
-						ask_id: row.ask_id,
+					const delivered = await deliverAskAnswer({
+						sessionId,
+						askId: row.ask_id,
+						act: kind,
+						command,
+						questions: row.questions,
+						answers: digestAnswers,
+						images: null,
+						mode,
+						senders: {
+							requestChallenge: (sid, challengeInput) =>
+								client.operatorChallenge(sid, challengeInput),
+							sign: (messageInput) => signAskAnswerProof(messageInput),
+							sendPlain: (sid, plainBody) =>
+								client.command(sid, plainBody as unknown as CommandBody),
+							sendWithProof: (sid, signedBody) =>
+								client.command(sid, signedBody as unknown as CommandBody),
+						},
 					});
+					if (kind === "respond") {
+						setProofOutcome(
+							delivered.counted
+								? null
+								: {
+										askId: row.ask_id,
+										kind: askProofOutcomeKind(delivered.reason),
+									},
+						);
+					}
 				} else {
 					/* The reason rides only when there is one, so a lapsed ask's body
 					 *  stays the shape every older daemon accepts. */
@@ -2064,6 +2360,12 @@ export const AsksSheet = memo(function AsksSheet({
 					 *  is not a "send", so it moves at once with no such line. */
 					doneCount.current += 1;
 					if (kind === "respond") {
+						/* Holds `expansion` on this ask (`after.askId`) and locks the
+						 * receipt controls. A `counted: true` answer advances on
+						 * `SENT_HOLD_MS` exactly as before; an uncounted one suppresses
+						 * the `SENT_HOLD_MS` timer while `holdingOutcome` is true, so
+						 * `after` stays `sent` and never reaches `done` (nor arms the
+						 * caught-up auto-close) until the reader moves on or closes. */
 						setAfter(
 							afterSent({
 								rows: shownRows,
@@ -2134,6 +2436,10 @@ export const AsksSheet = memo(function AsksSheet({
 			shownRows,
 			ephemeral,
 			moveOn,
+			capabilities,
+			askProofSourceForRow,
+			pairingState,
+			readPairingShared,
 		],
 	);
 
@@ -2184,6 +2490,7 @@ export const AsksSheet = memo(function AsksSheet({
 	const toggle = (askId: string) => {
 		setDismissingAsk(null);
 		setMenuAsk(null);
+		setProofOutcome(null);
 		dispatchExpansion({ type: "toggle", ask: askId });
 	};
 
@@ -2441,6 +2748,7 @@ export const AsksSheet = memo(function AsksSheet({
 		setDismissingAsk(null);
 		setMenuAsk(null);
 		setAfter(null);
+		setProofOutcome(null);
 		setView("step");
 		dispatchExpansion({ type: "pick", ask: askId });
 	};
@@ -2455,6 +2763,7 @@ export const AsksSheet = memo(function AsksSheet({
 		setDismissingAsk(null);
 		setMenuAsk(null);
 		setAfter(null);
+		setProofOutcome(null);
 		setView(next);
 		/* Step opens on the ask the reader was on if it waits, else the head; List
 		 *  starts with nothing expanded. */
@@ -2604,6 +2913,8 @@ export const AsksSheet = memo(function AsksSheet({
 		after?.phase !== "sent" &&
 		!settled.has(openRow.ask_id) &&
 		(openMode === "answer" || openMode === "late" || openMode === "kept");
+	/* Non-counted outcome copy is derived in `visibleProofOutcome` above (one
+	 * note, in the budgeted bottom footer). */
 	/* D7 (PR 2b follow-up): with the keyboard up the strip must not eat the card.
 	 *  It shrinks to ONE line - the same words, one tap - and keeps its 44 pt hit
 	 *  area without its padding. */
@@ -2981,6 +3292,59 @@ export const AsksSheet = memo(function AsksSheet({
 								) : null}
 							</>
 						)}
+					</View>
+				) : visibleProofOutcome !== null ? (
+					/* THE ONE UNCOUNTED OUTCOME NOTE, in the bottom `footer` slot
+					 *  budgeted by `footerFit` (never `Sheet.pinned`): complete compact
+					 *  sentences per `fit.notice` bucket so footer height never exceeds
+					 *  the pre-send SendBar budget at that bucket, full sentence on
+					 *  `accessibilityLabel` and iOS's single explicit announcement. */
+					<View className="gap-2">
+						<View
+							role={ROLE.status}
+							accessibilityLiveRegion="polite"
+							testID={SURFACE.asksSheetProofOutcome}
+						>
+							{/* Native: `accessibilityLabel` replaces child text for TalkBack
+							 *  and VoiceOver, so the full sentence is read ONCE and never
+							 *  doubled with `shown`. Web ignores `accessibilityLabel` on a
+							 *  status region: follow SendBar's pattern (aria-hidden visible
+							 *  line + visually hidden full-sentence sibling) so web's
+							 *  role="status" announces the full post-send `text` too (D2-1). */}
+							<Text
+								className="text-start text-meta text-ink-dim"
+								{...(Platform.OS === "web"
+									? { "aria-hidden": true }
+									: { accessibilityLabel: visibleProofOutcome.text })}
+							>
+								{visibleProofOutcome.shown}
+							</Text>
+							{Platform.OS === "web" ? (
+								<Text
+									style={{
+										position: "absolute",
+										width: 1,
+										height: 1,
+										overflow: "hidden",
+										opacity: 0,
+									}}
+								>
+									{visibleProofOutcome.text}
+								</Text>
+							) : null}
+						</View>
+						{visibleProofOutcome.pairAction && onPairPhone !== undefined ? (
+							<Button
+								label={t("mobile.operator_pairing.pair_phone")}
+								variant="outline"
+								labelLines={1}
+								onPress={() => {
+									setProofOutcome(null);
+									onPairPhone();
+								}}
+								testID={CONTROL.askProofPair}
+							/>
+						) : null}
 					</View>
 				) : undefined
 			}

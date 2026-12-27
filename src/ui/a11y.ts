@@ -544,6 +544,8 @@ export const CONTROL = {
 	askViewToggle: "ask-view-toggle",
 	/** "Show" on the strip that says new questions arrived under the open sheet. */
 	askNewShow: "ask-new-show",
+	/** "Pair this phone" button in the post-send uncounted outcome footer. */
+	askProofPair: "ask-proof-pair",
 	settingsTunnelCancel: "settings-tunnel-cancel",
 	settingsBack: "settings-back",
 	settingsUseComputer: "settings-use-computer",
@@ -1515,6 +1517,8 @@ export const SURFACE = {
 	asksSheetRefusal: "asks-sheet-refusal",
 	/** "It won't count as approval to delete or move files", directly above Send. */
 	asksSheetApprovalNotice: "asks-sheet-approval-notice",
+	/** The single non-counted delivery outcome note in the bottom footer. */
+	asksSheetProofOutcome: "asks-sheet-proof-outcome",
 	/** "1 of 2" between the stepper's arrows. */
 	asksSheetPosition: "asks-sheet-position",
 	askResponseCard: "ask-response-card",

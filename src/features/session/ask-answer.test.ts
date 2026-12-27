@@ -9,12 +9,14 @@ import {
 	foldedQuestions,
 	footerFit,
 	phoneAnswerCanApprove,
+	proofOutcomeNoticeKeys,
 	questionDone,
 	refusalFor,
 	sendLabel,
 	skippableQuestion,
 	titleScrolledOff,
 } from "@/features/session/ask-answer";
+import enAsks from "@/i18n/catalogues/en/mobile.asks.json";
 import { RelayError } from "@/relay";
 
 const choice = (id: string, multi = false): AskQuestion =>
@@ -366,26 +368,312 @@ describe("what an answer from this phone can approve", () => {
 	const QUESTION = { secret: false };
 	const SECRET = { secret: true };
 
-	it("never counts as approval today", () => {
-		expect(phoneAnswerCanApprove()).toBe(false);
+	it("counts as approval only when the proof forecast affirmatively can approve (null is not approval)", () => {
+		expect(phoneAnswerCanApprove({ canApprove: false })).toBe(false);
+		expect(phoneAnswerCanApprove({ canApprove: null })).toBe(false);
+		expect(phoneAnswerCanApprove({ canApprove: true })).toBe(true);
 	});
 
-	it("is said wherever an answer can be sent, whatever the question asks", () => {
+	it("never claims 'won't count' while canApprove is still unknown (null)", () => {
+		for (const mode of [
+			"answer",
+			"late",
+			"kept",
+			"expired",
+			"receipt",
+			null,
+		] as const) {
+			expect(
+				approvalNoticeShown({
+					mode,
+					questions: [QUESTION, SECRET],
+					canApprove: null,
+				}),
+			).toBe(false);
+		}
+	});
+
+	it("is said wherever an answer can be sent without counting proof, whatever the question asks", () => {
 		for (const mode of ["answer", "late"] as const) {
-			expect(approvalNoticeShown({ mode, questions: [QUESTION] })).toBe(true);
-			expect(approvalNoticeShown({ mode, questions: [SECRET, QUESTION] })).toBe(
-				true,
-			);
+			expect(
+				approvalNoticeShown({
+					mode,
+					questions: [QUESTION],
+					canApprove: false,
+				}),
+			).toBe(true);
+			expect(
+				approvalNoticeShown({
+					mode,
+					questions: [SECRET, QUESTION],
+					canApprove: false,
+				}),
+			).toBe(true);
+		}
+	});
+
+	it("is hidden when the phone's proof counts as approval", () => {
+		for (const mode of ["answer", "late"] as const) {
+			expect(
+				approvalNoticeShown({
+					mode,
+					questions: [QUESTION],
+					canApprove: true,
+				}),
+			).toBe(false);
+			expect(
+				approvalNoticeShown({
+					mode,
+					questions: [SECRET, QUESTION],
+					canApprove: true,
+				}),
+			).toBe(false);
 		}
 	});
 
 	it("is not said where nothing can be sent, or where only a secret is handed over", () => {
-		for (const mode of ["kept", "expired", "receipt", null] as const)
-			expect(approvalNoticeShown({ mode, questions: [QUESTION] })).toBe(false);
-		expect(approvalNoticeShown({ mode: "answer", questions: [SECRET] })).toBe(
-			false,
-		);
-		expect(approvalNoticeShown({ mode: "answer", questions: [] })).toBe(false);
+		for (const mode of ["kept", "expired", "receipt", null] as const) {
+			for (const canApprove of [false, true, null])
+				expect(
+					approvalNoticeShown({ mode, questions: [QUESTION], canApprove }),
+				).toBe(false);
+		}
+		for (const canApprove of [false, true, null]) {
+			expect(
+				approvalNoticeShown({
+					mode: "answer",
+					questions: [SECRET],
+					canApprove,
+				}),
+			).toBe(false);
+			expect(
+				approvalNoticeShown({
+					mode: "answer",
+					questions: [],
+					canApprove,
+				}),
+			).toBe(false);
+		}
+	});
+});
+
+describe("proofOutcomeNoticeKeys: one budgeted footer outcome", () => {
+	it("always exposes the full mobile.asks.proof.* sentence as its spoken/accessibility text", () => {
+		for (const kind of ["pair_remedy", "not_counted"] as const) {
+			for (const bucket of ["full", "short", "brief", null] as const) {
+				for (const withPairAction of [false, true]) {
+					const keys = proofOutcomeNoticeKeys({
+						kind,
+						bucket,
+						withPairAction,
+					});
+					expect(keys.text).toBe(
+						kind === "pair_remedy"
+							? "mobile.asks.proof.pair_remedy"
+							: "mobile.asks.proof.not_counted",
+					);
+				}
+			}
+		}
+	});
+
+	it("never reuses pre-send approval_notice* copy and always draws a post-send sentence stating delivery + non-count (D2-1)", () => {
+		const preSendKeys = [
+			"mobile.asks.approval_notice",
+			"mobile.asks.approval_notice_short",
+			"mobile.asks.approval_notice_brief",
+		];
+		const postSendShownKeys = [
+			"mobile.asks.proof.not_counted",
+			"mobile.asks.proof.pair_remedy",
+			"mobile.asks.proof.not_counted_short",
+		];
+		const enCatalogue: Record<string, string> = enAsks;
+		for (const kind of ["pair_remedy", "not_counted"] as const) {
+			for (const bucket of ["full", "short", "brief", null] as const) {
+				for (const withPairAction of [false, true]) {
+					const keys = proofOutcomeNoticeKeys({
+						kind,
+						bucket,
+						withPairAction,
+					});
+					expect(preSendKeys).not.toContain(keys.shown);
+					expect(postSendShownKeys).toContain(keys.shown);
+					if (bucket === "full") expect(keys.shown).toBe(keys.text);
+					else expect(keys.shown).toBe("mobile.asks.proof.not_counted_short");
+					const enShown = enCatalogue[keys.shown];
+					expect(enShown).toBeDefined();
+					expect(enShown).toContain("reached the agent");
+					expect(enShown).toContain("didn't count as approval");
+				}
+			}
+		}
+	});
+
+	/* Line-count maxima over all 12 locales, measured with CoreText
+	 * `CTTypesetterSuggestLineBreak` on the exact strings in
+	 * `src/i18n/catalogues/<locale>/mobile.asks.json` using bundled Figtree-Medium
+	 * (system font cascade for non-Latin scripts) at `text-meta` 12 pt in a 358 pt
+	 * footer measure (`390 - 32` horizontal padding). Line box = `16.8 * scale`. */
+	const CORETEXT_SCALES = [1, 1.3, 1.5, 1.8, 2, 2.4, 3, 3.5] as const;
+	const CORETEXT_MAX_LINES = {
+		"mobile.asks.approval_notice": [3, 4, 5, 6, 6, 8, 10, 12],
+		"mobile.asks.approval_notice_short": [2, 3, 3, 4, 4, 5, 6, 8],
+		"mobile.asks.approval_notice_brief": [1, 2, 2, 2, 2, 3, 4, 4],
+		"mobile.asks.proof.not_counted": [3, 4, 5, 6, 6, 7, 10, 11],
+		"mobile.asks.proof.pair_remedy": [3, 4, 5, 6, 6, 8, 10, 11],
+		"mobile.asks.proof.not_counted_short": [1, 2, 2, 2, 2, 3, 4, 4],
+	} as const;
+	type MeasuredKey = keyof typeof CORETEXT_MAX_LINES;
+	const lineCountAt = (key: MeasuredKey, scaleIdx: number): number => {
+		const n = CORETEXT_MAX_LINES[key][scaleIdx];
+		if (n === undefined) throw new Error(`no line-count sample at ${scaleIdx}`);
+		return n;
+	};
+	const measuredShown = (key: string, scaleIdx: number): number => {
+		if (!(key in CORETEXT_MAX_LINES))
+			throw new Error(`unmeasured outcome key ${key}`);
+		return lineCountAt(key as MeasuredKey, scaleIdx);
+	};
+	/* Footer vertical padding + hairline = 71 pt (12 pt pt-3 + 1 pt border + 24 pt
+	 * pb + 34 pt bottom inset, measured in the rendered footer at both 100 % and
+	 * 200 %). Native Button min-h-11 is 44 pt; the open `⋯` menu budget is
+	 * `MENU_ROOM` 108 scaled units (`216 pt` measured at 200 %). */
+	const FOOTER_BOX = 71;
+	const BUTTON_H = 44;
+	const preNoticeKeyFor = (
+		notice: "full" | "short" | "brief" | null,
+	): MeasuredKey | null => {
+		if (notice === "full") return "mobile.asks.approval_notice";
+		if (notice === "short") return "mobile.asks.approval_notice_short";
+		if (notice === "brief") return "mobile.asks.approval_notice_brief";
+		return null;
+	};
+
+	it("keeps the budgeted post-send footer inside pre-send footerFit height at every bucket, scale and Pair action", () => {
+		const probes = [
+			{
+				notice: "full",
+				rooms: [300, 320, 380, 600],
+				menuOpen: false,
+				canSend: true,
+			},
+			{
+				notice: "short",
+				rooms: [230, 250, 290],
+				menuOpen: false,
+				canSend: true,
+			},
+			{
+				notice: "brief",
+				rooms: [200, 215, 228],
+				menuOpen: false,
+				canSend: true,
+			},
+			{ notice: null, rooms: [231, 250, 305], menuOpen: true, canSend: false },
+		] as const;
+		for (const [scaleIdx, scale] of CORETEXT_SCALES.entries()) {
+			const lineBox = 16.8 * scale;
+			for (const probe of probes) {
+				for (const room of probe.rooms) {
+					const fit = footerFit({
+						windowHeight: room * scale,
+						keyboardOverlap: 0,
+						textScale: scale,
+						menuOpen: probe.menuOpen,
+						canSend: probe.canSend,
+					});
+					expect(fit.notice).toBe(probe.notice);
+					const preKey = preNoticeKeyFor(fit.notice);
+					const preNoticeH =
+						preKey === null ? 0 : lineCountAt(preKey, scaleIdx) * lineBox;
+					const preFooterH =
+						FOOTER_BOX +
+						(preKey !== null ? preNoticeH + 8 : 0) +
+						BUTTON_H +
+						(fit.hint ? 8 + lineBox : 0) +
+						(probe.menuOpen ? 108 * scale : 0);
+					for (const kind of ["pair_remedy", "not_counted"] as const) {
+						for (const withPairAction of [false, true]) {
+							const keys = proofOutcomeNoticeKeys({
+								kind,
+								bucket: fit.notice,
+								withPairAction,
+							});
+							const postFooterH =
+								FOOTER_BOX +
+								measuredShown(keys.shown, scaleIdx) * lineBox +
+								(withPairAction ? 8 + BUTTON_H : 0);
+							expect(postFooterH).toBeLessThanOrEqual(preFooterH + 1e-6);
+						}
+					}
+				}
+			}
+		}
+	});
+
+	it("keeps 200% tight-keyboard stress geometry above the 120 pt body floor with Close inside safe area (390x508 short, 390x440 brief)", () => {
+		const scaleIdx = CORETEXT_SCALES.indexOf(2);
+		const lineBox = 16.8 * 2;
+		const SAFE_TOP = 47;
+		/* Calibrated to designer Wave 2 rendered AFTER stress rows:
+		 * - 390x508 (room 254, `short`): measured footer 171.8, body 201.16 ->
+		 *   header+pinned `H0` = (508 - 47) - 171.8 - 201.16 = 88.04 pt.
+		 * - 390x440 (room 220, `brief`): measured footer 138.2, body 172.95, Close
+		 *   top 48.9 -> `H0` = (440 - 47) - 138.2 - 172.95 = 81.85 pt; inner footer
+		 *   bottom sits 1 pt above inner height, Close pill top is 2.9 pt below
+		 *   surface top (46 + 2.9 = 48.9 measured). Using 2.9 pt on both is
+		 *   conservative on 390x508 (whose measured Close top was 55.1). */
+		for (const stress of [
+			{
+				windowHeight: 844,
+				keyboardOverlap: 336,
+				expectedBucket: "short",
+				bodyRef: 201.16,
+				footerRef: 171.8,
+				closeTopRef: 55.1,
+			},
+			{
+				windowHeight: 844,
+				keyboardOverlap: 404,
+				expectedBucket: "brief",
+				bodyRef: 172.95,
+				footerRef: 138.2,
+				closeTopRef: 48.9,
+			},
+		] as const) {
+			const fit = footerFit({
+				windowHeight: stress.windowHeight,
+				keyboardOverlap: stress.keyboardOverlap,
+				textScale: 2,
+				menuOpen: false,
+				canSend: true,
+			});
+			expect(fit.notice).toBe(stress.expectedBucket);
+			const innerBottom = stress.windowHeight - stress.keyboardOverlap - 1;
+			const roomPx = innerBottom - SAFE_TOP;
+			const h0 = roomPx - stress.footerRef - stress.bodyRef;
+			for (const kind of ["pair_remedy", "not_counted"] as const) {
+				for (const withPairAction of [false, true]) {
+					const keys = proofOutcomeNoticeKeys({
+						kind,
+						bucket: fit.notice,
+						withPairAction,
+					});
+					const footerH =
+						FOOTER_BOX +
+						measuredShown(keys.shown, scaleIdx) * lineBox +
+						(withPairAction ? 8 + BUTTON_H : 0);
+					const bodyUnclamped = roomPx - h0 - footerH;
+					const body = Math.max(120, bodyUnclamped);
+					const surfaceTopY = innerBottom - (h0 + footerH + body);
+					const closeTop = surfaceTopY + 2.9;
+					expect(bodyUnclamped).toBeGreaterThan(120);
+					expect(closeTop).toBeGreaterThanOrEqual(SAFE_TOP);
+					expect(closeTop + 48).toBeLessThanOrEqual(innerBottom);
+				}
+			}
+		}
 	});
 });
 

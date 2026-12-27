@@ -30,6 +30,7 @@ import {
 	loadFixture,
 } from "../../testing/fixtures";
 import {
+	capabilitiesSchema,
 	completionAttentionSchema,
 	gatewayRefusalReasonSchema,
 	gatewayRefusalSchema,
@@ -2059,4 +2060,99 @@ it("carries optional invocation_start on transcript entries without requiring it
 			}),
 		),
 	).toThrow();
+});
+
+describe("signed ask answer wire mirrors (#583)", () => {
+	const proof = {
+		operator_sig: "3045022100" + "ab".repeat(32),
+		operator_key_id: "cd".repeat(16),
+		operator_cert: "payload.signature",
+	};
+
+	it("commandOp looseObject preserves operator proof fields on ask_respond and ask_decline", () => {
+		for (const body of [
+			{ op: "ask_respond", ask_id: "a-1", answers: { q1: ["Yes"] }, ...proof },
+			{ op: "ask_decline", ask_id: "a-1", ...proof },
+		]) {
+			const parsed = parsePayload("commandOp", body) as Record<string, unknown>;
+			expect(parsed.operator_sig).toBe(proof.operator_sig);
+			expect(parsed.operator_key_id).toBe(proof.operator_key_id);
+			expect(parsed.operator_cert).toBe(proof.operator_cert);
+			expect(parsed).toEqual(body);
+		}
+	});
+
+	it("commandAck preserves typed answer_proof and accepts its absence", () => {
+		const withProof = parsePayload("commandAck", {
+			ok: true,
+			detail: "answered",
+			answer_proof: { counted: true, surface: "phone", reason: "ok" },
+		});
+		expect(withProof.answer_proof).toEqual({
+			counted: true,
+			surface: "phone",
+			reason: "ok",
+		});
+		expect(
+			parsePayload("commandAck", { ok: true, detail: "ok" }).answer_proof,
+		).toBeUndefined();
+	});
+
+	it("sessionProjection, pendingAsk and capabilities carry optional ask_proof blocks", () => {
+		const proj = parsePayload(
+			"sessionProjection",
+			projectionWith({
+				ask_proof: { counts: true, reason: "ok" },
+				asks: [
+					askRow({
+						ask_proof: {
+							counts: false,
+							reason: "operator_key_file_only",
+						},
+					}),
+				],
+			}) as Record<string, unknown>,
+		);
+		expect(proj.ask_proof).toMatchObject({ counts: true, reason: "ok" });
+		expect(proj.asks?.[0]?.ask_proof).toEqual({
+			counts: false,
+			reason: "operator_key_file_only",
+		});
+
+		// null and absent both parse on the projection; aggregate ask_proof optional.
+		const nullProj = parsePayload(
+			"sessionProjection",
+			projectionWith({ ask_proof: null }) as Record<string, unknown>,
+		);
+		expect(nullProj.ask_proof).toBeNull();
+		expect(
+			parsePayload("asks", { asks: [askRow()] }).asks[0]?.ask_proof,
+		).toBeUndefined();
+
+		// Malformed counts type is rejected on the ask row, never coerced.
+		expect(() =>
+			parsePayload("asks", {
+				asks: [askRow({ ask_proof: { counts: "yes", reason: "ok" } })],
+			}),
+		).toThrow();
+
+		expect(
+			capabilitiesSchema.parse({
+				ask_answer_proof: { available: true, version: 1 },
+			}).ask_answer_proof,
+		).toEqual({ available: true, version: 1 });
+		expect(capabilitiesSchema.parse({}).ask_answer_proof).toBeUndefined();
+	});
+
+	it("operatorChallenge schema accepts action 'answer'", () => {
+		expect(
+			parsePayload("operatorChallenge", {
+				challenge: "ab".repeat(32),
+				expires_s: 30,
+				session_id: "s1",
+				action: "answer",
+				request_id: "a-1",
+			}).action,
+		).toBe("answer");
+	});
 });

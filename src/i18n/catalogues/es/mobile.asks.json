@@ -113,5 +113,8 @@
 	"mobile.asks.pill.not_live": "Sin conexión en vivo — actualizado {ago} · Toca para actualizar",
 	"mobile.asks.pill.not_live_unknown": "Sin conexión en vivo · Toca para actualizar",
 	"mobile.asks.pill.reconnecting": "Reconectando…",
-	"mobile.asks.pill.not_live_label": "Sin conexión en vivo. Toca para actualizar."
+	"mobile.asks.pill.not_live_label": "Sin conexión en vivo. Toca para actualizar.",
+	"mobile.asks.proof.not_counted": "Tu respuesta llegó al agente, pero no contó como aprobación para eliminar o mover archivos. Para aprobarlo, responde en tu ordenador.",
+	"mobile.asks.proof.not_counted_short": "Tu respuesta llegó al agente, pero no contó como aprobación.",
+	"mobile.asks.proof.pair_remedy": "Tu respuesta llegó al agente, pero no contó como aprobación. Empareja este teléfono con tu ordenador, o responde en el ordenador para aprobar."
 }
