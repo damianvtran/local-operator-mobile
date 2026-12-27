@@ -114,6 +114,6 @@
 	"mobile.asks.pill.not_live_unknown": "Pas en direct · Touchez pour actualiser",
 	"mobile.asks.pill.reconnecting": "Reconnexion…",
 	"mobile.asks.pill.not_live_label": "Pas en direct. Touchez pour actualiser.",
-	"mobile.asks.proof.not_counted": "Votre réponse est parvenue à l’agent, mais elle n’a pas compté comme approbation pour supprimer ou déplacer des fichiers. Pour cela, répondez sur votre ordinateur.",
-	"mobile.asks.proof.pair_remedy": "Votre réponse est parvenue à l’agent, mais elle n’a pas compté comme approbation. Associez ce téléphone à votre ordinateur, ou répondez sur l’ordinateur pour approuver."
+	"mobile.asks.proof.not_counted": "Votre réponse est parvenue à l’agent, mais elle n’a pas compté comme approbation pour supprimer ou déplacer des fichiers. Pour approuver cela, répondez sur votre ordinateur.",
+	"mobile.asks.proof.pair_remedy": "Votre réponse est parvenue à l’agent, mais elle n’a pas compté comme approbation. Appairez ce téléphone avec votre ordinateur ou répondez sur votre ordinateur pour approuver."
 }
