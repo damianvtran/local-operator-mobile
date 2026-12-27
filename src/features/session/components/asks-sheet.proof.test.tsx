@@ -7,6 +7,7 @@ import {
 	askAnswerMessageBytes,
 	readAskPairingState,
 } from "@/features/operator-pairing/ask-answer-proof";
+import { proofOutcomeNoticeKeys } from "@/features/session/ask-answer";
 import {
 	askDraftKey,
 	forgetAskDrafts,
@@ -51,6 +52,7 @@ const host = vi.hoisted(() => ({
 	viewCounts: new Map<string, number>(),
 	viewSlots: new Map<string, string>(),
 	textLabels: [] as string[],
+	textNodes: [] as Array<Record<string, unknown>>,
 	pairing: "unpaired" as "paired" | "unpaired" | "key_lost",
 	pairingImpl: null as null | (() => Promise<AskPairingState>),
 	/** Set to make the hardware signer throw on the next attempt(s). */
@@ -164,8 +166,11 @@ vi.mock("react-native", async () => {
 			children?: ReactNode;
 			testID?: string;
 			accessibilityLabel?: string;
+			"aria-hidden"?: boolean;
+			style?: unknown;
 		}) => {
 			const slot = useContext(SlotContext);
+			host.textNodes.push({ ...props, slot });
 			if (props.testID && typeof props.children === "string")
 				host.marked.set(props.testID, props.children);
 			if (props.accessibilityLabel)
@@ -304,6 +309,7 @@ vi.mock("@/ui/components/sheet", () => ({
 		host.viewCounts.clear();
 		host.viewSlots.clear();
 		host.textLabels = [];
+		host.textNodes = [];
 		const Ctx = hostSlotContext.ctx;
 		return (
 			<>
@@ -810,10 +816,21 @@ describe("AsksSheet signed answers — refusals and honest outcome", () => {
 		expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome)).toBe(1);
 		expect(host.viewSlots.get(SURFACE.asksSheetProofOutcome)).toBe("footer");
 		const fullPair = t("mobile.asks.proof.pair_remedy");
-		const compactPair = t("mobile.asks.approval_notice_short");
-		expect(host.textsBySlot.footer ?? []).toContain(compactPair);
+		const compactShown = t("mobile.asks.proof.not_counted_short");
+		// Default geometry (844 pt, scale 1) is `full`: `shown` draws the whole
+		// post-send pair_remedy sentence, never pre-send approval_notice* copy.
+		expect(host.textsBySlot.footer ?? []).toContain(fullPair);
+		expect(host.textsBySlot.footer ?? []).not.toContain(
+			t("mobile.asks.approval_notice"),
+		);
+		expect(host.textsBySlot.footer ?? []).not.toContain(
+			t("mobile.asks.approval_notice_short"),
+		);
+		expect(host.textsBySlot.footer ?? []).not.toContain(
+			t("mobile.asks.approval_notice_brief"),
+		);
 		expect(host.textLabels).toContain(fullPair);
-		expect(host.textsBySlot.pinned ?? []).not.toContain(compactPair);
+		expect(host.textsBySlot.pinned ?? []).not.toContain(compactShown);
 		expect(host.textsBySlot.pinned ?? []).not.toContain(fullPair);
 		expect(host.textsBySlot.pinned ?? []).not.toContain(
 			t("mobile.asks.queue.sent", { done: 1, total: 2 }),
@@ -970,10 +987,10 @@ describe("AsksSheet outcome scope and accessibility (round 1 remediation)", () =
 	});
 
 	it.each([
-		["short bucket", 568, 2, false, "mobile.asks.approval_notice_short"],
-		["brief bucket", 568, 2, true, "mobile.asks.approval_notice_brief"],
+		["short bucket", 568, 2, false, "mobile.asks.proof.not_counted_short"],
+		["brief bucket", 568, 2, true, "mobile.asks.proof.not_counted_short"],
 	] as const)(
-		"uses footerFit budgeted complete words at tight geometry (%s) in footer, full sentence in accessibilityLabel (D1-1)",
+		"uses post-send budgeted complete words at tight geometry (%s) in footer, full sentence in accessibilityLabel (D1-1, D2-1)",
 		async (_label, height, scale, keyboard, shownKey) => {
 			host.windowHeight = height;
 			host.scale = scale;
@@ -1190,6 +1207,206 @@ describe("AsksSheet outcome scope and accessibility (round 1 remediation)", () =
 		expect(props?.role).toBe(ROLE.status);
 		expect(announce).not.toHaveBeenCalledWith(pairFull());
 		expect(announce).not.toHaveBeenCalledWith(notCountedFull());
+	});
+});
+
+describe("AsksSheet post-send outcome wording & live-region parity (D2-1)", () => {
+	const noticeKeys = [
+		"mobile.asks.approval_notice",
+		"mobile.asks.approval_notice_short",
+		"mobile.asks.approval_notice_brief",
+	] as const;
+
+	const outcomeTextNodes = () => {
+		const visible = host.textNodes.filter(
+			(n) =>
+				n.slot === "footer" &&
+				typeof n.children === "string" &&
+				(n.children === t("mobile.asks.proof.not_counted_short") ||
+					n.children === t("mobile.asks.proof.not_counted") ||
+					n.children === t("mobile.asks.proof.pair_remedy")),
+		);
+		return visible;
+	};
+
+	it("renders post-send outcome text stating delivery + non-count (never approval_notice*) in full, short and brief buckets, and maps null to post-send copy", async () => {
+		// `null` requires menuOpen + incomplete Send (unreachable while a held
+		// card keeps its complete draft); pin its mapping through t(...) directly.
+		for (const kind of ["pair_remedy", "not_counted"] as const) {
+			const keys = proofOutcomeNoticeKeys({
+				kind,
+				bucket: null,
+				withPairAction: false,
+			});
+			expect(noticeKeys).not.toContain(keys.shown);
+			expect(t(keys.shown)).toContain("reached the agent");
+			expect(t(keys.shown)).toContain("didn't count as approval");
+		}
+
+		const cases = [
+			{
+				label: "full",
+				height: 844,
+				scale: 1,
+				keyboard: false,
+				withPair: false,
+			},
+			{
+				label: "full+pair",
+				height: 844,
+				scale: 1,
+				keyboard: false,
+				withPair: true,
+			},
+			{
+				label: "short",
+				height: 568,
+				scale: 2,
+				keyboard: false,
+				withPair: false,
+			},
+			{
+				label: "short+pair",
+				height: 568,
+				scale: 2,
+				keyboard: false,
+				withPair: true,
+			},
+			{
+				label: "brief",
+				height: 568,
+				scale: 2,
+				keyboard: true,
+				withPair: false,
+			},
+			{
+				label: "brief+pair",
+				height: 568,
+				scale: 2,
+				keyboard: true,
+				withPair: true,
+			},
+		] as const;
+
+		for (const c of cases) {
+			host.pairing = "unpaired";
+			host.windowHeight = c.height;
+			host.scale = c.scale;
+			host.keyboardVisible = c.keyboard;
+			command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+			const row = ask({
+				ask_id: "A",
+				ask_proof: { counts: true, reason: "ok" },
+			});
+			seedDraft("A");
+			await render([row], {
+				initialOpenAsk: "A",
+				...(c.withPair ? { onPairPhone: vi.fn() } : {}),
+			});
+			await press(CONTROL.askRespond);
+
+			expect(host.viewCounts.get(SURFACE.asksSheetProofOutcome)).toBe(1);
+			expect(host.viewSlots.get(SURFACE.asksSheetProofOutcome)).toBe("footer");
+			const drawn = outcomeTextNodes();
+			// `full`+`withPair` draws proof.pair_remedy; tighter buckets draw not_counted_short.
+			const keys = proofOutcomeNoticeKeys({
+				kind: "pair_remedy",
+				bucket: c.label.startsWith("full")
+					? "full"
+					: c.label.startsWith("short")
+						? "short"
+						: "brief",
+				withPairAction: c.withPair,
+			});
+			const expectedShown = t(keys.shown);
+			expect(drawn.map((n) => n.children)).toEqual([expectedShown]);
+			expect(expectedShown).toContain("reached the agent");
+			expect(expectedShown).toContain("didn't count as approval");
+			for (const preKey of noticeKeys) {
+				expect(host.texts).not.toContain(t(preKey));
+			}
+			expect(host.textLabels).toContain(t(keys.text));
+		}
+	});
+
+	it("web role='status' exposes the FULL post-send sentence once via a visually hidden node while hiding shown from AT (D2-1)", async () => {
+		host.os = "web";
+		// Brief bucket (`568 - 253` overlap = 315 / 2 = 157.5 room) so shown is the
+		// compact key while `text` is the longer proof.pair_remedy sentence.
+		host.scale = 2;
+		host.keyboardVisible = true;
+		host.windowHeight = 568;
+		host.pairing = "unpaired";
+		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+		const row = ask({
+			ask_id: "A",
+			ask_proof: { counts: true, reason: "ok" },
+		});
+		seedDraft("A");
+		await render([row], { initialOpenAsk: "A", onPairPhone: vi.fn() });
+		await press(CONTROL.askRespond);
+
+		const statusProps = host.viewProps.get(SURFACE.asksSheetProofOutcome);
+		expect(statusProps?.role).toBe(ROLE.status);
+		expect(statusProps?.accessibilityLiveRegion).toBe("polite");
+
+		const shortText = t("mobile.asks.proof.not_counted_short");
+		const fullText = t("mobile.asks.proof.pair_remedy");
+		expect(shortText).not.toBe(fullText);
+		const visibleNodes = host.textNodes.filter(
+			(n) => n.slot === "footer" && n.children === shortText,
+		);
+		expect(visibleNodes).toHaveLength(1);
+		expect(visibleNodes[0]?.["aria-hidden"]).toBe(true);
+		expect(visibleNodes[0]?.accessibilityLabel).toBeUndefined();
+
+		const spokenNodes = host.textNodes.filter(
+			(n) => n.slot === "footer" && n.children === fullText,
+		);
+		expect(spokenNodes).toHaveLength(1);
+		expect(spokenNodes[0]?.["aria-hidden"]).toBeUndefined();
+		expect(spokenNodes[0]?.accessibilityLabel).toBeUndefined();
+		expect(spokenNodes[0]?.style).toEqual({
+			position: "absolute",
+			width: 1,
+			height: 1,
+			overflow: "hidden",
+			opacity: 0,
+		});
+		expect(host.textLabels).not.toContain(fullText);
+	});
+
+	it("native outcome uses a single accessibilityLabel node (no hidden duplicate text)", async () => {
+		host.os = "android";
+		// `short` bucket: drawn words are compact while `accessibilityLabel` is the
+		// full sentence, so a doubled full-text node would be observable.
+		host.windowHeight = 568;
+		host.scale = 2;
+		host.pairing = "unpaired";
+		command.mockImplementation(async () => ({ ...PLAIN_REPLY }));
+		const row = ask({
+			ask_id: "A",
+			ask_proof: { counts: false, reason: "operator_key_file_only" },
+		});
+		seedDraft("A");
+		await render([row], { initialOpenAsk: "A" });
+		await press(CONTROL.askRespond);
+
+		const fullText = t("mobile.asks.proof.not_counted");
+		const labelled = host.textNodes.filter(
+			(n) => n.accessibilityLabel === fullText,
+		);
+		expect(labelled).toHaveLength(1);
+		expect(labelled[0]?.slot).toBe("footer");
+		expect(labelled[0]?.["aria-hidden"]).toBeUndefined();
+		expect(host.textsBySlot.footer ?? []).toContain(
+			t("mobile.asks.proof.not_counted_short"),
+		);
+		// Full post-send sentence never drawn a second time as child text on native.
+		expect(host.textsBySlot.footer ?? []).not.toContain(fullText);
+		expect(host.textNodes.filter((n) => n.children === fullText)).toHaveLength(
+			0,
+		);
 	});
 });
 

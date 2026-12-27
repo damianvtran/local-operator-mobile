@@ -3305,14 +3305,33 @@ export const AsksSheet = memo(function AsksSheet({
 							accessibilityLiveRegion="polite"
 							testID={SURFACE.asksSheetProofOutcome}
 						>
+							{/* Native: `accessibilityLabel` replaces child text for TalkBack
+							 *  and VoiceOver, so the full sentence is read ONCE and never
+							 *  doubled with `shown`. Web ignores `accessibilityLabel` on a
+							 *  status region: follow SendBar's pattern (aria-hidden visible
+							 *  line + visually hidden full-sentence sibling) so web's
+							 *  role="status" announces the full post-send `text` too (D2-1). */}
 							<Text
 								className="text-start text-meta text-ink-dim"
 								{...(Platform.OS === "web"
-									? {}
+									? { "aria-hidden": true }
 									: { accessibilityLabel: visibleProofOutcome.text })}
 							>
 								{visibleProofOutcome.shown}
 							</Text>
+							{Platform.OS === "web" ? (
+								<Text
+									style={{
+										position: "absolute",
+										width: 1,
+										height: 1,
+										overflow: "hidden",
+										opacity: 0,
+									}}
+								>
+									{visibleProofOutcome.text}
+								</Text>
+							) : null}
 						</View>
 						{visibleProofOutcome.pairAction && onPairPhone !== undefined ? (
 							<Button

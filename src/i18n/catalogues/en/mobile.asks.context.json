@@ -463,6 +463,10 @@
 		"role": "status",
 		"note": "Quiet persistent note shown after an answer reached the agent without counting as consent to delete or move files (unsigned or proof not accepted). Must state both facts: delivered to the agent, and not approval. Never imply the answer was lost."
 	},
+	"mobile.asks.proof.not_counted_short": {
+		"role": "status",
+		"note": "Compact post-send footer form of mobile.asks.proof.not_counted for tight footerFit buckets (short/brief/null), drawn after the answer has ALREADY reached the agent. Must state both facts in outcome (past) tense: reached/delivered to the agent, and did NOT count as approval — never future-tense 'will not count' and never omit delivery. Keep to about 60 Latin characters or fewer so it fits at most 1 line at 100% and 2 lines of 358 pt at 200% (24 pt) text, even with the Pair button below it. Dropping a subject pronoun/possessive is fine where the locale style guide prefers it (fr/vi/uk). For pair_remedy the Pair button directly below names the pairing action; screen readers read the full proof.* sentence."
+	},
 	"mobile.asks.proof.pair_remedy": {
 		"role": "status",
 		"note": "Quiet persistent note shown after an answer reached the agent unsigned because this phone is unpaired or its pairing key was lost. Remedies are pairing this phone with the computer OR answering on the computer; never imply pairing already happened."

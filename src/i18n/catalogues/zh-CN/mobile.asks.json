@@ -115,5 +115,6 @@
 	"mobile.asks.pill.reconnecting": "正在重新连接…",
 	"mobile.asks.pill.not_live_label": "非实时。点按以刷新。",
 	"mobile.asks.proof.not_counted": "你的回答已送达智能体，但没有算作删除或移动文件的批准。如需批准，请在你的电脑上回答。",
+	"mobile.asks.proof.not_counted_short": "你的回答已送达智能体，但没有算作批准。",
 	"mobile.asks.proof.pair_remedy": "你的回答已送达智能体，但没有算作批准。请将这台手机与电脑配对，或在电脑上回答以批准。"
 }

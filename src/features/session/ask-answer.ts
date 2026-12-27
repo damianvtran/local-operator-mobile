@@ -97,16 +97,19 @@ export const approvalNoticeShown = (input: {
 /** Catalogue keys for the ONE post-send non-counted outcome note, placed in the
  *  budgeted bottom `footer` (never `Sheet.pinned`).
  *
- *  `text` is always the whole localized sentence (`accessibilityLabel` and the
- *  iOS explicit announcement read it whole). `shown` is the complete sentence
- *  drawn for sighted readers at `footerFit`'s `notice` bucket — the same
- *  complete-sentence mechanism `approval_notice` uses (`_short`/`_brief`), never
- *  an ellipsis cut. Bucket choices keep the outcome footer's line boxes inside
- *  the pre-send SendBar budget (`notice` line boxes + Send row) at the SAME
- *  `footerFit` bucket across all 12 locales and scales 1.0-3.5 (CoreText
- *  measured): `proof.not_counted` fits `full` alone with no button below it, and
- *  every tighter or button-bearing case uses `_short`/`_brief` so a Pair button
- *  below never lifts `chrome` past the budgeted pre-send notice. */
+ *  `text` is always the whole localized post-send sentence (`accessibilityLabel`,
+ *  the iOS explicit announcement, Android's polite live region and web's hidden
+ *  live-region node all read it whole). `shown` is the complete post-send
+ *  sentence drawn for sighted readers at `footerFit`'s `notice` bucket, never an
+ *  ellipsis cut and NEVER an `approval_notice*` key: those are pre-send future
+ *  tense caveats ("Won't count…") that omit that the answer already reached the
+ *  agent, and `approval_notice_brief` omits even non-count (D2-1). `full` draws
+ *  the whole `proof.*` sentence; tighter buckets (`short`/`brief`/`null`) draw
+ *  `proof.not_counted_short`, measured with CoreText on all 12 locales' strings
+ *  at 358 pt footer width to 1 line at 100 % and 2 lines (67.2 pt) at 200 % — so
+ *  even with a 44 pt Pair button below it (`withPairAction`) the outcome footer
+ *  stays inside `footerFit`'s budgeted pre-send height at every bucket, and
+ *  pairing state changes never alter the budgeted text. */
 export const proofOutcomeNoticeKeys = (input: {
 	kind: "pair_remedy" | "not_counted";
 	bucket: "full" | "short" | "brief" | null;
@@ -117,13 +120,11 @@ export const proofOutcomeNoticeKeys = (input: {
 			? "mobile.asks.proof.pair_remedy"
 			: "mobile.asks.proof.not_counted",
 	shown:
-		input.bucket === "full" &&
-		input.kind === "not_counted" &&
-		!input.withPairAction
-			? "mobile.asks.proof.not_counted"
-			: input.bucket === "full" || input.bucket === "short"
-				? "mobile.asks.approval_notice_short"
-				: "mobile.asks.approval_notice_brief",
+		input.bucket === "full"
+			? input.kind === "pair_remedy"
+				? "mobile.asks.proof.pair_remedy"
+				: "mobile.asks.proof.not_counted"
+			: "mobile.asks.proof.not_counted_short",
 });
 
 /** What the open `⋯` menu takes from the footer, per unit of text scale (216 pt

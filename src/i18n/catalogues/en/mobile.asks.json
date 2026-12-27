@@ -115,5 +115,6 @@
 	"mobile.asks.pill.reconnecting": "Reconnecting…",
 	"mobile.asks.pill.not_live_label": "Not live. Tap to refresh.",
 	"mobile.asks.proof.not_counted": "Your answer reached the agent, but it didn't count as approval to delete or move files. To approve that, answer on your computer.",
+	"mobile.asks.proof.not_counted_short": "Your answer reached the agent, but didn't count as approval.",
 	"mobile.asks.proof.pair_remedy": "Your answer reached the agent, but it didn't count as approval. Pair this phone with your computer, or answer on your computer to approve."
 }

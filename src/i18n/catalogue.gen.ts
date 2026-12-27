@@ -107,6 +107,7 @@ export type CatalogueKey =
 	| "mobile.asks.progress.tally"
 	| "mobile.asks.progress.type"
 	| "mobile.asks.proof.not_counted"
+	| "mobile.asks.proof.not_counted_short"
 	| "mobile.asks.proof.pair_remedy"
 	| "mobile.asks.question_of"
 	| "mobile.asks.queue.arrived"
@@ -2212,6 +2213,7 @@ export type NoParamKey =
 	| "mobile.asks.progress.pick_or_type"
 	| "mobile.asks.progress.type"
 	| "mobile.asks.proof.not_counted"
+	| "mobile.asks.proof.not_counted_short"
 	| "mobile.asks.proof.pair_remedy"
 	| "mobile.asks.queue.caught_up"
 	| "mobile.asks.queue.next"
@@ -3935,6 +3937,7 @@ export type MessageParams = {
 	"mobile.asks.progress.tally": { answered: string | number; total: string | number };
 	"mobile.asks.progress.type": NoParams;
 	"mobile.asks.proof.not_counted": NoParams;
+	"mobile.asks.proof.not_counted_short": NoParams;
 	"mobile.asks.proof.pair_remedy": NoParams;
 	"mobile.asks.question_of": { number: string | number; total: string | number };
 	"mobile.asks.queue.arrived": { count: number };
@@ -6070,6 +6073,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.asks.progress.tally": "{answered} of {total} questions answered or skipped",
 	"mobile.asks.progress.type": "Type an answer or skip the question to send.",
 	"mobile.asks.proof.not_counted": "Your answer reached the agent, but it didn't count as approval to delete or move files. To approve that, answer on your computer.",
+	"mobile.asks.proof.not_counted_short": "Your answer reached the agent, but didn't count as approval.",
 	"mobile.asks.proof.pair_remedy": "Your answer reached the agent, but it didn't count as approval. Pair this phone with your computer, or answer on your computer to approve.",
 	"mobile.asks.question_of": "Question {number} of {total}",
 	"mobile.asks.queue.arrived": "{count, plural, one {# new question arrived} other {# new questions arrived}}",
@@ -8190,6 +8194,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.asks.progress.tally": { role: "status", note: "Quiet line above the send button while it is disabled, for an ask with several questions. {answered} is how many questions have been answered or skipped; {total} how many there are. Both are non-negative integers and must survive translation; {answered} never exceeds {total}. A label before the numbers avoids participle agreement. No final full stop." },
 	"mobile.asks.progress.type": { role: "status", note: "Quiet line above the send button while it is disabled, for ONE question that offers no options: type an answer, or skip the question. Full sentence with a final full stop." },
 	"mobile.asks.proof.not_counted": { role: "status", note: "Quiet persistent note shown after an answer reached the agent without counting as consent to delete or move files (unsigned or proof not accepted). Must state both facts: delivered to the agent, and not approval. Never imply the answer was lost." },
+	"mobile.asks.proof.not_counted_short": { role: "status", note: "Compact post-send footer form of mobile.asks.proof.not_counted for tight footerFit buckets (short/brief/null), drawn after the answer has ALREADY reached the agent. Must state both facts in outcome (past) tense: reached/delivered to the agent, and did NOT count as approval — never future-tense 'will not count' and never omit delivery. Keep to about 60 Latin characters or fewer so it fits at most 1 line at 100% and 2 lines of 358 pt at 200% (24 pt) text, even with the Pair button below it. Dropping a subject pronoun/possessive is fine where the locale style guide prefers it (fr/vi/uk). For pair_remedy the Pair button directly below names the pairing action; screen readers read the full proof.* sentence." },
 	"mobile.asks.proof.pair_remedy": { role: "status", note: "Quiet persistent note shown after an answer reached the agent unsigned because this phone is unpaired or its pairing key was lost. Remedies are pairing this phone with the computer OR answering on the computer; never imply pairing already happened." },
 	"mobile.asks.question_of": { role: "heading", note: "Small heading above the question being edited while the keyboard is up on a multi-question ask: {number} is its position, {total} how many questions the ask has. No final full stop." },
 	"mobile.asks.queue.arrived": { role: "status", note: "Blue line inside the open asks sheet: questions were raised while the sheet was open. Plural form by {count}; a Show button follows it. No final full stop." },
@@ -10324,6 +10329,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "الأسئلة التي تمت الإجابة عنها أو تخطّيها: {answered} من {total}",
 		"mobile.asks.progress.type": "اكتب إجابة أو تخطَّ السؤال للإرسال.",
 		"mobile.asks.proof.not_counted": "وصلت إجابتك إلى الوكيل، لكنها لم تُحتسب موافقة على حذف الملفات أو نقلها. للموافقة على ذلك، أجب على جهاز الكمبيوتر.",
+		"mobile.asks.proof.not_counted_short": "وصلت إجابتك إلى الوكيل، لكنها لم تُحتسب موافقة.",
 		"mobile.asks.proof.pair_remedy": "وصلت إجابتك إلى الوكيل، لكنها لم تُحتسب موافقة. أقرن هذا الهاتف بجهاز الكمبيوتر أو أجب على جهاز الكمبيوتر للموافقة.",
 		"mobile.asks.question_of": "السؤال {number} من {total}",
 		"mobile.asks.queue.arrived": "{count, plural, zero {وصلت # أسئلة جديدة} one {وصل سؤال جديد} two {وصل سؤالان جديدان} few {وصلت # أسئلة جديدة} many {وصل # سؤالًا جديدًا} other {وصل # سؤال جديد}}",
@@ -12442,6 +12448,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "{answered} de {total} preguntas respondidas u omitidas",
 		"mobile.asks.progress.type": "Escribe una respuesta u omite la pregunta para enviar.",
 		"mobile.asks.proof.not_counted": "Tu respuesta llegó al agente, pero no contó como aprobación para eliminar o mover archivos. Para aprobarlo, responde en tu ordenador.",
+		"mobile.asks.proof.not_counted_short": "Tu respuesta llegó al agente, pero no contó como aprobación.",
 		"mobile.asks.proof.pair_remedy": "Tu respuesta llegó al agente, pero no contó como aprobación. Empareja este teléfono con tu ordenador, o responde en el ordenador para aprobar.",
 		"mobile.asks.question_of": "Pregunta {number} de {total}",
 		"mobile.asks.queue.arrived": "{count, plural, one {Llegó # nueva pregunta} many {Llegaron # nuevas preguntas} other {Llegaron # nuevas preguntas}}",
@@ -14560,6 +14567,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "{answered} sur {total} questions répondues ou passées",
 		"mobile.asks.progress.type": "Saisissez une réponse ou passez la question pour envoyer.",
 		"mobile.asks.proof.not_counted": "Votre réponse est parvenue à l’agent, mais elle n’a pas compté comme approbation pour supprimer ou déplacer des fichiers. Pour approuver cela, répondez sur votre ordinateur.",
+		"mobile.asks.proof.not_counted_short": "Réponse parvenue à l’agent, non comptée comme approbation.",
 		"mobile.asks.proof.pair_remedy": "Votre réponse est parvenue à l’agent, mais elle n’a pas compté comme approbation. Appairez ce téléphone avec votre ordinateur ou répondez sur votre ordinateur pour approuver.",
 		"mobile.asks.question_of": "Question {number} sur {total}",
 		"mobile.asks.queue.arrived": "{count, plural, one {# nouvelle question arrivée} many {# nouvelles questions arrivées} other {# nouvelles questions arrivées}}",
@@ -16678,6 +16686,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "{total} में से {answered} सवालों के जवाब दिए गए या छोड़े गए",
 		"mobile.asks.progress.type": "भेजने के लिए जवाब लिखें या सवाल छोड़ दें।",
 		"mobile.asks.proof.not_counted": "आपका जवाब एजेंट तक पहुँच गया, लेकिन फ़ाइलें हटाने या ले जाने की स्वीकृति नहीं माना गया। इसके लिए अपने कंप्यूटर पर जवाब दें।",
+		"mobile.asks.proof.not_counted_short": "आपका जवाब एजेंट तक पहुँच गया, लेकिन स्वीकृति नहीं माना गया।",
 		"mobile.asks.proof.pair_remedy": "आपका जवाब एजेंट तक पहुँच गया, लेकिन स्वीकृति नहीं माना गया। इस फ़ोन को अपने कंप्यूटर से जोड़ें, या स्वीकृति के लिए कंप्यूटर पर जवाब दें।",
 		"mobile.asks.question_of": "सवाल {total} में से {number}",
 		"mobile.asks.queue.arrived": "{count, plural, one {# नया सवाल आया} other {# नए सवाल आए}}",
@@ -18796,6 +18805,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "질문 {total}개 중 {answered}개 답변 또는 건너뜀",
 		"mobile.asks.progress.type": "보내려면 답변을 입력하거나 질문을 건너뛰세요.",
 		"mobile.asks.proof.not_counted": "답변이 에이전트에게 전달됐지만 파일 삭제나 이동 승인으로는 인정되지 않았어요. 승인하려면 컴퓨터에서 답변하세요.",
+		"mobile.asks.proof.not_counted_short": "답변이 에이전트에게 전달됐지만 승인으로 인정되지 않았어요.",
 		"mobile.asks.proof.pair_remedy": "답변이 에이전트에게 전달됐지만 승인으로 인정되지 않았어요. 승인하려면 이 휴대폰을 컴퓨터와 페어링하거나 컴퓨터에서 답변하세요.",
 		"mobile.asks.question_of": "{total}개 중 {number}번째 질문",
 		"mobile.asks.queue.arrived": "{count, plural, other {새 질문 #개가 도착했어요}}",
@@ -20914,6 +20924,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "{answered} de {total} perguntas respondidas ou puladas",
 		"mobile.asks.progress.type": "Digite uma resposta ou pule a pergunta para enviar.",
 		"mobile.asks.proof.not_counted": "Sua resposta chegou ao agente, mas não valeu como aprovação para excluir ou mover arquivos. Para aprovar, responda no seu computador.",
+		"mobile.asks.proof.not_counted_short": "Sua resposta chegou ao agente, mas não valeu como aprovação.",
 		"mobile.asks.proof.pair_remedy": "Sua resposta chegou ao agente, mas não valeu como aprovação. Pareie este celular com o seu computador ou responda no computador para aprovar.",
 		"mobile.asks.question_of": "Pergunta {number} de {total}",
 		"mobile.asks.queue.arrived": "{count, plural, one {# nova pergunta chegou} other {# novas perguntas chegaram}}",
@@ -23032,6 +23043,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "Отвечено или пропущено вопросов: {answered} из {total}",
 		"mobile.asks.progress.type": "Введите ответ или пропустите вопрос, чтобы отправить.",
 		"mobile.asks.proof.not_counted": "Агент получил ваш ответ, но он не засчитан как одобрение удаления или перемещения файлов. Чтобы одобрить, ответьте на компьютере.",
+		"mobile.asks.proof.not_counted_short": "Агент получил ваш ответ, но он не засчитан как одобрение.",
 		"mobile.asks.proof.pair_remedy": "Агент получил ваш ответ, но он не засчитан как одобрение. Сопрягите этот телефон с компьютером или ответьте на компьютере, чтобы одобрить.",
 		"mobile.asks.question_of": "Вопрос {number} из {total}",
 		"mobile.asks.queue.arrived": "{count, plural, one {Пришёл # новый вопрос} few {Пришли # новых вопроса} many {Пришло # новых вопросов} other {Пришло # нового вопроса}}",
@@ -25150,6 +25162,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "Питань із відповіддю або пропущених: {answered} з {total}",
 		"mobile.asks.progress.type": "Введіть відповідь або пропустіть питання, щоб надіслати.",
 		"mobile.asks.proof.not_counted": "Агент отримав вашу відповідь, але вона не зарахована як схвалення видалення чи переміщення файлів. Щоб схвалити, дайте відповідь на комп’ютері.",
+		"mobile.asks.proof.not_counted_short": "Відповідь дійшла агенту, не зарахована як схвалення.",
 		"mobile.asks.proof.pair_remedy": "Агент отримав вашу відповідь, але вона не зарахована як схвалення. Спаруйте цей телефон із комп’ютером або дайте відповідь на комп’ютері для схвалення.",
 		"mobile.asks.question_of": "Питання {number} з {total}",
 		"mobile.asks.queue.arrived": "{count, plural, one {# нове питання надійшло} few {# нові питання надійшли} many {# нових питань надійшли} other {# нового питання надійшло}}",
@@ -27268,6 +27281,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "{total} میں سے {answered} سوالات کے جواب دیے گئے یا چھوڑے گئے",
 		"mobile.asks.progress.type": "بھیجنے کے لیے جواب لکھیں یا سوال چھوڑ دیں۔",
 		"mobile.asks.proof.not_counted": "آپ کا جواب ایجنٹ تک پہنچ گیا، لیکن اسے فائلیں حذف کرنے یا منتقل کرنے کی منظوری کے طور پر نہیں گینا گیا۔ اس کے لیے اپنے کمپیوٹر پر جواب دیں۔",
+		"mobile.asks.proof.not_counted_short": "آپ کا جواب ایجنٹ تک پہنچ گیا، لیکن اسے منظوری نہیں مانا گیا۔",
 		"mobile.asks.proof.pair_remedy": "آپ کا جواب ایجنٹ تک پہنچ گیا، لیکن اسے منظوری نہیں مانا گیا۔ اس فون کو اپنے کمپیوٹر سے جوڑیں، یا منظوری کے لیے کمپیوٹر پر جواب دیں۔",
 		"mobile.asks.question_of": "سوال {total} میں سے {number}",
 		"mobile.asks.queue.arrived": "{count, plural, one {# نیا سوال آیا} other {# نئے سوالات آئے}}",
@@ -29386,6 +29400,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "Đã trả lời hoặc bỏ qua {answered} trên {total} câu hỏi",
 		"mobile.asks.progress.type": "Nhập câu trả lời hoặc bỏ qua câu hỏi để gửi.",
 		"mobile.asks.proof.not_counted": "Câu trả lời của bạn đã đến được tác nhân, nhưng không được tính là phê duyệt để xóa hoặc di chuyển tệp. Để phê duyệt, hãy trả lời trên máy tính của bạn.",
+		"mobile.asks.proof.not_counted_short": "Đã đến được tác nhân, nhưng không được tính là phê duyệt.",
 		"mobile.asks.proof.pair_remedy": "Câu trả lời của bạn đã đến được tác nhân, nhưng không được tính là phê duyệt. Hãy ghép nối điện thoại này với máy tính, hoặc trả lời trên máy tính để phê duyệt.",
 		"mobile.asks.question_of": "Câu hỏi {number} trên {total}",
 		"mobile.asks.queue.arrived": "{count, plural, other {Có # câu hỏi mới}}",
@@ -31504,6 +31519,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.tally": "已回答或跳过 {answered}/{total} 个问题",
 		"mobile.asks.progress.type": "输入回答，或跳过该问题后发送。",
 		"mobile.asks.proof.not_counted": "你的回答已送达智能体，但没有算作删除或移动文件的批准。如需批准，请在你的电脑上回答。",
+		"mobile.asks.proof.not_counted_short": "你的回答已送达智能体，但没有算作批准。",
 		"mobile.asks.proof.pair_remedy": "你的回答已送达智能体，但没有算作批准。请将这台手机与电脑配对，或在电脑上回答以批准。",
 		"mobile.asks.question_of": "第 {number} 个问题，共 {total} 个",
 		"mobile.asks.queue.arrived": "{count, plural, other {有 # 个新问题}}",

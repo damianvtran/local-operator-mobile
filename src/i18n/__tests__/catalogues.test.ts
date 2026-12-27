@@ -176,7 +176,9 @@ const NAMESPACES = [
 		// +2 the after-send non-counted outcome notes: `proof.not_counted` and
 		// `proof.pair_remedy` for an answer that reached the agent but did not
 		// count as approval (115 + 2 = 117).
-		expected: 117,
+		// +1 the compact post-send outcome `proof.not_counted_short` for tight
+		// footer buckets (117 + 1 = 118, D2-1).
+		expected: 118,
 	},
 	{
 		name: "mobile.oauth",

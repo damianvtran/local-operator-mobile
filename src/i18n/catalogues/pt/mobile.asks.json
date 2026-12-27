@@ -115,5 +115,6 @@
 	"mobile.asks.pill.reconnecting": "Reconectando…",
 	"mobile.asks.pill.not_live_label": "Não está ao vivo. Toque para atualizar.",
 	"mobile.asks.proof.not_counted": "Sua resposta chegou ao agente, mas não valeu como aprovação para excluir ou mover arquivos. Para aprovar, responda no seu computador.",
+	"mobile.asks.proof.not_counted_short": "Sua resposta chegou ao agente, mas não valeu como aprovação.",
 	"mobile.asks.proof.pair_remedy": "Sua resposta chegou ao agente, mas não valeu como aprovação. Pareie este celular com o seu computador ou responda no computador para aprovar."
 }
