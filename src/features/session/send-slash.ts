@@ -31,12 +31,12 @@ export type SlashSendInput = {
 		setSending: (sending: boolean) => void;
 		setError: (message: string | null) => void;
 		setDraft: (draft: string) => void;
-		setNotice?: (message: string) => void;
 		/** True while the draft the request was built from is still the one on
 		 *  screen. A clear or edit during the request means its reply must not
 		 *  repaint or clear the next draft (the composer's × stays live in flight).
-		 *  `/model` alone still reports its outcome then, because the reader must
-		 *  know which model the chat is on; a caller scopes that to their chat. */
+		 *  `/model` alone still reports a REFUSAL then, because the reader must
+		 *  know why the switch did not happen; a caller scopes that to their chat.
+		 *  Success needs no banner: the model chip and ✓ already show the model. */
 		stillOwnsDraft?: () => boolean;
 		/** The caller's synchronous in-flight guard, released however this ends. */
 		released?: () => void;
@@ -71,8 +71,10 @@ export const sendSlashCommand = async (
 		 * again. For typed sends the reader may already have dismissed the token
 		 * to write its arguments; a refusal leaves that draft editable. */
 		if (ownsDraft()) effects.setDraft("");
-		if (input.request.command === "model" && ack.detail)
-			effects.setNotice?.(ack.detail);
+		/* Never paint `ack.detail` (`model: …`) as a green success notice: on a
+		 * TUI-hosted owner that detail is the read-back whether the switch landed
+		 * or refused, and on a confirmed switch it is noise the model chip already
+		 * says. Refusals above still reach `setError`. */
 		return true;
 	} catch (failure) {
 		if (reportsError())

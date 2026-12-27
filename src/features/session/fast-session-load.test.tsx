@@ -1140,6 +1140,26 @@ describe("Slice 3A — defer_ok, combined set_model+effort & optimistic chip rol
 					?.resolve(Response.json({ ok: true, detail: "queued" }));
 				await p2;
 			});
+
+			/* 4. Send's `beforeSend` (`prepare`) after a confirmed live switch must run
+			 *  clean with no leftover notice state to clear, and issue no extra command. */
+			projection = {
+				...projection,
+				version: 4,
+				model_selector: MODEL_A.selector,
+				model_label: MODEL_A.name,
+			};
+			await act(async () =>
+				root.render(createElement(Screen, { proj: projection })),
+			);
+			expect("settingsNotice" in sm).toBe(false);
+			expect("clearSettingsNotice" in sm).toBe(false);
+			const beforePrepareCount = requests.length;
+			await act(async () => {
+				await sm.prepare();
+			});
+			expect(requests.length).toBe(beforePrepareCount);
+			expect(sm.settingsError).toBeNull();
 		} finally {
 			await act(async () => root.unmount());
 			dom.dispose();

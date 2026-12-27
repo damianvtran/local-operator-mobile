@@ -31,6 +31,13 @@ const ledger = vi.hoisted(() => ({
 	remembered: [] as string[],
 	recents: [] as { selector: string; count: number; lastUsedAt: number }[],
 }));
+const haptics = vi.hoisted(() => ({ calls: [] as string[] }));
+
+vi.mock("@/lib/haptics", () => ({
+	haptic: (kind: string) => {
+		haptics.calls.push(kind);
+	},
+}));
 
 vi.mock("react-native", () => ({
 	View: (props: Props) =>
@@ -196,7 +203,7 @@ const withDomAttributes = (dom: DomShim) => {
 	};
 };
 
-const { ModelOptionRow, SessionRunSettingsSheet } = await import(
+const { ModelOptionRow, ModelSheet, SessionRunSettingsSheet } = await import(
 	"./model-sheet"
 );
 
@@ -234,6 +241,7 @@ const draw = (over: Partial<Parameters<typeof SessionRunSettingsSheet>[0]>) =>
 beforeEach(() => {
 	ledger.recents = [];
 	ledger.remembered.length = 0;
+	haptics.calls.length = 0;
 });
 
 describe("the session's run-settings sheet (issue #325)", () => {
@@ -645,5 +653,60 @@ describe("ModelOptionRow labels and route subtitle", () => {
 		const html = drawRow({ model: { ...reseller, name: "" } });
 		expect(html).toContain(`<span>${reseller.model_id}</span>`);
 		expect(html).toContain(`aria-label="${reseller.model_id}"`);
+	});
+});
+
+describe("touch feedback on a model row tap", () => {
+	it("gives one selection haptic on the session sheet's model pick alongside close and commit", () => {
+		presses.clear();
+		const onClose = vi.fn();
+		const onPickModel = vi.fn();
+		const onPickEffort = vi.fn();
+		draw({ onClose, onPickModel, onPickEffort });
+
+		presses.get(modelOptionId("claude-haiku-4-5"))?.();
+		expect(haptics.calls).toEqual(["selection"]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(onPickModel).toHaveBeenCalledTimes(1);
+		expect(onPickModel).toHaveBeenCalledWith(MODELS[1]);
+		expect(onPickEffort).not.toHaveBeenCalled();
+	});
+
+	it("gives the same selection haptic on the standalone ModelSheet used by Home and New chat", () => {
+		presses.clear();
+		const onClose = vi.fn();
+		const onPickModel = vi.fn();
+		renderToStaticMarkup(
+			createElement(ModelSheet, {
+				visible: true,
+				onClose,
+				title: "Model",
+				headings: { model: "Model", effort: "Effort" },
+				effortTestID: SURFACE.effortSheet,
+				modelTestID: SURFACE.modelSheet,
+				models: MODELS,
+				selectedModel: "anthropic/claude-opus-5",
+				onPickModel,
+			}),
+		);
+		presses.get(modelOptionId("claude-haiku-4-5"))?.();
+		expect(haptics.calls).toEqual(["selection"]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(onPickModel).toHaveBeenCalledWith(MODELS[1]);
+	});
+
+	it("never ticks for a disconnected model row or an effort rung", () => {
+		presses.clear();
+		const offline = { ...MODELS[1], connected: false };
+		const html = draw({ models: [MODELS[0], offline] });
+		expect(optionRowMarkup(html, "claude-haiku-4-5")).toContain("disabled");
+
+		/* Synthetic calls bypass Pressable's native `disabled` gate; neither a
+		 * disconnected model nor an effort rung may fire the model haptic. */
+		presses.get(modelOptionId("claude-haiku-4-5"))?.();
+		expect(haptics.calls).toEqual([]);
+
+		presses.get(effortRungId("low"))?.();
+		expect(haptics.calls).toEqual([]);
 	});
 });

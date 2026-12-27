@@ -1180,14 +1180,13 @@ export default function Home({
 	);
 	const { chips } = runSettings;
 
-	/* The one error line the Home composer paints (a `/model` outcome leads; then a
-	 * failed team switch; then the startup / send error). The success notice yields
-	 * to it — never a green wash over a red line (design D3). */
+	/* The one error line the Home composer paints (a `/model` refusal leads; then
+	 * a failed team switch; then the startup / send error). A model switch never
+	 * paints a green success notice — the model chip and ✓ carry the result. */
 	const homeErrorLine =
 		modelSwitch.error ??
 		liveTeamPicker.error ??
 		(unconfirmed ? composerError : (startup.snapshot.error ?? composerError));
-	const homeNotice = homeErrorLine === null ? modelSwitch.notice : null;
 
 	/* One commit path for all three pickers: the picker's own state moves, and the
 	 *  coordinator's record is rewritten through `homeStartSelection` — the SAME
@@ -1687,9 +1686,9 @@ export default function Home({
 							? "Your queued message is retained."
 							: null
 					}
-					notice={homeNotice}
+					notice={null}
 					onRetry={startup.retry}
-					/* A `/model` outcome answers the reader's latest act, so it leads; its
+					/* A `/model` refusal answers the reader's latest act, so it leads; its
 					 *  Dismiss uncovers whatever it stood over. */
 					error={homeErrorLine}
 					/* The attach/paste line is the reader's to dismiss, as on the session

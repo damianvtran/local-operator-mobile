@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { composerCopy } from "@/features/session/composer";
 import { sendSlashCommand } from "@/features/session/send-slash";
@@ -86,6 +86,47 @@ describe("a tapped slash command is sent like any other send", () => {
 		});
 		expect(sendingWhileOpen).toBe(true);
 		expect(e.calls).toEqual([{ sending: true }, { sending: false }]);
+	});
+
+	it("never turns a `/model` ack's `model: …` detail into a green notice, but still reports refusals", async () => {
+		/* Extra `setNotice` passed structurally on purpose: a regression that
+		 *  re-adds a notice effect must fail this spy even before typecheck. */
+		const setNotice = vi.fn();
+		const e = recordingEffects();
+		const sent = await sendSlashCommand({
+			client: {
+				command: async () => ({
+					ok: true as const,
+					detail: "model: deepseek/deepseek-flash",
+				}),
+			},
+			sessionId: "s1",
+			request: { command: "model", args: "deepseek/deepseek-flash" },
+			effects: { ...e.effects, setNotice },
+		});
+		expect(sent).toBe(true);
+		expect(setNotice).not.toHaveBeenCalled();
+		expect(e.errors).toEqual([null]);
+		expect(e.drafts).toEqual([""]);
+
+		// Refusal still speaks on the error line (and keeps the draft).
+		const refusalRun = recordingEffects();
+		const refused = await sendSlashCommand({
+			client: {
+				command: async () => ({
+					ok: true as const,
+					detail: "invalid model",
+					refused: true as const,
+				}),
+			},
+			sessionId: "s1",
+			request: { command: "model", args: "bad" },
+			effects: { ...refusalRun.effects, setNotice },
+		});
+		expect(refused).toBe(false);
+		expect(setNotice).not.toHaveBeenCalled();
+		expect(refusalRun.errors).toEqual([null, "invalid model"]);
+		expect(refusalRun.drafts).toEqual([]);
 	});
 
 	it("clears the draft on success — which is what closes the sheet", async () => {

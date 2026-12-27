@@ -52,13 +52,11 @@ export function routeHomeModel(input: {
 	openPicker: () => void;
 	setDraft: (text: string) => void;
 	setError: (text: string | null) => void;
-	setNotice: (text: string | null) => void;
 	unavailable: string;
 }): boolean {
 	const parsed = parseKnownSlashDraft(input.text.trim(), []);
 	if (parsed?.command !== "model") return false;
 	if (!input.owns()) return true;
-	input.setNotice(null);
 	if (input.hasImages) {
 		input.setError(input.unavailable);
 		return true;
@@ -80,7 +78,6 @@ export function routeHomeModel(input: {
 		effects: {
 			setSending: () => {},
 			setError: input.setError,
-			setNotice: input.setNotice,
 			setDraft: input.setDraft,
 			stillOwnsDraft: input.ownsDraft,
 		},

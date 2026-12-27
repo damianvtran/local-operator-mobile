@@ -1035,6 +1035,8 @@ describe("a model/effort switch in flight shows where the reader is looking (des
 	const HOME = read("src/features/home/home.tsx");
 	const HOME_MODEL = read("src/features/home/use-home-model.ts");
 	const STORED_MODEL = read("src/features/session/use-stored-model.ts");
+	const MODEL_SHEET = read("src/features/session/components/model-sheet.tsx");
+	const SEND_SLASH = read("src/features/session/send-slash.ts");
 	const ICON_BUTTON = read("src/ui/components/icon-button.tsx");
 
 	it("swaps the run-settings glyph for a spinner and reports busy while a live switch is pending", () => {
@@ -1092,24 +1094,41 @@ describe("a model/effort switch in flight shows where the reader is looking (des
 		 * corpus paths, and these docs live outside the corpus. */
 		const flows = read(`docs/ux/flows.md`);
 		expect(flows).toContain("Switching…");
-		expect(flows).toContain("Switched to {model}");
+		expect(flows).toContain("no success banner");
+		expect(flows).not.toContain("Switched to {model}");
 	});
 
-	it("uses one status key for the confirmed success notice on Home and the session screen, never the spoken chip label", () => {
-		expect(HOME_MODEL).toContain(
-			't("mobile.session.chip.model_switched", { model: name })',
+	it("acknowledges a model pick with a selection haptic and the model chip, never a green success banner", () => {
+		/* Touch feedback on the row press, shared by every ModelSheet host, with
+		 * disconnected rows excluded. */
+		expect(squeeze(MODEL_SHEET)).toContain(
+			'if(model.connected!==false)haptic("selection");',
 		);
-		expect(HOME_MODEL).not.toContain(
-			't("mobile.session.chip.model_label", { model: name })',
-		);
-		expect(STORED_MODEL).toContain('t("mobile.session.chip.model_switched", {');
-		/* The notice yields to an error line on both screens (no green over red). */
-		expect(HOME).toContain(
-			"const homeNotice = homeErrorLine === null ? modelSwitch.notice : null;",
+
+		/* Session screen: no model-switch notice state, and only the composer's
+		 * own non-model notices use the success slot (still yielding to errors). */
+		/* Case-insensitive so `setSettingsNotice` / `clearSettingsNotice` cannot
+		 *  survive as a dangling ReferenceError either. */
+		expect(STORED_MODEL.toLowerCase()).not.toContain("settingsnotice");
+		expect(STORED_MODEL).not.toContain("model_switched");
+		expect(SCREEN).not.toContain("settingsNotice");
+		expect(squeeze(SCREEN)).toContain(
+			squeeze(
+				"const composerNotice = composerErrorLine !== null ? null : composer.notice;",
+			),
 		);
 		expect(SCREEN).toContain("notice={composerNotice}");
-		expect(SCREEN).toContain("composer.notice ?? storedModel.settingsNotice");
 		expect(SCREEN).toContain("error={composerErrorLine}");
+
+		/* Home (live pick and typed `/model`) and slash sends never report a
+		 * model success notice either; refusals still report on `setError`. */
+		expect(HOME_MODEL).not.toContain("model_switched");
+		expect(HOME_MODEL).not.toContain('report("notice"');
+		expect(HOME_MODEL).not.toContain("notice:");
+		expect(HOME).toContain("notice={null}");
+		expect(HOME).toContain("error={homeErrorLine}");
+		expect(SEND_SLASH).not.toContain("setNotice");
+		expect(SEND_SLASH).toContain("effects.setError(");
 	});
 
 	it("keeps the queued-send ordering window documented as the contract's residual window", () => {

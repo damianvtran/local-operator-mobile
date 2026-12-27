@@ -1060,9 +1060,6 @@ export const useComposer = (input: {
 										setError(message);
 								},
 								setDraft,
-								setNotice: (message) => {
-									if (ownsSlashVisit()) setNotice(message);
-								},
 								stillOwnsDraft: () =>
 									owns() &&
 									ownsSlashVisit() &&
