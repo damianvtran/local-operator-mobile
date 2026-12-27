@@ -1,8 +1,9 @@
 ---
-version: 0.3.10
+version: 0.3.11
 ---
 
-Your conversation name now shows at the top of Home as soon as your new chat is named, and built-in agent roles appear in your chosen language.
+Chats now clearly show when they are updating. While a conversation list is loading or refreshing, you will see a spinner and an updating status instead of only an old timestamp.
 
-- Session name and live status: Once your conversation has a name, the device dropdown at the top of Home switches to the session name and its status, such as Working, Idle, or Waiting for you. Tap it to see session health, and switch computers from the side menu.
-- Agent roles in your language: Built-in agent role names in the subagent list, agent screen, and activity rows now appear in the app's language instead of English names. Custom role names stay as written.
+- Clear updating status: While chats load over a saved list or reconnect, the status pill shows a spinner and an updating message so you know the latest conversations are being fetched.
+- Pull-to-refresh feedback: Refreshing an already connected list now shows updating feedback and keeps the refresh spinner visible until the read finishes.
+- Honest status when not updating: A saved list that is stale but not actively fetching still shows its last-updated age, and connection refusals still show Offline.
