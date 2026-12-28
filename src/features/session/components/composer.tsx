@@ -136,12 +136,13 @@ import {
 	PILL_ELLIPSIS_CUE_PT,
 	pillShowsEllipsis,
 	pillShowsPlaceholder,
+	seedFitsForm,
 	seedFor,
-	seedsAfterFlip,
 	shrunkWhileHeld,
 } from "@/features/session/composer-presentation";
 import { isSendKey } from "@/features/session/keyboard";
 import {
+	keyboardFrameLive,
 	keyboardFrameNow,
 	subscribeKeyboardFrame,
 	useKeyboardFrame,
@@ -1622,13 +1623,30 @@ export const Composer = ({
 	 *  after the keyboard's own duration; a newer transition bumps the revision
 	 *  and the reconciliation is a no-op. The timeout runs on JS because a
 	 *  worklet has no timer, and it only has to outlive the keyboard's animation. */
-	const reconcileHiddenRef = useRef<((revision: number) => void) | null>(null);
+	const reconcileHiddenRef = useRef<
+		| ((revision: number, keyboardVisible: boolean, overlap: number) => void)
+		| null
+	>(null);
 	const reconcileTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 	const deferHidden = useCallback((revision: number) => {
 		const delay = Math.max(0, keyboardDuration.current);
 		const timer = setTimeout(() => {
 			reconcileTimers.current.delete(timer);
-			reconcileHiddenRef.current?.(revision);
+			/* LIVE TRUTH AT THE END OF THE KEYBOARD'S OWN DURATION (PR #597 review
+			 *  M1). A `didHide` met at a settled visible controller destination may
+			 *  be an OLD hide that a newer show overtook. The event store's own frame
+			 *  is hidden in both cases by now (it applied the didHide), so the OS's
+			 *  live keyboard state (`keyboardFrameLive`) is read as well: if the
+			 *  keyboard is on screen the hidden frame was stale and the lift must
+			 *  stay where the controller put it; only when the OS agrees the keyboard
+			 *  is gone does the lift land on its inset. */
+			const live = keyboardFrameLive();
+			const store = keyboardFrameNow();
+			reconcileHiddenRef.current?.(
+				revision,
+				live.visible || store.visible,
+				Math.max(live.overlap, store.overlap),
+			);
 		}, delay);
 		reconcileTimers.current.add(timer);
 	}, []);
@@ -1727,6 +1745,21 @@ export const Composer = ({
 		paddingTop: shellPad.top,
 		paddingBottom: shellPad.bottom,
 	};
+	const COMPOSER_PAD = 8;
+	/* The same condition the row itself renders under, so the reserve and the row cannot
+	 *  disagree. `mb-2` is its bottom margin. */
+	const dictationShowing =
+		voice !== null &&
+		micShown &&
+		!dictationInPlace &&
+		(rowIsLive(voice.phase) ||
+			(voice.outcomeVisible && dictationWarning === null));
+	const DICTATION_ROW_MARGIN_PX = 4;
+	const dictationLiveStripReserve = dictationStacked
+		? Math.round(
+				(silenceSavedLine !== null ? 48 : 28) * Math.max(1, effectiveScale),
+			)
+		: 0;
 	/* Measurement, in one place, and ONE seed per state. A single seed cannot
 	 *  describe a morph: while expanded the content column is the EXPANDED height,
 	 *  so reusing it as the collapsed end gave `interpolate([120, 120])` — corners
@@ -1734,24 +1767,6 @@ export const Composer = ({
 	 *  round measured. Each end is captured while ITS state is mounted. */
 	const [collapsedSeed, setCollapsedSeed] = useState<number | null>(null);
 	const [expandedSeed, setExpandedSeed] = useState<number | null>(null);
-	/* Which form the two seeds belong to. A FLIP of the presentation drops the
-	 *  end of the form that was LEFT (`seedsAfterFlip`): `onLayout` delivers the
-	 *  layout of an earlier commit to the current render's handler, so a tall
-	 *  card's measurement arriving just after the composer flipped to its pill
-	 *  used to be stamped into the collapsed end and — from the expanded end's
-	 *  floor — inflate the composer for every later state (the keyboard-height
-	 *  empty panel after a send, operator report 2026-12-28). The mirror case
-	 *  shrank the card under its own controls row while focused. */
-	const [seedForm, setSeedForm] = useState(presentation.expanded);
-	if (seedForm !== presentation.expanded) {
-		const next = seedsAfterFlip(
-			{ collapsed: collapsedSeed, expanded: expandedSeed },
-			presentation.expanded,
-		);
-		setSeedForm(presentation.expanded);
-		setCollapsedSeed(next.collapsed);
-		setExpandedSeed(next.expanded);
-	}
 	/* The width the extras' content is LAID OUT at: the content block's own
 	 *  width, which the shell's padding decides and nothing inside the extras
 	 *  scroller can change (QA #211 round 4 Q6, below at the scroller). */
@@ -1764,6 +1779,30 @@ export const Composer = ({
 		 *  the true height is exactly what would disappear. */
 		const height = Math.ceil(event.nativeEvent.layout.height);
 		if (height <= 0) return;
+		/* A STALE DELIVERY CANNOT BE STAMPED INTO THE MOUNTED FORM'S END (PR #597
+		 *  review M2, operator report 2026-12-28). `onLayout` is produced natively by
+		 *  one commit's layout and delivered on the JS thread to the CURRENT
+		 *  render's handler. A tall card's measurement (a long draft at the field's
+		 *  cap, ~298 pt) arriving just after the composer flipped to its pill used
+		 *  to be stamped as the PILL's height and inflated every later state; the
+		 *  mirror case shrank the card under its own controls row. The two forms
+		 *  are disjoint by construction, so the form is checkable from the height
+		 *  (`seedFitsForm`): a measurement that cannot belong to the form mounted
+		 *  now is a stale delivery of the other form's layout and is dropped. */
+		if (
+			!seedFitsForm({
+				expanded: presentation.expanded,
+				height,
+				floor: TOUCH_FLOOR,
+				scale: effectiveScale,
+				extrasHeight,
+				dictationHeight: dictationShowing
+					? dictationRowBox(effectiveScale) + DICTATION_ROW_MARGIN_PX
+					: dictationLiveStripReserve,
+				transcriptCollapsed,
+			})
+		)
+			return;
 		const seed = seedFor(
 			presentation.expanded,
 			height + shellBox.paddingTop + shellBox.paddingBottom,
@@ -1855,21 +1894,6 @@ export const Composer = ({
 	/* The extras' natural height, from the scroller's own content size, so the budget can
 	 *  give them what they need and no more. */
 
-	const COMPOSER_PAD = 8;
-	/* The same condition the row itself renders under, so the reserve and the row cannot
-	 *  disagree. `mb-2` is its bottom margin. */
-	const dictationShowing =
-		voice !== null &&
-		micShown &&
-		!dictationInPlace &&
-		(rowIsLive(voice.phase) ||
-			(voice.outcomeVisible && dictationWarning === null));
-	const DICTATION_ROW_MARGIN_PX = 4;
-	const dictationLiveStripReserve = dictationStacked
-		? Math.round(
-				(silenceSavedLine !== null ? 48 : 28) * Math.max(1, effectiveScale),
-			)
-		: 0;
 	/* The vertical padding the root actually paints: `pt-1 pb-1` in the short-landscape
 	 *  form, and `pt-2` plus the inset-paying bottom padding everywhere else. The
 	 *  budget spends what the box paints. */

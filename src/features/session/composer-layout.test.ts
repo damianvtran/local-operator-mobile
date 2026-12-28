@@ -260,13 +260,15 @@ describe("round 5 — regressions that fail if the fix is reverted", () => {
 		expect(SRC).not.toMatch(/height: compactSingle \? idleHeight/);
 	});
 
-	it("re-measures the left form's end on a presentation flip and floors both ends", () => {
+	it("gates a content measurement to the mounted form and floors both ends", () => {
 		/* A stale layout event (the previous commit's, delivered to the current
-		 *  handler) must not poison the OTHER form's end: the flip drops it,
-		 *  and both ends are floored by the record's painted sums. */
-		expect(SRC).toContain("seedsAfterFlip(");
+		 *  handler) must not poison the OTHER form's end: `measureContent`
+		 *  rejects a height that cannot belong to the form mounted now, and
+		 *  both ends are floored by the record's painted sums. */
+		expect(SRC).toContain("seedFitsForm({");
 		expect(SRC).toContain("composerShellEnds(");
-		expect(SRC).toContain("setSeedForm(presentation.expanded)");
+		expect(SRC).toContain("expanded: presentation.expanded,");
+		expect(SRC).not.toContain("seedsAfterFlip");
 		expect(SRC).not.toMatch(/Math\.max\(seededBase, collapsedSeed/);
 	});
 

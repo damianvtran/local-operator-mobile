@@ -92,7 +92,20 @@ const emit = (next: KeyboardFrame) => {
  * last show reported, `undefined` while hidden; it carries no duration, so the
  * seed uses the default (nothing animates on a seed anyway).
  */
-const seededFrame = (): KeyboardFrame => {
+/**
+ * The keyboard's frame as the OS reports it RIGHT NOW, independent of the event
+ * store: RN's `Keyboard.isVisible()` / `Keyboard.metrics()` (`undefined` while
+ * hidden; the last show's coordinates while visible). `KEYBOARD_HIDDEN` when
+ * the platform cannot say.
+ *
+ * WHY (PR #597 review M1). The composer's deferred hidden-frame reconciliation
+ * has to tell a REAL `keyboardDidHide` whose controller `onStart(0)` was lost
+ * (the keyboard is gone; the dock must rest) from an OLD `didHide` that a newer
+ * show overtook (the keyboard is on screen; the dock must stay lifted). By the
+ * time reconciliation runs the event store's `current` is hidden in BOTH cases
+ * (it applied the didHide), so the answer has to come from the native module.
+ */
+export const keyboardFrameLive = (): KeyboardFrame => {
 	const metrics = Keyboard.isVisible?.() ? Keyboard.metrics?.() : undefined;
 	if (!metrics) return KEYBOARD_HIDDEN;
 	const frame = keyboardFrameFrom(
@@ -132,11 +145,11 @@ const handleIOSFrame = (event: KeyboardEvent, showing = false) => {
  *  event, which is what lets the composer start its lift in the same frame.
  *  A reader that must start from the keyboard's present state (the composer's
  *  lift) reads `keyboardFrameNow()` right after subscribing: the store is seeded
- *  here, before the first native event (`seededFrame`). */
+ *  here, before the first native event (`keyboardFrameLive`). */
 export const subscribeKeyboardFrame = (listener: Listener): (() => void) => {
 	listeners.add(listener);
 	if (native === null && Platform.OS !== "web") {
-		current = seededFrame();
+		current = keyboardFrameLive();
 		const hide = Keyboard.addListener("keyboardDidHide", () =>
 			emit(KEYBOARD_HIDDEN),
 		);

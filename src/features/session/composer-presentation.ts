@@ -254,33 +254,83 @@ export type ComposerShellSeeds = {
 	expanded: number | null;
 };
 
+/** Two points of layout rounding, the same slack `SETTLE_SNAP_LIMIT` allows: a
+ *  measured content block can overshoot a summed floor by a fraction of a point. */
+export const SEED_FORM_SLACK_PT = 2;
+
 /**
- * The seeds kept across a FLIP of the presentation.
- *
- * WHY (operator report, 2026-12-28 — the composer inflated to a keyboard-height
- * empty panel after Send, or collapsed under its own controls while focused).
- * `onLayout` is produced natively by the layout of ONE commit and delivered on
- * the JS thread, where the handler is the CURRENT render's closure. A content
- * measurement taken in the tall expanded card (a long draft at the field's max
- * lines) can therefore arrive right after the composer flipped to its pill and
- * be stamped into the COLLAPSED end — and the expanded end is floored by the
- * collapsed one (`composerShellEnds`), so that one stale number inflates the
- * card for every later state. The mirror case flips a pill measurement into the
- * expanded end and makes the card compute shorter than its own two rows.
- *
- * So a flip drops the end of the form that was LEFT: it described a layout that
- * is no longer mounted, and its next valid measurement is the one that arrives
- * once the new form has laid out. The end being ENTERED is kept (a flip only
- * happens with content that fits the seeded form — a long draft pins the
- * card), so the morph keeps its destination across the flip.
+ * The smallest content-block height the EXPANDED card can lay out: its field
+ * row (unless the Long Transcript Card has collapsed it away) and its controls
+ * row with the record's gap between them. Nothing in the card can be shorter,
+ * so a height under this floor is not a card measurement.
  */
-export const seedsAfterFlip = (
-	seeds: ComposerShellSeeds,
-	expanded: boolean,
-): ComposerShellSeeds =>
-	expanded
-		? { collapsed: null, expanded: seeds.expanded }
-		: { collapsed: seeds.collapsed, expanded: null };
+export const expandedContentFloor = (
+	floor: number = COMPOSER_FIELD_BOX,
+	transcriptCollapsed = false,
+): number => (transcriptCollapsed ? 0 : floor) + COMPOSER_CONTROLS_GAP + floor;
+
+/**
+ * The tallest content-block height the RESTING form can lay out: its one row
+ * (`composerPillRow`, never under the resting row), plus whatever the extras
+ * scroller naturally holds (it is capped, never grown) and at most one
+ * dictation block (the stacked strip or the live row).
+ */
+export const collapsedContentCeiling = (input: {
+	floor?: number;
+	scale?: number;
+	extrasHeight?: number;
+	dictationHeight?: number;
+}): number =>
+	Math.max(0, input.extrasHeight ?? 0) +
+	Math.max(
+		composerPillRow(input.floor ?? COMPOSER_FIELD_BOX, input.scale ?? 1),
+		composerRestRow(input.floor ?? COMPOSER_FIELD_BOX),
+	) +
+	Math.max(0, input.dictationHeight ?? 0) +
+	SEED_FORM_SLACK_PT;
+
+/**
+ * Whether a measured content-block height CAN belong to the composer form that
+ * is mounted now.
+ *
+ * WHY (PR #597 review M2, operator report 2026-12-28). `onLayout` is produced
+ * natively by one commit's layout and delivered on the JS thread to the
+ * CURRENT render's handler. A tall card's measurement (a long draft at the
+ * field's cap, ~298 pt) arriving just after the composer flipped to its pill
+ * would be stamped as the PILL's height, and through `composerShellEnds` it
+ * inflated the composer for every later state (the keyboard-height empty panel
+ * after Send); the mirror case (a pill-shaped measurement stamped into the
+ * card) shrank the card under its own controls row. The two forms are disjoint
+ * by construction — the card is never under its two-row floor, the resting
+ * form is never over its one row plus its extras and dictation block — so a
+ * height that cannot belong to the mounted form is a STALE delivery of the
+ * other form's layout and must be dropped, not stamped.
+ */
+export const seedFitsForm = (input: {
+	expanded: boolean;
+	height: number;
+	floor?: number;
+	scale?: number;
+	extrasHeight?: number;
+	dictationHeight?: number;
+	transcriptCollapsed?: boolean;
+}): boolean => {
+	if (input.expanded)
+		return (
+			input.height >=
+			expandedContentFloor(input.floor, input.transcriptCollapsed === true) -
+				SEED_FORM_SLACK_PT
+		);
+	return (
+		input.height <=
+		collapsedContentCeiling({
+			floor: input.floor,
+			scale: input.scale,
+			extrasHeight: input.extrasHeight,
+			dictationHeight: input.dictationHeight,
+		})
+	);
+};
 
 /**
  * The shell's two ends from the measured seeds and the platform floor.
@@ -291,7 +341,7 @@ export const seedsAfterFlip = (
  * - `target`: the expanded card's painted height, never under the record's two
  *   rows (`composerPaintedHeight(true, floor)`) and never under `base`. The
  *   FLOOR is what keeps a pill-shaped measurement that landed in the expanded
- *   bucket (`seedsAfterFlip`) from shrinking the card under its controls row:
+ *   bucket (`seedFitsForm`) from shrinking the card under its controls row:
  *   the card's two rows are a fact about the form, not a measurement.
  */
 export const composerShellEnds = (
