@@ -104,6 +104,7 @@ vi.mock("@/ui/appearance", () => ({
 }));
 vi.mock("@/ui/direction", () => ({
 	useIsRTL: () => false,
+	useDirection: () => "ltr",
 	LTR_TEXT: {},
 	TEXT_END_CLASS: "",
 }));

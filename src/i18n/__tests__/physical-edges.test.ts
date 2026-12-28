@@ -303,6 +303,13 @@ const ALLOWLIST: {
 		reason:
 			"the dictation clock's per-platform trailing alignment: web needs the physical flip, native must not have it",
 	},
+	{
+		file: "src/features/session/components/inline-ui-preview.tsx",
+		token: "textAlign literal",
+		count: 1,
+		reason:
+			"timeline text and textColumns alignment to PAGE inline-start while dir/writingDirection stay unset (natural per-value bidi base): web needs explicit physical text-align so dir=auto start does not align numeric dates away from the rail; native textAlign left swaps under RTL layout to land on inline-start",
+	},
 	/* The dock's animated side margin (review W2). Reanimated's web driver writes an
 	 * animated style STRAIGHT through react-native-web's `createReactDOMStyle`, which
 	 * skips the `start`/`end`/`marginStart` map its static styles get (measured:

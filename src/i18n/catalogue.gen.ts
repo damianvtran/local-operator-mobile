@@ -1601,6 +1601,10 @@ export type CatalogueKey =
 	| "mobile.session.subagent_open_short"
 	| "mobile.session.subagent_split.close"
 	| "mobile.session.subagents_hint"
+	| "mobile.session.timeline_data"
+	| "mobile.session.timeline_date"
+	| "mobile.session.timeline_details"
+	| "mobile.session.timeline_event"
 	| "mobile.session.todos.more"
 	| "mobile.session.todos.progress"
 	| "mobile.session.todos.status"
@@ -3603,6 +3607,10 @@ export type NoParamKey =
 	| "mobile.session.subagent_open_short"
 	| "mobile.session.subagent_split.close"
 	| "mobile.session.subagents_hint"
+	| "mobile.session.timeline_data"
+	| "mobile.session.timeline_date"
+	| "mobile.session.timeline_details"
+	| "mobile.session.timeline_event"
 	| "mobile.session.user_message.show_less"
 	| "mobile.session.user_message.show_more"
 	| "mobile.session.video.title_fallback"
@@ -5732,6 +5740,10 @@ export type MessageParams = {
 	"mobile.session.subagent_open_short": NoParams;
 	"mobile.session.subagent_split.close": NoParams;
 	"mobile.session.subagents_hint": NoParams;
+	"mobile.session.timeline_data": NoParams;
+	"mobile.session.timeline_date": NoParams;
+	"mobile.session.timeline_details": NoParams;
+	"mobile.session.timeline_event": NoParams;
 	"mobile.session.todos.more": { count: string | number };
 	"mobile.session.todos.progress": { closed: string | number; total: number };
 	"mobile.session.todos.status": { status: string };
@@ -8036,6 +8048,10 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.subagent_open_short": "open",
 	"mobile.session.subagent_split.close": "Close the subagent pane",
 	"mobile.session.subagents_hint": "Show the subagents",
+	"mobile.session.timeline_data": "Timeline data",
+	"mobile.session.timeline_date": "Date",
+	"mobile.session.timeline_details": "Details",
+	"mobile.session.timeline_event": "Event",
 	"mobile.session.todos.more": "Show {count} more",
 	"mobile.session.todos.progress": "{closed}/{total, plural, one {# to-do} other {# to-dos}}",
 	"mobile.session.todos.status": "{status, select, pending {Pending} running {In progress} paused {Paused} done {Done} blocked {Blocked} dropped {Dropped} other {Pending}}",
@@ -10325,6 +10341,10 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.subagent_open_short": { role: "button", note: "Visible text of the small control on a subagent's message in the transcript that opens that subagent's own view; screen readers hear mobile.session.subagent_open instead. Shown in lower case beside quiet meta text: keep it one short word, lower case where the script has case, no final full stop." },
 	"mobile.session.subagent_split.close": { role: "button", note: "Accessibility label of the control that closes the side-by-side subagent pane on a tablet and returns to the conversation alone." },
 	"mobile.session.subagents_hint": { role: "help", note: "Accessibility hint of the control that reveals the subagents list; read after its name, never drawn. Imperative, no final full stop." },
+	"mobile.session.timeline_data": { role: "button", note: "Disclosure below a vertical timeline in an assistant reply. Opens and closes the timeline's events as a Date / Event / Details table. The button label stays the same and the expanded state is read separately. Short noun phrase, no final full stop." },
+	"mobile.session.timeline_date": { role: "meta", note: "First column header of the Timeline data disclosure table, above each event's authored date label (rendered verbatim, not parsed). One short word, not a chart axis label. No final full stop." },
+	"mobile.session.timeline_details": { role: "meta", note: "Third column header of the Timeline data disclosure table, above each event's longer description text (may be blank for an event with no description). One short word. No final full stop." },
+	"mobile.session.timeline_event": { role: "meta", note: "Second column header of the Timeline data disclosure table, above each event's short milestone or event name. One short word, not a calendar invitation. No final full stop." },
 	"mobile.session.todos.more": { role: "button", note: "Expands the in-progress plan. {count} is the number of hidden tasks." },
 	"mobile.session.todos.progress": { role: "meta", note: "Compact button beside the work summary that opens the plan. {closed} counts completed and dropped tasks; {total} counts all tasks. Keep the fraction visible." },
 	"mobile.session.todos.status": { role: "meta", note: "Task state announced before the title by a screen reader. Blocked and Dropped are also visible beside the title. Paused means the agent stopped with this task unfinished." },
@@ -12628,6 +12648,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "فتح",
 		"mobile.session.subagent_split.close": "إغلاق لوحة الوكيل الفرعي",
 		"mobile.session.subagents_hint": "عرض الوكلاء الفرعيين",
+		"mobile.session.timeline_data": "بيانات الجدول الزمني",
+		"mobile.session.timeline_date": "التاريخ",
+		"mobile.session.timeline_details": "التفاصيل",
+		"mobile.session.timeline_event": "الحدث",
 		"mobile.session.todos.more": "عرض {count} أخرى",
 		"mobile.session.todos.progress": "المهام: {closed}/{total, plural, zero {#} one {#} two {#} few {#} many {#} other {#}}",
 		"mobile.session.todos.status": "{status, select, pending {معلّقة} running {قيد التنفيذ} paused {متوقفة مؤقتًا} done {منجزة} blocked {متوقفة لعائق} dropped {ملغاة} other {معلّقة}}",
@@ -14915,6 +14939,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "abrir",
 		"mobile.session.subagent_split.close": "Cerrar el panel del subagente",
 		"mobile.session.subagents_hint": "Mostrar los subagentes",
+		"mobile.session.timeline_data": "Datos de la cronología",
+		"mobile.session.timeline_date": "Fecha",
+		"mobile.session.timeline_details": "Detalles",
+		"mobile.session.timeline_event": "Evento",
 		"mobile.session.todos.more": "Mostrar {count} más",
 		"mobile.session.todos.progress": "{closed}/{total, plural, one {# tarea} many {# de tareas} other {# tareas}}",
 		"mobile.session.todos.status": "{status, select, pending {Pendiente} running {En curso} paused {En pausa} done {Completada} blocked {Bloqueada} dropped {Descartada} other {Pendiente}}",
@@ -17202,6 +17230,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "ouvrir",
 		"mobile.session.subagent_split.close": "Fermer le volet du sous-agent",
 		"mobile.session.subagents_hint": "Afficher les sous-agents",
+		"mobile.session.timeline_data": "Données de la chronologie",
+		"mobile.session.timeline_date": "Date",
+		"mobile.session.timeline_details": "Détails",
+		"mobile.session.timeline_event": "Événement",
 		"mobile.session.todos.more": "Afficher {count} de plus",
 		"mobile.session.todos.progress": "{closed}/{total, plural, one {# tâche} many {# de tâches} other {# tâches}}",
 		"mobile.session.todos.status": "{status, select, pending {En attente} running {En cours} paused {En pause} done {Terminée} blocked {Bloquée} dropped {Abandonnée} other {En attente}}",
@@ -19489,6 +19521,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "खोलें",
 		"mobile.session.subagent_split.close": "सबएजेंट पैनल बंद करें",
 		"mobile.session.subagents_hint": "उप-एजेंट दिखाएँ",
+		"mobile.session.timeline_data": "टाइमलाइन का डेटा",
+		"mobile.session.timeline_date": "तारीख़",
+		"mobile.session.timeline_details": "विवरण",
+		"mobile.session.timeline_event": "घटना",
 		"mobile.session.todos.more": "{count} और दिखाएँ",
 		"mobile.session.todos.progress": "{closed}/{total, plural, one {# कार्य} other {# कार्य}}",
 		"mobile.session.todos.status": "{status, select, pending {लंबित} running {जारी} paused {रुका हुआ} done {पूरा हुआ} blocked {अटका} dropped {छोड़ा गया} other {लंबित}}",
@@ -21776,6 +21812,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "열기",
 		"mobile.session.subagent_split.close": "하위 에이전트 창 닫기",
 		"mobile.session.subagents_hint": "하위 에이전트 표시",
+		"mobile.session.timeline_data": "타임라인 데이터",
+		"mobile.session.timeline_date": "날짜",
+		"mobile.session.timeline_details": "세부 정보",
+		"mobile.session.timeline_event": "이벤트",
 		"mobile.session.todos.more": "{count}개 더 보기",
 		"mobile.session.todos.progress": "할 일 {closed}/{total, plural, other {#개}}",
 		"mobile.session.todos.status": "{status, select, pending {대기 중} running {진행 중} paused {일시정지됨} done {완료됨} blocked {차단됨} dropped {취소됨} other {대기 중}}",
@@ -24063,6 +24103,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "abrir",
 		"mobile.session.subagent_split.close": "Fechar o painel do subagente",
 		"mobile.session.subagents_hint": "Mostrar os subagentes",
+		"mobile.session.timeline_data": "Dados da linha do tempo",
+		"mobile.session.timeline_date": "Data",
+		"mobile.session.timeline_details": "Detalhes",
+		"mobile.session.timeline_event": "Evento",
 		"mobile.session.todos.more": "Mostrar mais {count}",
 		"mobile.session.todos.progress": "{closed}/{total, plural, one {# tarefa} other {# tarefas}}",
 		"mobile.session.todos.status": "{status, select, pending {Pendente} running {Em andamento} paused {Pausada} done {Concluída} blocked {Bloqueada} dropped {Descartada} other {Pendente}}",
@@ -26350,6 +26394,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "открыть",
 		"mobile.session.subagent_split.close": "Закрыть панель субагента",
 		"mobile.session.subagents_hint": "Показать субагентов",
+		"mobile.session.timeline_data": "Данные хронологии",
+		"mobile.session.timeline_date": "Дата",
+		"mobile.session.timeline_details": "Подробности",
+		"mobile.session.timeline_event": "Событие",
 		"mobile.session.todos.more": "Показать ещё {count}",
 		"mobile.session.todos.progress": "{closed}/{total, plural, one {# задача} few {# задачи} many {# задач} other {# задачи}}",
 		"mobile.session.todos.status": "{status, select, pending {В ожидании} running {В работе} paused {Приостановлена} done {Выполнена} blocked {Заблокирована} dropped {Снята} other {В ожидании}}",
@@ -28637,6 +28685,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "відкрити",
 		"mobile.session.subagent_split.close": "Закрити панель субагента",
 		"mobile.session.subagents_hint": "Показати субагентів",
+		"mobile.session.timeline_data": "Дані часової шкали",
+		"mobile.session.timeline_date": "Дата",
+		"mobile.session.timeline_details": "Подробиці",
+		"mobile.session.timeline_event": "Подія",
 		"mobile.session.todos.more": "Показати ще {count}",
 		"mobile.session.todos.progress": "{closed}/{total, plural, one {# завдання} few {# завдання} many {# завдань} other {# завдання}}",
 		"mobile.session.todos.status": "{status, select, pending {Очікує} running {Виконується} paused {Призупинено} done {Виконано} blocked {Заблоковано} dropped {Скасовано} other {Очікує}}",
@@ -30924,6 +30976,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "کھولیں",
 		"mobile.session.subagent_split.close": "سب ایجنٹ پین بند کریں",
 		"mobile.session.subagents_hint": "ذیلی ایجنٹس دکھائیں",
+		"mobile.session.timeline_data": "ٹائم لائن کا ڈیٹا",
+		"mobile.session.timeline_date": "تاریخ",
+		"mobile.session.timeline_details": "تفصیلات",
+		"mobile.session.timeline_event": "واقعہ",
 		"mobile.session.todos.more": "مزید {count} دکھائیں",
 		"mobile.session.todos.progress": "{closed}/{total, plural, one {# کام} other {# کام}}",
 		"mobile.session.todos.status": "{status, select, pending {زیر التوا} running {جاری} paused {موقوف} done {مکمل} blocked {مسدود} dropped {چھوڑ دیا گیا} other {زیر التوا}}",
@@ -33211,6 +33267,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "mở",
 		"mobile.session.subagent_split.close": "Đóng ngăn tác tử con",
 		"mobile.session.subagents_hint": "Hiện các tác nhân con",
+		"mobile.session.timeline_data": "Dữ liệu dòng thời gian",
+		"mobile.session.timeline_date": "Ngày",
+		"mobile.session.timeline_details": "Chi tiết",
+		"mobile.session.timeline_event": "Sự kiện",
 		"mobile.session.todos.more": "Xem thêm {count} việc",
 		"mobile.session.todos.progress": "{closed}/{total, plural, other {# việc}}",
 		"mobile.session.todos.status": "{status, select, pending {Đang chờ} running {Đang làm} paused {Tạm dừng} done {Đã xong} blocked {Bị chặn} dropped {Đã bỏ} other {Đang chờ}}",
@@ -35498,6 +35558,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "打开",
 		"mobile.session.subagent_split.close": "关闭子代理面板",
 		"mobile.session.subagents_hint": "显示子智能体",
+		"mobile.session.timeline_data": "时间线数据",
+		"mobile.session.timeline_date": "日期",
+		"mobile.session.timeline_details": "详情",
+		"mobile.session.timeline_event": "事件",
 		"mobile.session.todos.more": "再显示{count}项",
 		"mobile.session.todos.progress": "{closed}/{total, plural, other {#项待办}}",
 		"mobile.session.todos.status": "{status, select, pending {待处理} running {进行中} paused {已暂停} done {已完成} blocked {受阻} dropped {已取消} other {待处理}}",
