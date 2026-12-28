@@ -1,0 +1,53 @@
+{
+	"schema": 1,
+	"receipt_kind": "translation-only; independent audit pending",
+	"instance": "165a4559de11",
+	"date": "2026-12-27",
+	"translator": {
+		"agent": "i18n-translator (lopdev translation pass; mobile.session timeline_* inline UI strings, session 165a4559de11)",
+		"session": "165a4559de11",
+		"model": "openrouter/moonshotai/kimi-k3.2-flash",
+		"fallback": "none observed"
+	},
+	"status": "translated-awaiting-independent-audit",
+	"scope_note": "Translator provenance receipt for the 4 mobile.session.timeline_* keys in 'ko', translated by i18n-translator session 165a4559de11 (model openrouter/moonshotai/kimi-k3.2-flash) and committed in fedf2ad69fcfa43f25d645b01e17afe19062dc57 on branch feat/inline-timeline. The translator did not commit i18n/receipts/ files itself; this receipt file was materialized by the independent i18n-auditor (session dff0206d4c29) strictly from the translator's provenance record /Users/damian/.local-operator/sessions/edb09c58a105/scratchpad/i18n/mobile-translator.json (verified byte-for-byte: all 44 claimed translation values equal on-disk catalogue values, glossary_sha256 and all 11 style_guides_sha256 match live core files, git numstat is 4/0 per target catalogue, en source and context unchanged, only fr timeline_date added to IDENTICAL_BY_DESIGN_JUDGED). Independent audit verdicts live in the separate timeline-inline-auditor-*.json receipts and i18n/audits/evidence/<locale>/mobile.session/timeline-dff0206d4c29/record.json, not here.",
+	"provenance_source": {
+		"path": "/Users/damian/.local-operator/sessions/edb09c58a105/scratchpad/i18n/mobile-translator.json",
+		"sha256": "0a011158b53f1c1c4061aaa3d225a7af6312f629f092d670e08a70bd728a9819",
+		"materialized_by_auditor_session": "dff0206d4c29",
+		"on_disk_values_match_provenance": true
+	},
+	"style_inputs": {
+		"repository": "local-operator",
+		"revision": "d5a825aba1ee994e608345d09a3123019758d678",
+		"worktree": "/Users/damian/local-operator/.worktrees/inline-timeline",
+		"glossary_sha256": "8953b08a9aab2366b0e3f63dc09ae969fc8918a6d38bccd9700d7d27ae9274a5",
+		"style_sha256": "db588fc0c2dfa19ce19d4d4bb2d93b99a5f1ac3e0061bec995420489ea035336",
+		"mobile_source_revision": "aaa8d4da",
+		"style_guide_path": "i18n/style-guides/ko.md",
+		"reference_sources": {
+			"core_relay_chart": {
+				"path": "local_operator/i18n/catalogues/ko/relay.chart.json",
+				"sha256": "113f64dcbb01ee6fcc35d918f72a03ee3899689ab2e07fa7626b663a3cb16995"
+			}
+		}
+	},
+	"namespaces": {
+		"mobile.session": {
+			"keys_translated_reviewed": [
+				"mobile.session.timeline_data",
+				"mobile.session.timeline_date",
+				"mobile.session.timeline_details",
+				"mobile.session.timeline_event"
+			],
+			"source_path": "src/i18n/catalogues/en/mobile.session.json",
+			"target_path": "src/i18n/catalogues/ko/mobile.session.json",
+			"context_path": "src/i18n/catalogues/en/mobile.session.context.json",
+			"sha256": {
+				"en": "c1d85aaf4139d5a83347f4744fe1255955b9f58476e73685dc50780a7ab416a8",
+				"ko": "aae4bd097f7a904ed75d5ae45d1c31854f30b98a6d503d545179b1dbd2db6376",
+				"context": "c22e487ae231ddbf94696504030e3c2d0c4c5548e8d3462d50883f6dcb41eedb"
+			}
+		}
+	}
+}

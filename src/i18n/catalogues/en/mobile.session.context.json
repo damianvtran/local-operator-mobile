@@ -59,6 +59,22 @@
 		"role": "button",
 		"note": "Disclosure below a chart in an assistant reply. Opens and closes the chart's exact values as a table. The button label stays the same and the expanded state is read separately. Short noun phrase, no final full stop."
 	},
+	"mobile.session.timeline_data": {
+		"role": "button",
+		"note": "Disclosure below a vertical timeline in an assistant reply. Opens and closes the timeline's events as a Date / Event / Details table. The button label stays the same and the expanded state is read separately. Short noun phrase, no final full stop."
+	},
+	"mobile.session.timeline_date": {
+		"role": "meta",
+		"note": "First column header of the Timeline data disclosure table, above each event's authored date label (rendered verbatim, not parsed). One short word, not a chart axis label. No final full stop."
+	},
+	"mobile.session.timeline_event": {
+		"role": "meta",
+		"note": "Second column header of the Timeline data disclosure table, above each event's short milestone or event name. One short word, not a calendar invitation. No final full stop."
+	},
+	"mobile.session.timeline_details": {
+		"role": "meta",
+		"note": "Third column header of the Timeline data disclosure table, above each event's longer description text (may be blank for an event with no description). One short word. No final full stop."
+	},
 	"mobile.session.status_tray.hint": {
 		"role": "help",
 		"note": "Accessibility hint read after the status tray's label. Describes what activating the tray opens; no final full stop. \"Subagents\" is a product term."
