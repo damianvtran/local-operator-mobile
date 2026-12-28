@@ -60,7 +60,7 @@
 	"mobile.sidebar.empty.no_route_headline": "No computer is connected yet.",
 	"mobile.sidebar.empty.no_route_next": "This app drives the sessions on your own computer, so it needs one first.",
 	"mobile.sidebar.empty.none_headline": "No sessions yet.",
-	"mobile.sidebar.empty.none_next": "A session is one conversation with the agent on your machine. Start one and it will appear here.",
+	"mobile.sidebar.empty.none_next": "A session is one conversation. Start one and it will appear here.",
 	"mobile.sidebar.row.on_device": "On {device}",
 	"mobile.sidebar.row_status.approval": "approval",
 	"mobile.sidebar.row_status.question": "question",
@@ -77,5 +77,11 @@
 	"mobile.sidebar.row_label.on_device": "on {device}",
 	"mobile.sidebar.row_label.open": "open",
 	"mobile.sidebar.row_label.join": "{first}, {second}",
-	"mobile.sidebar.updating": "Updating…"
+	"mobile.sidebar.updating": "Updating…",
+	"mobile.sidebar.empty.no_route_cloud_headline": "Your chats are on Radient Cloud",
+	"mobile.sidebar.empty.no_route_cloud_next": "Start a chat below, or connect a computer to run on your own machine.",
+	"mobile.sidebar.pin_toast_pinned": "Pinned.",
+	"mobile.sidebar.pin_toast_unpinned": "Unpinned.",
+	"mobile.sidebar.pin_error": "We could not update the pin. Try again.",
+	"mobile.sidebar.row.status_on_device": "{status} · {location}"
 }

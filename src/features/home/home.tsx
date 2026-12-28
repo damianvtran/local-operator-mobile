@@ -1,5 +1,6 @@
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
-import { Bell, BellDot } from "lucide-react-native";
+import * as WebBrowser from "expo-web-browser";
+import { Bell, BellDot, ChevronDown, Cloud, Gauge } from "lucide-react-native";
 import {
 	useCallback,
 	useEffect,
@@ -20,7 +21,11 @@ import {
 	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
+import {
+	type CloudComputeMode,
+	cloudRequestId,
+	isCloudError,
+} from "@/connection/cloud-client";
 import { radientMfaCopy } from "@/connection/radient-mfa-copy";
 import type { ModelEntry, SessionSummary } from "@/contracts";
 import { HeaderComputerChip } from "@/features/auth/computer-entry-points";
@@ -31,11 +36,40 @@ import {
 	useListState,
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
-import { homeNamedRefusal } from "@/features/auth/refusal";
+import {
+	homeNamedRefusal,
+	RADIENT_CONSOLE_BILLING_URL,
+} from "@/features/auth/refusal";
 import { SignInPanel } from "@/features/auth/sign-in-panel";
 import { TransientNotice } from "@/features/auth/transient-notice";
+import { cloudRefusalCopy } from "@/features/cloud-session/cloud-refusal";
+import {
+	cloudSummaryToSessionSummary,
+	isCloudListRow,
+} from "@/features/cloud-session/cloud-row-model";
+import {
+	cloudSessionListStore,
+	selectFencedCloudSummaries,
+} from "@/features/cloud-session/cloud-session-list";
+import { spotCapacityUnavailablePrompt } from "@/features/cloud-session/cloud-spot-notice";
+import { rateLineParams } from "@/features/cloud-target/cloud-capacity";
+import { CloudOnboardingCard } from "@/features/cloud-target/cloud-onboarding-card";
+import { CloudSpeedSheet } from "@/features/cloud-target/cloud-speed-sheet";
+import {
+	resolveUnsentHomeSend,
+	startCloudSessionFromPrompt,
+} from "@/features/cloud-target/cloud-start";
+import { useCloudTargetStore } from "@/features/cloud-target/cloud-target-store";
+import { CloudWorkspaceSheet } from "@/features/cloud-target/cloud-workspace-sheet";
+import { FallbackBanner } from "@/features/cloud-target/fallback-banner";
+import {
+	useCloudCapacity,
+	useCloudCapacitySlice,
+} from "@/features/cloud-target/use-cloud-capacity";
+import { useHomeCloudTarget } from "@/features/cloud-target/use-home-cloud-target";
 import { NOTICE_STACK_STYLE } from "@/features/home/composer-stack";
 import { NO_PRESS, pressAnswered } from "@/features/home/hero-focus";
+import { homeCloudSendGates } from "@/features/home/home-cloud-gates";
 import {
 	connectDisabledReason,
 	foldersReadFailed,
@@ -254,6 +288,12 @@ function ParkedEditor({
 			/>
 		</View>
 	);
+}
+
+function readCurrentCloudComputeMode(): CloudComputeMode {
+	const m = useCloudTargetStore.getState().machine;
+	const t = m.draftTarget ?? m.preferredNewChatTarget;
+	return t.kind === "cloud" ? t.computeMode : m.computeDefault;
 }
 
 export default function Home({
@@ -679,9 +719,15 @@ export default function Home({
 		const routeKey = openWorkListRef.current.openTopLevel(
 			sessionTargetOf(session),
 		);
-		listStore
-			.getState()
-			.beginDrawerVisit(session, routeKey, openWorkListRef.current.generation);
+		if (!isCloudListRow(session)) {
+			listStore
+				.getState()
+				.beginDrawerVisit(
+					session,
+					routeKey,
+					openWorkListRef.current.generation,
+				);
+		}
 	}, []);
 	const witnessRef = useRef(startup.witness);
 	witnessRef.current = startup.witness;
@@ -739,6 +785,134 @@ export default function Home({
 	const routed = route !== null;
 	const connected = routed && client !== null;
 	const offline = deviceOnline() === false;
+	const {
+		cloudAvailable,
+		capacity: cloudCapacity,
+		client: cloudClient,
+		refresh: refreshCloudCapacity,
+	} = useCloudCapacity();
+	const { radientAccountId, radientSignedIn } = useConnection();
+	const hasPairedComputer =
+		computers.length > 0 || savedTunnel !== null || route !== null;
+	const cloudDraftKey = startup.snapshot.sessionId ?? "home-new-draft";
+	const cloudTarget = useHomeCloudTarget(cloudDraftKey, hasPairedComputer);
+	const cloudTargetIsCloud = cloudTarget.isCloudTarget;
+	const {
+		cloudTargetReadyLocal,
+		localFallbackAtSend,
+		authBlocked,
+		canCloudStart,
+	} = homeCloudSendGates({
+		cloudTargetIsCloud,
+		cloudAvailable,
+		connected,
+		offline,
+		refusalKind: refusal?.kind ?? null,
+		imageCount: images.length,
+	});
+	const [cloudSpeedOpen, setCloudSpeedOpen] = useState(false);
+	const [cloudStarting, setCloudStarting] = useState(false);
+	const [cloudRefusal, setCloudRefusal] = useState<ReturnType<
+		typeof cloudRefusalCopy
+	> | null>(null);
+	const [cloudWorkspaceOpen, setCloudWorkspaceOpen] = useState(false);
+	const [cloudRepoUrl, setCloudRepoUrl] = useState("");
+	const [cloudModels, setCloudModels] = useState<ModelEntry[]>([]);
+	const [cloudModelsRead, setCloudModelsRead] =
+		useState<CatalogueRead>("loading");
+	const [cloudRefusalKind, setCloudRefusalKind] = useState("");
+	const [cloudRetryBusy, setCloudRetryBusy] = useState(false);
+	const [cloudRetryAt, setCloudRetryAt] = useState(0);
+	const [cloudRetryNow, setCloudRetryNow] = useState(() => Date.now());
+	const homeFastRate = rateLineParams(cloudCapacity, "fast");
+	const homeCapacityPrompt = spotCapacityUnavailablePrompt(
+		homeFastRate,
+		t("mobile.cloud_session.refusal.capacity_unavailable"),
+	);
+	const cloudChipInk = useTokenColor("ink");
+	const runCloudNowAction = cloudTarget.useCloudNow;
+	const cloudClientRef = useRef(cloudClient);
+	cloudClientRef.current = cloudClient;
+	const cloudAttemptRef = useRef<{
+		text: string;
+		mode: CloudComputeMode;
+		id: string;
+	} | null>(null);
+
+	// Radient Pass `/v1/models` for cloud Home model chip + picker (B1, M2).
+	useEffect(() => {
+		// Lazy on cloud drafts only: fetching `/v1/models` on local Home would fire
+		// an async setState later that breaks Home's zero-rerender-on-stream invariant.
+		if (!cloudTargetIsCloud || !radientSignedIn || !cloudAvailable) {
+			setCloudModels((prev) => (prev.length === 0 ? prev : []));
+			setCloudModelsRead((prev) => (prev === "loading" ? prev : "loading"));
+			return;
+		}
+		let cancelled = false;
+		setCloudModelsRead((prev) => (prev === "loading" ? prev : "loading"));
+		void cloudClientRef.current.listModels().then(
+			(rows) => {
+				if (cancelled) return;
+				const mapped: ModelEntry[] = rows.map((m) => {
+					const slash = m.selector.indexOf("/");
+					const provider = slash > 0 ? m.selector.slice(0, slash) : "radient";
+					const modelId = slash > 0 ? m.selector.slice(slash + 1) : m.selector;
+					return {
+						selector: m.selector,
+						provider,
+						model_id: modelId,
+						name: m.label || m.selector,
+						label: m.label || m.selector,
+					};
+				});
+				setCloudModels(mapped);
+				setCloudModelsRead(mapped.length > 0 ? "ready" : "failed");
+			},
+			() => {
+				if (!cancelled) setCloudModelsRead("failed");
+			},
+		);
+		return () => {
+			cancelled = true;
+		};
+	}, [cloudTargetIsCloud, radientSignedIn, cloudAvailable]);
+
+	// Fenced account cloud summaries on Home's work list (M8, M4).
+	const homeCloudAccountId =
+		radientSignedIn && radientAccountId !== null ? radientAccountId : null;
+	const homeCloudSummaries = cloudSessionListStore((s) =>
+		selectFencedCloudSummaries(s, {
+			cloudAvailable,
+			radientSignedIn,
+			cloudAccountId: homeCloudAccountId,
+		}),
+	);
+	useEffect(() => {
+		if (!cloudAvailable || homeCloudAccountId === null) return;
+		cloudSessionListStore.getState().setAccount(homeCloudAccountId);
+		void cloudSessionListStore
+			.getState()
+			.refresh(cloudClientRef.current, homeCloudAccountId);
+	}, [cloudAvailable, homeCloudAccountId]);
+	const homeCloudWorkRows = useMemo(
+		() => homeCloudSummaries.map(cloudSummaryToSessionSummary),
+		[homeCloudSummaries],
+	);
+
+	// Retry-After countdown ticker only while a retry window is still open.
+	useEffect(() => {
+		if (cloudRetryAt <= Date.now()) return;
+		const id = setInterval(() => {
+			const tNow = Date.now();
+			setCloudRetryNow(tNow);
+			if (tNow >= cloudRetryAt) clearInterval(id);
+		}, 500);
+		return () => clearInterval(id);
+	}, [cloudRetryAt]);
+	const pendingFallbackRef = useRef<{
+		text: string;
+		onAccepted?: () => void;
+	} | null>(null);
 	const viewport = useWindowDimensions();
 	/* Derived from the live route, not from `busy` alone: an attempt can publish
 	 *  the route and still be awaiting startup admission (`home-recovery.ts`). */
@@ -748,6 +922,7 @@ export default function Home({
 		connected,
 		offline,
 		refusal,
+		suppressConnectingForCloud: cloudTargetReadyLocal,
 	});
 	const namedRefusal = homeNamedRefusal(homeRecovery, refusal);
 	const signInPending = signInState.kind !== "idle";
@@ -767,6 +942,7 @@ export default function Home({
 				frameLive: liveFrameAt !== null,
 				stale: listStale,
 				sessions,
+				cloudSessions: homeCloudWorkRows,
 				scale: effectiveScale,
 				basis: sidebarView.basis,
 			}),
@@ -780,6 +956,7 @@ export default function Home({
 			liveFrameAt,
 			listStale,
 			sessions,
+			homeCloudWorkRows,
 			effectiveScale,
 			sidebarView.basis,
 		],
@@ -969,6 +1146,7 @@ export default function Home({
 			phase,
 			restoredAccount,
 			signInPending,
+			cloudAvailable,
 		});
 		if (landing !== null) router.replace(landing);
 	}, [
@@ -982,6 +1160,7 @@ export default function Home({
 		routed,
 		savedTunnel,
 		signInPending,
+		cloudAvailable,
 	]);
 
 	/* The inbox's own number, from the same frame (contract §5.4). Same absence
@@ -994,6 +1173,10 @@ export default function Home({
 		(source: AttachSource, via: PasteVia = "sheet") => {
 			const stale = () => source === "camera" && !ownsCamera();
 			if (stale()) return;
+			if (cloudTargetIsCloud || localFallbackAtSend) {
+				setComposerError(t("mobile.cloud_session.images.unsupported"));
+				return;
+			}
 			void (async () => {
 				const endAttach = attachLatch.begin();
 				setComposerError(null);
@@ -1027,7 +1210,13 @@ export default function Home({
 				}
 			})();
 		},
-		[attachLatch, ownsCamera, setImages],
+		[
+			attachLatch,
+			ownsCamera,
+			setImages,
+			cloudTargetIsCloud,
+			localFallbackAtSend,
+		],
 	);
 
 	/** Images pasted into the message field on a phone (`paste-image-field.tsx`):
@@ -1102,18 +1291,25 @@ export default function Home({
 					heldQueue,
 					draft,
 					imageCount: images.length,
+					connected: connected && !authBlocked && !offline,
+					canCloudStart,
 				}),
 				accessibilityLabel: starting ? "Queue message" : "Send message",
 			},
 			stopVisible: running,
-			sending: false,
+			sending: cloudStarting,
 			/* The home's start is not a send ↑ could finish. */
 			sendReady: false,
 			clearBlocked: false,
 			/* The one sentence the composer says when it cannot send: with nothing
 			 * connected there is nothing to send to. An empty draft is disabled for
 			 * the self-evident reason and says nothing. */
-			disabledReason: connected ? null : connectDisabledReason(),
+			disabledReason:
+				images.length > 0 && (cloudTargetIsCloud || localFallbackAtSend)
+					? t("mobile.cloud_session.images.unsupported")
+					: (connected || canCloudStart) && !authBlocked && !offline
+						? null
+						: connectDisabledReason(),
 			/* Home starts a session; there is no earlier send to queue behind. */
 			arm: false,
 			armed: false,
@@ -1132,6 +1328,12 @@ export default function Home({
 			language,
 			unconfirmed,
 			heldQueue,
+			canCloudStart,
+			authBlocked,
+			offline,
+			cloudTargetIsCloud,
+			localFallbackAtSend,
+			cloudStarting,
 		],
 	);
 
@@ -1143,17 +1345,45 @@ export default function Home({
 	 * catalogue could not be read" cannot collapse into the one `n/a` that reported a
 	 * silent failure as a connected session. */
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `t()` reads the locale live, so the memo must re-run (see above)
+	// On a cloud draft the model chip and sheet read Radient Pass `/v1/models`
+	// (falling back to server default cleanly while loading), never local daemon
+	// defaults; effort is withheld on cloud (not in `CreateCloudSessionRequest`).
+	const cloudDefaultModel = useMemo<ModelEntry | null>(() => {
+		if (cloudModels.length === 0) return null;
+		return (
+			cloudModels.find((m) => m.selector === catalogueDefault?.selector) ??
+			cloudModels[0] ??
+			null
+		);
+	}, [cloudModels, catalogueDefault]);
+	const runModels =
+		cloudTargetIsCloud && cloudModels.length > 0 ? cloudModels : models;
+	const runModelsRead: CatalogueRead = cloudTargetIsCloud
+		? cloudModelsRead
+		: modelsRead;
+	const runCatalogueDefault = useMemo(() => {
+		if (!cloudTargetIsCloud || cloudDefaultModel === null) {
+			return catalogueDefault;
+		}
+		return {
+			selector: cloudDefaultModel.selector,
+			provider: cloudDefaultModel.provider,
+			model_id: cloudDefaultModel.model_id,
+			effort: null,
+		};
+	}, [cloudTargetIsCloud, cloudDefaultModel, catalogueDefault]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: t() reads locale live
 	const runSettings = useMemo(
 		() =>
 			homeRunSettings({
 				sessionId: startup.snapshot.sessionId,
 				sessions: rawSessions,
-				connected,
-				modelsRead,
+				connected: cloudTargetIsCloud ? cloudAvailable : connected,
+				modelsRead: runModelsRead,
 				chosenModel,
 				chosenEffort,
-				models,
-				catalogueDefault,
+				models: runModels,
+				catalogueDefault: runCatalogueDefault,
 				offer,
 				defaultEffort,
 				projection: adoptedSettingsProjection,
@@ -1167,10 +1397,12 @@ export default function Home({
 			adoptedSettingsProjection,
 			chosenModel,
 			chosenEffort,
-			modelsRead,
+			runModelsRead,
+			cloudTargetIsCloud,
+			cloudAvailable,
 			connected,
-			models,
-			catalogueDefault,
+			runModels,
+			runCatalogueDefault,
 			offer,
 			defaultEffort,
 			startup.snapshot.sessionId,
@@ -1224,8 +1456,204 @@ export default function Home({
 	// The coordinator freezes the submitted bytes; later typing stays editable.
 	// `onAccepted` runs on admission only (a resting mic line ends there; see
 	// `home-dictation-send.ts`).
+	const executeCloudStart = async (
+		text: string,
+		computeMode: CloudComputeMode,
+		onAccepted?: () => void,
+	) => {
+		if (!cloudAvailable) return;
+		setCloudStarting(true);
+		setCloudRefusal(null);
+		setCloudRefusalKind("");
+		setComposerError(null);
+		try {
+			const tryAttempt = async (
+				mode: CloudComputeMode,
+				allowSpotSwitch: boolean,
+				spotSwitchedByClient = false,
+			): Promise<void> => {
+				const prev = cloudAttemptRef.current;
+				const clientRequestId =
+					prev !== null && prev.text === text && prev.mode === mode
+						? prev.id
+						: cloudRequestId();
+				cloudAttemptRef.current = { text, mode, id: clientRequestId };
+				const resolvedModel =
+					chosenModel?.selector ?? cloudDefaultModel?.selector;
+				try {
+					const created = await startCloudSessionFromPrompt({
+						client: cloudClientRef.current,
+						text,
+						computeMode: mode,
+						idleTimeoutSeconds: cloudTarget.idleTimeoutSeconds,
+						allowOnDemandFallback: cloudTarget.spotFallback,
+						...(resolvedModel ? { model: resolvedModel } : {}),
+						...(cloudRepoUrl !== "" ? { repoUrl: cloudRepoUrl } : {}),
+						clientRequestId,
+					});
+					cloudAttemptRef.current = null;
+					cloudTarget.markConversationStarted({
+						kind: "cloud",
+						computeMode: mode,
+					});
+					onAccepted?.();
+					modelSwitch.clear();
+					setDraft("");
+					setImages([]);
+					setComposerError(null);
+					setAttachNotice(null);
+					if (radientAccountId !== null) {
+						cloudSessionListStore.getState().setAccount(radientAccountId);
+						cloudSessionListStore.getState().upsertRow(radientAccountId, {
+							session_id: created.sessionId,
+							title: text.trim().slice(0, 80) || t("mobile.cloud_session.name"),
+							status: created.status,
+							compute_mode: created.computeMode,
+							created_at: Math.floor(Date.now() / 1000),
+							updated_at: Math.floor(Date.now() / 1000),
+						} as never);
+					}
+					if (ownsKeyboard.current) {
+						fieldRef.current?.blur();
+						Keyboard.dismiss();
+					}
+					// D4 explicit billing notice travels to the destination session
+					// screen (`spot.switched_notice`), never a Home-only imperative
+					// prompt unmounted by navigation (C16). Only a verified server
+					// rate is forwarded — null rate never fabricates a price.
+					const switchedToFast =
+						spotSwitchedByClient ||
+						(mode === "cheap" && created.computeMode === "fast");
+					const verifiedFastRate = rateLineParams(
+						useCloudCapacitySlice.getState().capacity ?? cloudCapacity,
+						"fast",
+					)?.rate;
+					router.push({
+						pathname: "/session/[id]",
+						params: {
+							id: created.sessionId,
+							cloud: "1",
+							requestedMode: computeMode,
+							...(switchedToFast
+								? {
+										spotSwitched: "1",
+										...(verifiedFastRate !== undefined
+											? { spotFallbackRate: verifiedFastRate }
+											: {}),
+									}
+								: {}),
+						},
+					});
+				} catch (cause) {
+					if (
+						allowSpotSwitch &&
+						cloudTarget.spotFallback &&
+						mode === "cheap" &&
+						isCloudError(cause) &&
+						(cause.kind === "capacity_unavailable" ||
+							cause.code === "capacity_unavailable" ||
+							cause.code === "spot_unavailable")
+					) {
+						// Explicit Settings opt-in (`Use Faster capacity if spot is full`):
+						// ONE bounded switch to Faster; destination session screen
+						// renders the past-tense `spot.switched_notice` once started.
+						cloudTarget.selectCloudForDraft("fast");
+						await tryAttempt("fast", false, true);
+						return;
+					}
+					const refusalCopy = cloudRefusalCopy(cause);
+					if (!refusalCopy.silent) {
+						setCloudRefusal(refusalCopy);
+						setCloudRefusalKind(isCloudError(cause) ? cause.kind : "");
+						setCloudRetryAt(
+							refusalCopy.retryAfterMs !== null && refusalCopy.retryAfterMs > 0
+								? Date.now() + refusalCopy.retryAfterMs
+								: 0,
+						);
+					}
+				}
+			};
+			await tryAttempt(computeMode, true);
+		} finally {
+			setCloudStarting(false);
+		}
+	};
+	const executeCloudStartRef = useRef(executeCloudStart);
+	executeCloudStartRef.current = executeCloudStart;
+	const liveHomeSendStateRef = useRef({
+		localConnected: connected,
+		cloudAvailable,
+	});
+	liveHomeSendStateRef.current = { localConnected: connected, cloudAvailable };
+
+	// Effect-driven auto-fallback start ONLY when cloudAvailable is still true
+	// and the prompt actually advanced to fallback_active (guarded, never a loop).
+	const fallbackPhase = cloudTarget.fallbackPrompt?.phase;
+	useEffect(() => {
+		if (
+			fallbackPhase !== "fallback_active" ||
+			pendingFallbackRef.current === null ||
+			!cloudAvailable
+		) {
+			return;
+		}
+		const pending = pendingFallbackRef.current;
+		pendingFallbackRef.current = null;
+		void executeCloudStartRef.current(
+			pending.text,
+			readCurrentCloudComputeMode(),
+			pending.onAccepted,
+		);
+	}, [fallbackPhase, cloudAvailable]);
+
 	const send = (onAccepted?: () => void) => {
+		if (cloudStarting) return;
 		if (modelSwitch.send(images.length > 0)) return;
+		// Off-switch: cloud start requires `cloudAvailable` right now; when cloud
+		// is disabled/unavailable a connected computer handles Send locally and
+		// `executeCloudStart` is NEVER called (Reviewer M5).
+		if ((cloudTargetIsCloud && cloudAvailable) || localFallbackAtSend) {
+			if (images.length > 0) {
+				setComposerError(t("mobile.cloud_session.images.unsupported"));
+				return;
+			}
+			const text = draft;
+			if (text.trim() === "") return;
+			if (cloudTargetIsCloud && cloudAvailable) {
+				void executeCloudStart(text, cloudTarget.computeMode, onAccepted);
+				return;
+			}
+			void (async () => {
+				setCloudStarting(true);
+				setComposerError(null);
+				setCloudRefusal(null);
+				try {
+					const decision = await resolveUnsentHomeSend({
+						draftKey: cloudDraftKey,
+						computerName: listLabel(computers, tunnelId, route),
+						localConnected: connected,
+						cloudAvailable,
+						isLocalConnected: () => liveHomeSendStateRef.current.localConnected,
+						isCloudAvailable: () => liveHomeSendStateRef.current.cloudAvailable,
+					});
+					if (decision.kind === "local") {
+						startup.send(() => onAccepted?.());
+						return;
+					}
+					if (decision.kind === "ask" || decision.kind === "keep_waiting") {
+						return;
+					}
+					await executeCloudStartRef.current(
+						text,
+						decision.computeMode,
+						onAccepted,
+					);
+				} finally {
+					setCloudStarting(false);
+				}
+			})();
+			return;
+		}
 		const firstSend =
 			startup.snapshot.sessionId === null &&
 			startup.snapshot.queue.length === 0 &&
@@ -1434,6 +1862,16 @@ export default function Home({
 						onConnect={() => router.push("/tunnels")}
 					/>
 				) : null}
+				<CloudOnboardingCard
+					visible={
+						homeRecovery === null &&
+						startup.snapshot.sessionId === null &&
+						!hasPairedComputer &&
+						cloudTargetIsCloud &&
+						!cloudTarget.connectComputerCardDismissed
+					}
+					onDismiss={cloudTarget.dismissConnectComputerCard}
+				/>
 				{startup.snapshot.sessionId ? (
 					<StartupTranscript
 						sessionId={startup.snapshot.sessionId}
@@ -1468,7 +1906,7 @@ export default function Home({
 						starting={starting}
 						focusRequest={heroFocus}
 						identity={
-							target.offered
+							!cloudTargetIsCloud && target.offered
 								? {
 										label: identity.label,
 										kind: chosenTarget?.kind ?? "default",
@@ -1496,6 +1934,176 @@ export default function Home({
 				keyboardShouldPersistTaps="handled"
 				testID={SURFACE.homeNoticeStack}
 			>
+				{cloudTarget.fallbackPrompt !== null &&
+				cloudAvailable &&
+				!(
+					cloudRefusal !== null &&
+					cloudTarget.fallbackPrompt.phase === "fallback_active"
+				) ? (
+					<View className="px-4 pt-2">
+						<FallbackBanner
+							prompt={cloudTarget.fallbackPrompt}
+							canUseNow={cloudTarget.canUseNow && cloudAvailable}
+							onUseNow={() => {
+								// Unified `Use Radient Cloud now`: starts the current draft
+								// immediately on explicit tap (no hidden ref race, M6).
+								if (
+									draft.trim() !== "" &&
+									!cloudStarting &&
+									images.length === 0
+								) {
+									void executeCloudStart(draft, "fast");
+									return;
+								}
+								runCloudNowAction();
+							}}
+							onWaitLocal={() => {
+								pendingFallbackRef.current = null;
+								cloudTarget.keepWaitingLocal();
+							}}
+							onSwitchToComputer={() => {
+								pendingFallbackRef.current = null;
+								cloudTarget.switchDraftToLocal();
+							}}
+							computerName={listLabel(computers, tunnelId, route)}
+							modeLabel={t("mobile.cloud_session.tier.faster_title")}
+							suppressedByRefusal={cloudRefusal !== null}
+							startingInFlight={cloudStarting}
+						/>
+					</View>
+				) : null}
+				{cloudRefusal !== null &&
+				!cloudRefusal.silent &&
+				cloudRefusal.message !== "" ? (
+					<View
+						accessibilityLiveRegion="polite"
+						className="mx-4 mt-2 gap-3 rounded-md border border-border-control bg-surface px-3 py-3"
+						testID={SURFACE.cloudHomeRefusal}
+					>
+						<Text className="text-body-sm text-ink">
+							{cloudRefusalKind === "capacity_unavailable"
+								? spotCapacityUnavailablePrompt(
+										homeFastRate,
+										cloudRefusal.message,
+									).body
+								: cloudRefusal.message}
+						</Text>
+						<View className="flex-row flex-wrap items-center gap-2">
+							{cloudRefusal.remedy === "add_credits" ||
+							cloudRefusal.remedy === "open_billing" ? (
+								<>
+									<Button
+										size="sm"
+										variant="primary"
+										label={
+											cloudRefusal.remedyLabel ??
+											t("mobile.cloud_session.remedy.add_credits")
+										}
+										onPress={() => {
+											void WebBrowser.openBrowserAsync(
+												RADIENT_CONSOLE_BILLING_URL,
+											);
+										}}
+										testID={CONTROL.cloudHomeRemedyAction}
+									/>
+									<Button
+										size="sm"
+										variant="quiet"
+										label={t("mobile.computers.setup.check_again")}
+										loading={cloudRetryBusy}
+										disabled={cloudRetryBusy}
+										onPress={() => {
+											if (cloudRetryBusy) return;
+											void (async () => {
+												setCloudRetryBusy(true);
+												try {
+													await refreshCloudCapacity(true);
+													const freshCap =
+														useCloudCapacitySlice.getState().capacity;
+													// Never blind-resend while still unfunded: keep draft
+													// and card until capacity says funded (M10, MINOR 4).
+													if (freshCap?.funded === true) {
+														setCloudRefusal(null);
+													}
+												} finally {
+													setCloudRetryBusy(false);
+												}
+											})();
+										}}
+										testID={CONTROL.cloudHomeRefusalCheckAgain}
+									/>
+								</>
+							) : cloudRefusal.remedy === "sign_in" ? (
+								<Button
+									size="sm"
+									variant="primary"
+									label={cloudRefusal.remedyLabel ?? t("mobile.signin.start")}
+									onPress={() => {
+										setCloudRefusal(null);
+										router.push("/welcome");
+									}}
+									testID={CONTROL.cloudHomeRemedyAction}
+								/>
+							) : cloudRefusal.remedy === "try_again" ? (
+								<Button
+									size="sm"
+									variant={
+										cloudRefusalKind === "capacity_unavailable" &&
+										homeFastRate === null
+											? "primary"
+											: "outline"
+									}
+									label={
+										cloudRefusal.remedyLabel ??
+										t("mobile.cloud_session.remedy.try_again")
+									}
+									loading={cloudRetryBusy}
+									disabled={cloudRetryBusy || cloudRetryAt > cloudRetryNow}
+									onPress={() => {
+										if (cloudRetryBusy || Date.now() < cloudRetryAt) return;
+										void (async () => {
+											setCloudRetryBusy(true);
+											try {
+												await refreshCloudCapacity(true);
+												const freshCap =
+													useCloudCapacitySlice.getState().capacity;
+												if (freshCap && freshCap.enabled !== true) return;
+												setCloudRefusal(null);
+												if (draft.trim() !== "") {
+													sendFromHome(voice, send);
+												}
+											} finally {
+												setCloudRetryBusy(false);
+											}
+										})();
+									}}
+									testID={CONTROL.cloudHomeRefusalCheckAgain}
+								/>
+							) : null}
+							{cloudRefusalKind === "capacity_unavailable" &&
+							homeFastRate !== null ? (
+								<Button
+									size="sm"
+									variant="primary"
+									label={t("mobile.cloud_session.spot.switch_fast")}
+									disabled={cloudStarting}
+									onPress={() => {
+										cloudTarget.selectCloudForDraft("fast");
+										setCloudRefusal(null);
+										if (
+											draft.trim() !== "" &&
+											cloudAvailable &&
+											!cloudStarting
+										) {
+											void executeCloudStart(draft, "fast");
+										}
+									}}
+									testID={CONTROL.cloudHomeSwitchFast}
+								/>
+							) : null}
+						</View>
+					</View>
+				) : null}
 				{startup.parked.map((owner) => (
 					<ParkedEditor
 						key={owner.snapshot().scope}
@@ -1646,6 +2254,54 @@ export default function Home({
 					</View>
 				) : null}
 			</ScrollView>
+			{cloudTargetIsCloud ? (
+				<View
+					className="flex-row flex-wrap items-center gap-2 px-4 pb-2"
+					testID={SURFACE.cloudHomeControls}
+				>
+					<Pressable
+						accessibilityRole={ROLE.button}
+						accessibilityLabel={
+							cloudRepoUrl !== ""
+								? t("mobile.sidebar.row_label.join", {
+										first: t("mobile.cloud_session.workspace.label"),
+										second: cloudRepoUrl.split("/").slice(-2).join("/"),
+									})
+								: t("mobile.cloud_session.workspace.label")
+						}
+						onPress={() => setCloudWorkspaceOpen(true)}
+						testID={CONTROL.cloudHomeWorkspaceChip}
+						style={{ minHeight: TOUCH_FLOOR }}
+						className="flex-row items-center gap-1.5 rounded-md border border-border-control px-3 py-1"
+					>
+						<Cloud size={16} color={cloudChipInk} aria-hidden />
+						<Text className="text-body-sm text-ink">
+							{t("mobile.cloud_session.workspace.label")}
+						</Text>
+						<ChevronDown size={14} color={cloudChipInk} aria-hidden />
+					</Pressable>
+					<Pressable
+						accessibilityRole={ROLE.button}
+						accessibilityLabel={
+							cloudTarget.computeMode === "cheap"
+								? t("mobile.cloud_session.tier.cheaper_title")
+								: t("mobile.cloud_session.tier.faster_title")
+						}
+						onPress={() => setCloudSpeedOpen(true)}
+						testID={CONTROL.cloudHomeSpeedChip}
+						style={{ minHeight: TOUCH_FLOOR }}
+						className="flex-row items-center gap-1.5 rounded-md border border-border-control px-3 py-1"
+					>
+						<Gauge size={16} color={cloudChipInk} aria-hidden />
+						<Text className="text-body-sm text-ink">
+							{cloudTarget.computeMode === "cheap"
+								? t("mobile.cloud_session.tier.cheaper_title")
+								: t("mobile.cloud_session.tier.faster_title")}
+						</Text>
+						<ChevronDown size={14} color={cloudChipInk} aria-hidden />
+					</Pressable>
+				</View>
+			) : null}
 			<DrawerSwipeClaim>
 				<Composer
 					testID={SURFACE.homeComposer}
@@ -1710,14 +2366,14 @@ export default function Home({
 					 *  whether its icon fits or it waits in More (issue #325). Its
 					 *  sheet shows the full path, and the choices while they apply. */
 					folder={
-						startFolder !== null
-							? {
+						cloudTargetIsCloud || startFolder === null
+							? null
+							: {
 									...homeFolderControl(startFolder, folders),
 									editable: selectionEditable,
 									onPress: () => setPicker("folder"),
 									testID: CONTROL.homeFolderChip,
 								}
-							: null
 					}
 					bottomInset={insets.bottom}
 					modelChip={chips.model}
@@ -1728,18 +2384,20 @@ export default function Home({
 					 * becomes a spinner and reports busy (design D1). */
 					runSettingsPending={modelSwitch.modelPending}
 					identityRow={
-						adopted
-							? liveTeamPicker.row
-							: target.moreRow
-								? {
-										value: identity.label,
-										accessibilityLabel: t("mobile.home.identity.pill_label", {
-											target: identity.label,
-										}),
-										disabled: !connected,
-										onPress: () => setPicker("identity"),
-									}
-								: null
+						cloudTargetIsCloud
+							? null
+							: adopted
+								? liveTeamPicker.row
+								: target.moreRow
+									? {
+											value: identity.label,
+											accessibilityLabel: t("mobile.home.identity.pill_label", {
+												target: identity.label,
+											}),
+											disabled: !connected,
+											onPress: () => setPicker("identity"),
+										}
+									: null
 					}
 					/* No `skills` here on purpose: `$skill` autocomplete asks
 					 *  `GET /api/skills?session_id=`, and a new chat has no session id yet
@@ -1898,6 +2556,19 @@ export default function Home({
 					composerColumn
 				)}
 			</Screen>
+			<CloudSpeedSheet
+				visible={cloudSpeedOpen}
+				onClose={() => setCloudSpeedOpen(false)}
+				value={cloudTarget.computeMode}
+				onSelect={(mode) => cloudTarget.selectCloudForDraft(mode)}
+				capacity={cloudCapacity}
+			/>
+			<CloudWorkspaceSheet
+				visible={cloudWorkspaceOpen}
+				onClose={() => setCloudWorkspaceOpen(false)}
+				repoUrl={cloudRepoUrl === "" ? null : cloudRepoUrl}
+				onSelect={({ repoUrl }) => setCloudRepoUrl(repoUrl ?? "")}
+			/>
 
 			{/* The folder sheet and the run-settings sheet (issue #325: the folder,
 			 *  then the model and effort together — the relay's two kinds of run
@@ -1930,13 +2601,13 @@ export default function Home({
 				language={language}
 				summary={runSettingsSummary(chips.model, chips.effort ?? null)}
 				model={{
-					models,
+					models: runModels,
 					rows: runSettings.rows,
 					pendingSelector: modelSwitch.optimisticModel?.selector ?? null,
 					chosen: !adopted && chosenModel !== null,
 					pickDefaultAsModel: adopted,
-					loading: modelsRead === "loading",
-					failure: modelsRead === "failed" ? modelsReadFailed() : null,
+					loading: runModelsRead === "loading",
+					failure: runModelsRead === "failed" ? modelsReadFailed() : null,
 					onRetry: retryModels,
 					retrying: modelsSettled !== modelsAttempt,
 					onPick: (model) => {
@@ -1962,10 +2633,12 @@ export default function Home({
 					},
 				}}
 				effort={
-					runSettings.effort && {
-						...runSettings.effort,
-						onPick: (effort) => commit({ effort }),
-					}
+					cloudTargetIsCloud
+						? null
+						: runSettings.effort && {
+								...runSettings.effort,
+								onPick: (effort) => commit({ effort }),
+							}
 				}
 			/>
 			{liveTeamPicker.sheet}

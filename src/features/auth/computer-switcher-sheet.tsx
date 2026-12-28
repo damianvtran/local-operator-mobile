@@ -1,6 +1,6 @@
 import { useGlobalSearchParams, usePathname, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { Check, Laptop, Plus, Server } from "lucide-react-native";
+import { Check, Cloud, Laptop, Plus, Server } from "lucide-react-native";
 import {
 	createContext,
 	type ReactNode,
@@ -17,6 +17,7 @@ import { computerDisplayName, RADIENT_CONSOLE_TUNNELS_URL } from "@/connection";
 import type { SavedComputer } from "@/connection/saved-computers";
 import {
 	addComputerTarget,
+	cloudSwitcherReadySubtitle,
 	healthLabel,
 	type ProbeState,
 	pendingKeyFor,
@@ -43,6 +44,12 @@ import {
 	unhideRadientComputer,
 	unhideSavedComputer,
 } from "@/features/auth/tunnel-storage";
+import {
+	selectCloudNewChatTarget,
+	selectComputerNewChatTarget,
+	useCloudTargetStore,
+} from "@/features/cloud-target/cloud-target-store";
+import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
 import { t } from "@/i18n";
 import { CONTROL, REGION, ROLE, SURFACE, switcherRowIds } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -592,6 +599,17 @@ export function ComputerSwitcherSheet({
 	const tap = useCallback(
 		(row: SwitcherRow) => {
 			const action = switcherTap(row, slot);
+			if (
+				action.kind === "select-radient" ||
+				action.kind === "connect-custom" ||
+				(action.kind === "close" && row.active)
+			) {
+				// Tapping the active computer explicitly means new chats run here:
+				// clears a prior `preferredNewChatTarget = cloud` AND any per-draft
+				// cloud `draftTarget` override (switcherTap returns `close` on an
+				// already-connected Mac, which previously dead-ended back to local).
+				selectComputerNewChatTarget();
+			}
 			const pending = pendingKeyFor(action);
 			if (pending !== null) {
 				pendingRef.current = pending;
@@ -661,10 +679,33 @@ export function ComputerSwitcherSheet({
 
 	/* "No computers" is an answer, so it waits for the read (m1: the cleared
 	 *  snapshot would otherwise say it for a frame on every open). */
+	const { cloudAvailable } = useCloudCapacity();
+	const cloudGlyphInk = useTokenColor("ink");
+	const preferredTargetKind = useCloudTargetStore(
+		(s) => s.machine.preferredNewChatTarget.kind,
+	);
+	const computeDefault = useCloudTargetStore((s) => s.machine.computeDefault);
 	const empty =
 		loaded &&
 		sections.onPhone.length === 0 &&
-		sections.notConnected.length === 0;
+		sections.notConnected.length === 0 &&
+		!cloudAvailable;
+	const cloudSpeedLabel =
+		computeDefault === "cheap"
+			? t("mobile.cloud_session.tier.cheaper_title")
+			: t("mobile.cloud_session.tier.faster_title");
+	const cloudSubtitle = cloudSwitcherReadySubtitle(cloudSpeedLabel);
+	const cloudLabelWithStatus = t("mobile.sidebar.row_label.join", {
+		first: t("mobile.cloud_session.name"),
+		second: cloudSubtitle,
+	});
+	const cloudRowA11yLabel =
+		preferredTargetKind === "cloud"
+			? t("mobile.sidebar.row_label.join", {
+					first: cloudLabelWithStatus,
+					second: t("mobile.home.picker.badge_default"),
+				})
+			: cloudLabelWithStatus;
 
 	const addComputer = () => {
 		onClose();
@@ -746,6 +787,63 @@ export function ComputerSwitcherSheet({
 								onPress={() => tap(row)}
 							/>
 						))}
+					</View>
+				</View>
+			) : null}
+			{cloudAvailable ? (
+				<View className="mt-3" testID={SURFACE.switcherCloudSection}>
+					<View className="px-3">
+						<SectionHeader label={t("mobile.cloud_session.switcher.section")} />
+					</View>
+					<View className="gap-1">
+						<Pressable
+							accessibilityRole={ROLE.button}
+							accessibilityState={{ selected: preferredTargetKind === "cloud" }}
+							accessibilityLabel={cloudRowA11yLabel}
+							onPress={() => {
+								selectCloudNewChatTarget();
+								onClose();
+							}}
+							testID={CONTROL.switcherCloudRow}
+						>
+							{({ pressed }) => (
+								<View
+									className={cx(
+										ROW_CLASS,
+										"min-h-14 py-2",
+										preferredTargetKind === "cloud"
+											? "bg-row-selected"
+											: pressed
+												? "bg-row-hover"
+												: "bg-transparent",
+									)}
+									style={{ minHeight: TOUCH_FLOOR }}
+								>
+									<View className={GLYPH_CIRCLE} aria-hidden>
+										<Cloud size={16} color={cloudGlyphInk} />
+									</View>
+									<View className="min-w-0 flex-1 gap-0.5">
+										<Text
+											className="text-body-sm font-medium text-ink"
+											numberOfLines={1}
+										>
+											{t("mobile.cloud_session.name")}
+										</Text>
+										<Text
+											className="text-body-sm text-ink-muted"
+											numberOfLines={1}
+										>
+											{cloudSubtitle}
+										</Text>
+									</View>
+									{preferredTargetKind === "cloud" ? (
+										<Text className="shrink-0 text-meta text-ink-muted">
+											{t("mobile.home.picker.badge_default")}
+										</Text>
+									) : null}
+								</View>
+							)}
+						</Pressable>
 					</View>
 				</View>
 			) : null}

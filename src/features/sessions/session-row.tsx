@@ -4,6 +4,11 @@ import type { SessionSummary } from "@/contracts";
 import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { AgentListRow } from "@/features/agent-avatar/agent-avatar-view";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
+import {
+	bareCloudSessionId,
+	cloudStatusOf,
+	isCloudListRow,
+} from "@/features/cloud-session/cloud-row-model";
 import { useOutboxPhase } from "@/features/session/outbox";
 import {
 	attentionWord,
@@ -35,6 +40,8 @@ export type SessionRowProps = {
 	 *  no relative time, because "running" already is its time. */
 	section: string;
 	selected: boolean;
+	/** Current open session route id — highlights matching cloud rows by bare cloud id. */
+	selectedSessionId?: string;
 	/** The pane's minute clock, so relative times age without a frame. */
 	now: number;
 	/** The clock the row's time reads — the drawer's own `basis`, so the label
@@ -99,7 +106,8 @@ export const SessionRow = memo(function SessionRow({
 	session,
 	ephemeral = false,
 	section,
-	selected,
+	selected: selectedProp,
+	selectedSessionId,
 	now,
 	basis = "active",
 	reserveLeading,
@@ -124,7 +132,8 @@ export const SessionRow = memo(function SessionRow({
 	 *  value is unused on purpose — the subscription IS the fix (`useLocaleFrame`,
 	 *  connection-provider.tsx; proved by `session-row-locale-frame.test.tsx`). */
 	useLocaleFrame();
-	const remote = isRemoteRow(session);
+	const isCloud = isCloudListRow(session);
+	const remote = isRemoteRow(session) && !isCloud;
 	const busy = rowBusy(session);
 	const attention = sidebarAttention(session);
 	/* `showTags` is the drawer's option, and it gates BOTH the line and the
@@ -161,6 +170,11 @@ export const SessionRow = memo(function SessionRow({
 			</Text>
 		);
 	const tags = tagged ? tagAnnouncement(session.tags ?? []) : undefined;
+	const selected =
+		selectedProp ||
+		(selectedSessionId !== undefined &&
+			isCloudListRow(session) &&
+			bareCloudSessionId(session.session_id) === selectedSessionId);
 	return (
 		<AgentListRow
 			selected={selected}
@@ -172,7 +186,7 @@ export const SessionRow = memo(function SessionRow({
 			title={session.conversation_name.trim() || "untitled"}
 			titleLines={titleLines}
 			cwd={
-				remote || !showFolder
+				isCloud || remote || !showFolder
 					? undefined
 					: homeDirectory
 						? homeShortened(session.cwd, homeDirectory)
@@ -206,20 +220,32 @@ export const SessionRow = memo(function SessionRow({
 					: (session.subagents_running ?? 0) + (session.subagents_queued ?? 0)
 			}
 			remote={
-				remote
+				isCloud
 					? {
-							device: remoteDeviceLabel(session),
-							queuedQuestion: attention.peerQuestion,
-							reachable: session.reachable !== false,
+							kind: "cloud" as const,
+							device: t("mobile.cloud_session.name"),
+							statusLabel:
+								cloudStatusOf(session) === "provisioning"
+									? t("mobile.cloud_session.row.starting")
+									: undefined,
+							reachable: true,
 							indicatorTestID: remoteSessionRowId(session.session_id),
 						}
-					: undefined
+					: remote
+						? {
+								device: remoteDeviceLabel(session),
+								queuedQuestion: attention.peerQuestion,
+								reachable: session.reachable !== false,
+								indicatorTestID: remoteSessionRowId(session.session_id),
+							}
+						: undefined
 			}
 			onPress={() => onActivate(session)}
 			onPressIn={onPressIn ? () => onPressIn(session) : undefined}
 			onLongPress={onLongPress ? () => onLongPress(session) : undefined}
 			longPressAccessibilityHint={
-				onLongPress === undefined
+				// Cloud menu omits Tags, Move and Recall; never advertise them.
+				isCloud || onLongPress === undefined
 					? undefined
 					: remote
 						? t("mobile.remote_sessions.row_long_press_hint")

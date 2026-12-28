@@ -61,7 +61,7 @@
 	"mobile.sidebar.empty.no_route_headline": "연결된 컴퓨터가 아직 없어요.",
 	"mobile.sidebar.empty.no_route_next": "이 앱은 내 컴퓨터의 세션을 제어하므로 먼저 컴퓨터가 필요해요.",
 	"mobile.sidebar.empty.none_headline": "아직 세션이 없어요.",
-	"mobile.sidebar.empty.none_next": "세션은 내 컴퓨터에서 에이전트와 나누는 대화 하나예요. 새로 시작하면 여기에 표시돼요.",
+	"mobile.sidebar.empty.none_next": "세션은 하나의 대화입니다. 하나를 시작하면 여기에 표시됩니다.",
 	"mobile.sidebar.row.on_device": "기기: {device}",
 	"mobile.sidebar.row_status.approval": "승인",
 	"mobile.sidebar.row_status.question": "질문",
@@ -77,5 +77,11 @@
 	"mobile.sidebar.row_label.pinned": "고정됨",
 	"mobile.sidebar.row_label.on_device": "{device}에서",
 	"mobile.sidebar.row_label.open": "열려 있음",
-	"mobile.sidebar.row_label.join": "{first}, {second}"
+	"mobile.sidebar.row_label.join": "{first}, {second}",
+	"mobile.sidebar.empty.no_route_cloud_headline": "채팅이 Radient Cloud에 있어요",
+	"mobile.sidebar.empty.no_route_cloud_next": "아래에서 채팅을 시작하거나, 내 기기에서 실행하려면 컴퓨터를 연결하세요.",
+	"mobile.sidebar.pin_toast_pinned": "고정했습니다.",
+	"mobile.sidebar.pin_toast_unpinned": "고정을 해제했습니다.",
+	"mobile.sidebar.pin_error": "고정 상태를 업데이트하지 못했습니다. 다시 시도하세요.",
+	"mobile.sidebar.row.status_on_device": "{status} · {location}"
 }

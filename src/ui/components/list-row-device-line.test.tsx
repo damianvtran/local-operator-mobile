@@ -23,7 +23,7 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderFor, resetLocaleSource, setLocaleSource } from "@/i18n";
+import { renderFor, resetLocaleSource, setLocaleSource, t } from "@/i18n";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
 const host = vi.hoisted(() => ({
@@ -139,7 +139,10 @@ afterEach(async () => {
 
 /** Mounts the real row; `direction` wraps it in the app's DirectionProvider,
  *  as the root does for the active catalogue. */
-async function mountRemoteRow(direction?: "ltr" | "rtl"): Promise<void> {
+async function mountRemoteRow(
+	direction?: "ltr" | "rtl",
+	statusLabel?: string,
+): Promise<void> {
 	const row = createElement(ListRow, {
 		testID: "remote-row",
 		title: "Payments",
@@ -147,6 +150,7 @@ async function mountRemoteRow(direction?: "ltr" | "rtl"): Promise<void> {
 			device: DEVICE,
 			reachable: true,
 			indicatorTestID: INDICATOR,
+			...(statusLabel !== undefined ? { statusLabel } : {}),
 		},
 		onPress: () => undefined,
 	});
@@ -163,6 +167,9 @@ async function mountRemoteRow(direction?: "ltr" | "rtl"): Promise<void> {
 		),
 	);
 }
+
+const tDeviceLine = (device: string): string =>
+	t("mobile.sidebar.row.on_device", { device });
 
 const deviceLineBase = (): string[] =>
 	host.records
@@ -232,5 +239,42 @@ describe("a remote row's device line states the page's direction", () => {
 		await mountRemoteRow("ltr");
 		expect(deviceLineBase()).toEqual([]);
 		expect(deviceLine()).toEqual([`On ${DEVICE}`]);
+	});
+});
+
+describe("a remote row with a lifecycle status joins through ICU (C19)", () => {
+	afterEach(() => setLocaleSource(() => "en"));
+
+	it("renders status_on_device without hardcoded template concatenation", async () => {
+		setLocaleSource(() => "en");
+		await mountRemoteRow(undefined, "Starting…");
+		expect(deviceLine()).toEqual([
+			renderFor(
+				"mobile.sidebar.row.status_on_device",
+				{
+					status: "Starting…",
+					location: tDeviceLine(DEVICE),
+				},
+				"en",
+			),
+		]);
+	});
+
+	it("renders ar locale with its own ICU separator and never literal middle-dot template", async () => {
+		setLocaleSource(() => "ar");
+		await mountRemoteRow("rtl", "جاري البدء");
+		const expected = renderFor(
+			"mobile.sidebar.row.status_on_device",
+			{
+				status: "جاري البدء",
+				location: renderFor(
+					"mobile.sidebar.row.on_device",
+					{ device: DEVICE },
+					"ar",
+				),
+			},
+			"ar",
+		);
+		expect(deviceLine()).toEqual([expected]);
 	});
 });

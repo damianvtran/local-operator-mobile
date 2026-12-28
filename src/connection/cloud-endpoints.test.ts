@@ -1,0 +1,383 @@
+import { describe, expect, it, vi } from "vitest";
+import type { RelayError } from "@/relay/errors";
+import { createCloudClient } from "./cloud-client";
+import { createCloudEndpoints } from "./cloud-endpoints";
+
+const enc = new TextEncoder();
+const SESSION_DETAIL_RE = /\/sessions\/[^/]+$/;
+
+function sseResponse(
+	events: Array<{ event: string; data: unknown }>,
+	splits = 3,
+): Response {
+	const wire = events
+		.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`)
+		.join("");
+	const bytes = enc.encode(wire);
+	const stream = new ReadableStream<Uint8Array>({
+		start(controller) {
+			const step = Math.max(1, Math.floor(bytes.length / splits));
+			for (let i = 0; i < bytes.length; i += step) {
+				controller.enqueue(bytes.slice(i, i + step));
+			}
+			controller.close();
+		},
+	});
+	return new Response(stream, {
+		status: 200,
+		headers: { "content-type": "text/event-stream" },
+	});
+}
+
+const json = (result: unknown, status = 200, code?: string) =>
+	new Response(
+		JSON.stringify(
+			status < 300
+				? { msg: "ok", result }
+				: { code, msg: "SERVER PROSE SECRET" },
+		),
+		{ status, headers: { "content-type": "application/json" } },
+	);
+
+function mockCloudFetch(overrides?: {
+	onSteer?: () => Response;
+	streamFactory?: (call: number) => Response;
+}) {
+	const requests: Array<{
+		method: string;
+		url: string;
+		body: unknown;
+		auth?: string;
+	}> = [];
+	let streamCalls = 0;
+	const fetchImpl = vi.fn(
+		async (url: string | URL | Request, init?: RequestInit) => {
+			const u = String(url);
+			const pathname = new URL(u).pathname;
+			const method = init?.method ?? "GET";
+			const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+			const auth = (init?.headers as Record<string, string> | undefined)
+				?.authorization;
+			requests.push({ method, url: u, body, auth });
+
+			if (pathname.endsWith("/stream")) {
+				streamCalls += 1;
+				if (overrides?.streamFactory)
+					return overrides.streamFactory(streamCalls);
+				return sseResponse([]);
+			}
+			if (pathname.endsWith("/steer")) {
+				if (overrides?.onSteer) return overrides.onSteer();
+				return json(
+					{
+						accepted: true,
+						queued: false,
+						status: "running",
+						command_id: body.request_id,
+					},
+					202,
+				);
+			}
+			if (pathname.endsWith("/stop")) {
+				return json({ status: "running" });
+			}
+			if (pathname.endsWith("/history")) {
+				return json({
+					messages: [
+						{ id: "m1", role: "user", text: "hello" },
+						{ id: "m2", role: "assistant", text: "hi there" },
+					],
+					has_more: false,
+				});
+			}
+			if (pathname.includes("/v1/models")) {
+				return json({ data: [{ id: "anthropic/claude-sonnet-4" }] });
+			}
+			if (SESSION_DETAIL_RE.test(pathname)) {
+				return json({
+					session_id: pathname.split("/").pop(),
+					title: "Cloud chat",
+					status: "running",
+					compute_mode: "fast",
+				});
+			}
+			return json({});
+		},
+	);
+	return { fetchImpl, requests };
+}
+
+describe("cloud-endpoints RelayEndpoints adapter over /v1/remote-compute/cloud", () => {
+	it("prompt/steer map to POST /steer {text, request_id} with Bearer OAuth and never images", async () => {
+		const { fetchImpl, requests } = mockCloudFetch();
+		const client = createCloudClient({
+			accessToken: async () => "tok-oauth",
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		const ep = createCloudEndpoints(client);
+		const ack = await ep.command("s1", {
+			op: "prompt",
+			command_id: "11111111-1111-4111-8111-111111111111",
+			text: "ship it",
+		} as never);
+		expect(ack.ok).toBe(true);
+		const steerReq = requests.find((r) => r.url.endsWith("/steer"));
+		expect(steerReq?.method).toBe("POST");
+		expect(steerReq?.url).toBe(
+			"https://api.radienthq.com/v1/remote-compute/cloud/sessions/s1/steer",
+		);
+		expect(steerReq?.auth).toBe("Bearer tok-oauth");
+		expect(steerReq?.body).toEqual({
+			text: "ship it",
+			request_id: "11111111-1111-4111-8111-111111111111",
+		});
+	});
+
+	it("abort and cancel map to POST /stop {mode:'interrupt'} (never an /interrupt route)", async () => {
+		const { fetchImpl, requests } = mockCloudFetch();
+		const ep = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "tok",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		await ep.command("s2", { op: "abort" } as never);
+		await ep.command("s2", { op: "cancel" } as never);
+		const stopReqs = requests.filter((r) => r.url.endsWith("/stop"));
+		expect(stopReqs).toHaveLength(2);
+		expect(stopReqs[0]?.body).toEqual({ mode: "interrupt" });
+		expect(stopReqs[1]?.body).toEqual({ mode: "interrupt" });
+		expect(requests.some((r) => r.url.endsWith("/interrupt"))).toBe(false);
+	});
+
+	it("rejects image prompts with typed cloud_images_unsupported before network", async () => {
+		const { fetchImpl, requests } = mockCloudFetch();
+		const ep = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "tok",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		let caught: unknown = null;
+		try {
+			await ep.command("s1", {
+				op: "prompt",
+				command_id: "11111111-1111-4111-8111-111111111111",
+				text: "look",
+				images: [{ data: "aGVsbG8=", media_type: "image/png" }],
+			} as never);
+		} catch (e) {
+			caught = e;
+		}
+		expect(caught).not.toBeNull();
+		expect((caught as RelayError).code).toBe("cloud_images_unsupported");
+		expect(requests.some((r) => r.url.endsWith("/steer"))).toBe(false);
+	});
+
+	it("maps 402 insufficient_credits to RelayError status 402 with code and no raw server prose", async () => {
+		const { fetchImpl } = mockCloudFetch({
+			onSteer: () => json(null, 402, "insufficient_credits"),
+		});
+		const ep = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "tok",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		try {
+			await ep.command("s1", {
+				op: "prompt",
+				command_id: "11111111-1111-4111-8111-111111111111",
+				text: "hi",
+			} as never);
+			throw new Error("should have thrown");
+		} catch (e) {
+			const err = e as RelayError;
+			expect(err.status).toBe(402);
+			expect(err.code).toBe("insufficient_credits");
+			expect(err.envelope).toBe("clear");
+			expect(err.message).not.toContain("SERVER PROSE SECRET");
+		}
+	});
+
+	it("history returns schema-valid entries and photoUploadAvailable is false", async () => {
+		const { fetchImpl } = mockCloudFetch();
+		const ep = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "tok",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		const page = await ep.history("s1", { limit: 10 });
+		expect(page.entries).toHaveLength(2);
+		expect(page.entries[0]?.kind).toBe("user");
+		expect(page.entries[1]?.text).toBe("hi there");
+		expect(ep.photoUploadAvailable("s1")).toBe(false);
+	});
+
+	it("sessionStream parses chunked §5.1 snapshot/deltas with epoch fence and ignores other-epoch frames", async () => {
+		const { fetchImpl, requests } = mockCloudFetch({
+			streamFactory: () =>
+				sseResponse(
+					[
+						{
+							event: "snapshot",
+							data: {
+								type: "snapshot",
+								epoch: "epoch-A",
+								version: 1,
+								session: {
+									session_id: "cs9",
+									title: "Cloud chat",
+									status: "running",
+									compute_mode: "fast",
+								},
+								messages_tail: [
+									{ id: "a1", role: "assistant", text: "Hello 🚀" },
+								],
+								pending_queue: [],
+								billing: {},
+							},
+						},
+						{
+							event: "message",
+							data: {
+								type: "message_delta",
+								epoch: "epoch-A",
+								version: 2,
+								id: "a1",
+								delta_text: " world",
+							},
+						},
+						{
+							event: "message",
+							data: {
+								// Delta from a stale epoch must be dropped (RFC §5.1).
+								type: "message_delta",
+								epoch: "epoch-OLD",
+								version: 99,
+								id: "a1",
+								text: "STALE EPOCH TEXT",
+							},
+						},
+					],
+					11,
+				),
+		});
+		const ep = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "tok-sse",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		const frames: Array<{
+			kind: string;
+			data: {
+				version: number;
+				transcript: Array<{ id: string; text: string }>;
+				session_id: string;
+			};
+		}> = [];
+		const stream = ep.sessionStream("cs9", {
+			onFrame: (f) => {
+				if (f.kind === "projection") {
+					frames.push(f as (typeof frames)[number]);
+				}
+			},
+			onState: () => undefined,
+			onError: () => undefined,
+		});
+		stream.connection.start();
+		await new Promise((r) => setTimeout(r, 80));
+		stream.stop();
+
+		expect(
+			requests.some(
+				(r) =>
+					r.url.endsWith("/sessions/cs9/stream") && r.auth === "Bearer tok-sse",
+			),
+		).toBe(true);
+		expect(frames.length).toBeGreaterThanOrEqual(2);
+		for (let i = 1; i < frames.length; i += 1) {
+			const prev = frames[i - 1];
+			const curr = frames[i];
+			if (prev && curr)
+				expect(curr.data.version).toBeGreaterThan(prev.data.version);
+		}
+		for (const f of frames) {
+			expect(f.data.session_id).toBe("cs9");
+			expect(JSON.stringify(f.data)).not.toContain("STALE EPOCH TEXT");
+		}
+		const allText = JSON.stringify(frames.map((f) => f.data.transcript));
+		expect(allText).toContain("🚀");
+		expect(allText).toContain("world");
+	});
+
+	it("raw daemon `projection` SSE frames are re-stamped with cloud session_id and validated", async () => {
+		const { fetchImpl } = mockCloudFetch({
+			streamFactory: () =>
+				sseResponse(
+					[
+						{
+							event: "projection",
+							data: {
+								session_id: "daemon-internal-sid",
+								pid: 1234,
+								kind: "session",
+								conversation_name: "Daemon proj",
+								cwd: "/workspace",
+								model_label: "m",
+								model_selector: "p/m",
+								effort: "",
+								effort_ladder: [],
+								streaming: false,
+								activity: "",
+								activity_started_s: null,
+								stop_reason: "",
+								cut_off: false,
+								queued_count: 0,
+								ended: false,
+								degraded: false,
+								transcript: [],
+								todos: [],
+								subagents: [],
+								pending: null,
+								pending_count: 0,
+								usage: {},
+								cumulative_parent_cost: null,
+								child_costs: {},
+								subagent_cost: null,
+								subagent_cost_knowledge: null,
+								cost_knowledge: "unavailable",
+								context_tokens: null,
+								context_window: null,
+								context_is_estimate: null,
+								version: 1,
+								attention: {},
+							},
+						},
+					],
+					2,
+				),
+		});
+		const ep = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "tok",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		const seen: string[] = [];
+		const stream = ep.sessionStream("cs-daemon", {
+			onFrame: (f) => {
+				if (f.kind === "projection") seen.push(f.data.session_id);
+			},
+			onState: () => undefined,
+			onError: () => undefined,
+		});
+		stream.connection.start();
+		await new Promise((r) => setTimeout(r, 60));
+		stream.stop();
+		expect(seen.length).toBeGreaterThan(0);
+		expect(seen.every((id) => id === "cs-daemon")).toBe(true);
+	});
+});

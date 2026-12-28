@@ -86,3 +86,54 @@ describe("screen-owned sign-in handoff", () => {
 		).toMatchObject({ navigate: true, destination: "/" });
 	});
 });
+
+describe("signInPresentation cloudAvailable landing (P8, RFC §7.3 L453)", () => {
+	const done = {
+		initiated: true,
+		restoredAccount: true,
+		busy: false,
+		state: { kind: "idle" },
+	} as const;
+
+	it("lands on / (Home) when cloudAvailable is true even with no route, else /tunnels", () => {
+		expect(
+			signInPresentation({
+				...done,
+				routed: false,
+				cloudAvailable: true,
+			}),
+		).toMatchObject({ navigate: true, destination: "/" });
+		expect(
+			signInPresentation({
+				...done,
+				routed: false,
+				cloudAvailable: false,
+			}),
+		).toMatchObject({ navigate: true, destination: "/tunnels" });
+		expect(signInPresentation({ ...done, routed: false })).toMatchObject({
+			navigate: true,
+			destination: "/tunnels",
+		});
+	});
+
+	it("still requires initiated && restoredAccount && idle && !mfaRequired to navigate", () => {
+		expect(
+			signInPresentation({
+				initiated: false,
+				restoredAccount: true,
+				busy: false,
+				routed: false,
+				cloudAvailable: true,
+				state: { kind: "idle" },
+			}).navigate,
+		).toBe(false);
+		expect(
+			signInPresentation({
+				...done,
+				routed: false,
+				cloudAvailable: true,
+				mfaRequired: true,
+			}).navigate,
+		).toBe(false);
+	});
+});

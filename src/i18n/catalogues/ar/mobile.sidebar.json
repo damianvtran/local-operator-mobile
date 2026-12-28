@@ -61,7 +61,7 @@
 	"mobile.sidebar.empty.no_route_headline": "لا يوجد كمبيوتر متصل بعد.",
 	"mobile.sidebar.empty.no_route_next": "يدير هذا التطبيق الجلسات على كمبيوترك الخاص، لذا يحتاج إلى كمبيوتر أولًا.",
 	"mobile.sidebar.empty.none_headline": "لا توجد جلسات بعد.",
-	"mobile.sidebar.empty.none_next": "الجلسة هي محادثة واحدة مع الوكيل على جهازك. ابدأ واحدة وستظهر هنا.",
+	"mobile.sidebar.empty.none_next": "الجلسة هي محادثة واحدة. ابدأ واحدة وستظهر هنا.",
 	"mobile.sidebar.row.on_device": "على {device}",
 	"mobile.sidebar.row_status.approval": "موافقة",
 	"mobile.sidebar.row_status.question": "سؤال",
@@ -77,5 +77,11 @@
 	"mobile.sidebar.row_label.pinned": "مثبّتة",
 	"mobile.sidebar.row_label.on_device": "على {device}",
 	"mobile.sidebar.row_label.open": "مفتوحة",
-	"mobile.sidebar.row_label.join": "{first}، {second}"
+	"mobile.sidebar.row_label.join": "{first}، {second}",
+	"mobile.sidebar.empty.no_route_cloud_headline": "محادثاتك على Radient Cloud",
+	"mobile.sidebar.empty.no_route_cloud_next": "ابدأ محادثة أدناه، أو صِل جهاز كمبيوتر للتشغيل على جهازك الخاص.",
+	"mobile.sidebar.pin_toast_pinned": "تم التثبيت.",
+	"mobile.sidebar.pin_toast_unpinned": "تم إلغاء التثبيت.",
+	"mobile.sidebar.pin_error": "تعذّر تحديث التثبيت. حاول مرة أخرى.",
+	"mobile.sidebar.row.status_on_device": "{status}، {location}"
 }

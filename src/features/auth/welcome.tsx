@@ -6,6 +6,7 @@ import {
 	useConnectionState,
 } from "@/features/auth/connection-provider";
 import { SignInPanel } from "@/features/auth/sign-in-panel";
+import { useCloudAvailability } from "@/features/cloud-target/use-cloud-capacity";
 import { SampleWorkspace } from "@/features/sample/workspace";
 import { t } from "@/i18n";
 import { TeamBridgeEntry } from "@/team-bridge/navigation";
@@ -62,8 +63,10 @@ function WelcomeActions({ onExplore }: { onExplore: () => void }) {
 		signInDiagnostics,
 		restoredAccount,
 		busy,
+		radientSignedIn,
 	} = useConnection();
 	const routed = useConnectionState((state) => state.route !== null);
+	const cloudAvailable = useCloudAvailability();
 	const [initiated, setInitiated] = useState(false);
 	const start = () => {
 		setInitiated(true);
@@ -74,6 +77,7 @@ function WelcomeActions({ onExplore }: { onExplore: () => void }) {
 		restoredAccount,
 		busy,
 		routed,
+		cloudAvailable: radientSignedIn && cloudAvailable,
 		state: signInState,
 	});
 	/* Home when the sign-in opened the reader's computer, else Computers. */

@@ -8,6 +8,7 @@ import {
 } from "@/features/auth/connection-provider";
 import { leaveScreen } from "@/features/auth/leave-screen";
 import { SignInPanel } from "@/features/auth/sign-in-panel";
+import { useCloudAvailability } from "@/features/cloud-target/use-cloud-capacity";
 import { t } from "@/i18n";
 import { CONTROL, LIVE_REGION, ROLE, SCREEN } from "@/ui/a11y";
 import { BackButton } from "@/ui/components/back-button";
@@ -42,8 +43,10 @@ export default function SignIn() {
 		signInDiagnostics,
 		restoredAccount,
 		busy,
+		radientSignedIn,
 	} = useConnection();
 	const routed = useConnectionState((state) => state.route !== null);
+	const cloudAvailable = useCloudAvailability();
 	const mfaRequirement = useConnectionState((state) => state.mfaRequirement);
 	const mfaCopy = mfaRequirement ? radientMfaCopy(mfaRequirement) : null;
 	const [initiated, setInitiated] = useState(false);
@@ -56,6 +59,7 @@ export default function SignIn() {
 		restoredAccount,
 		busy,
 		routed,
+		cloudAvailable: radientSignedIn && cloudAvailable,
 		mfaRequired: mfaRequirement !== null,
 		state: signInState,
 	});

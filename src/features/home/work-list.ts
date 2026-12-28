@@ -34,6 +34,10 @@
  * not in this list.
  */
 import type { SessionSummary } from "@/contracts";
+import {
+	cloudRowSessionId,
+	isCloudListRow,
+} from "@/features/cloud-session/cloud-row-model";
 import { draftExistsFor, homeSuggestions } from "@/features/home/home-copy";
 import {
 	isRemoteRow,
@@ -101,8 +105,16 @@ const HOME_ENDED_VIEW: SidebarView = {
 };
 
 /** A row this list may show at all. */
+// Cloud rows (`cloud: true`, account-owned, locality !== "remote") belong on
+// Home's work list (RFC §7.2 L416). Mesh peer rows (`isRemoteRow`) stay excluded.
 const eligible = (session: SessionSummary): boolean =>
-	!isRemoteRow(session) && !isHiddenAsEnded(session, HOME_ENDED_VIEW);
+	(!isRemoteRow(session) || isCloudListRow(session)) &&
+	!isHiddenAsEnded(session, HOME_ENDED_VIEW);
+
+const rowDedupKey = (session: SessionSummary): string =>
+	isCloudListRow(session)
+		? cloudRowSessionId(session.session_id)
+		: session.session_id;
 
 export const workListFor = (
 	sessions: readonly SessionSummary[],
@@ -112,8 +124,9 @@ export const workListFor = (
 	// A session is listed once, whatever the frame carried.
 	const seen = new Set<string>();
 	const rows = sessions.filter((session) => {
-		if (!eligible(session) || seen.has(session.session_id)) return false;
-		seen.add(session.session_id);
+		const key = rowDedupKey(session);
+		if (!eligible(session) || seen.has(key)) return false;
+		seen.add(key);
 		return true;
 	});
 	// Home and the drawer share the exact `needsYouLane` predicate so the two
@@ -208,6 +221,9 @@ export type WorkListSlotInput = {
 	/** The list shows the last good frame, not a live one. */
 	stale: boolean;
 	sessions: readonly SessionSummary[];
+	/** Account cloud rows (live even with no local computer route). Optional so
+	 *  local-only callers and pinned local tests behave unchanged. */
+	cloudSessions?: readonly SessionSummary[];
 	scale: number;
 	basis?: SidebarBasis;
 };
@@ -220,12 +236,20 @@ export type WorkListSlotInput = {
  * the list steps away while the reader types.
  */
 export const workListSlot = (input: WorkListSlotInput): WorkListSlot => {
-	if (!input.connected || input.recovery) return { kind: "none" };
-	if (!input.frameLive || input.stale) return { kind: "none" };
+	const cloudRows = input.cloudSessions ?? [];
+	if (input.recovery) return { kind: "none" };
+	if (!input.connected && cloudRows.length === 0) return { kind: "none" };
+	if ((!input.frameLive || input.stale) && cloudRows.length === 0)
+		return { kind: "none" };
 	if (input.starting || input.editing || draftExistsFor(input.draft))
 		return { kind: "none" };
-	const list = workListFor(input.sessions, input.scale, input.basis);
+	const list = workListFor(
+		[...input.sessions, ...cloudRows],
+		input.scale,
+		input.basis,
+	);
 	if (workListRowCount(list) + list.rest > 0) return { kind: "list", list };
+	if (cloudRows.length > 0) return { kind: "none" };
 	// Brand new = this computer has never held a conversation. Only ended or
 	// remote rows is a returning reader with nothing to resume, not a new one.
 	if (input.sessions.length === 0)

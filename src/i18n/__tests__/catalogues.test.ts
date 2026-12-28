@@ -20,6 +20,8 @@ import asksContext from "@/i18n/catalogues/en/mobile.asks.context.json";
 import asks from "@/i18n/catalogues/en/mobile.asks.json";
 import chromeContext from "@/i18n/catalogues/en/mobile.chrome.context.json";
 import chrome from "@/i18n/catalogues/en/mobile.chrome.json";
+import cloudSessionContext from "@/i18n/catalogues/en/mobile.cloud_session.context.json";
+import cloudSession from "@/i18n/catalogues/en/mobile.cloud_session.json";
 import commonContext from "@/i18n/catalogues/en/mobile.common.context.json";
 import common from "@/i18n/catalogues/en/mobile.common.json";
 import communityContext from "@/i18n/catalogues/en/mobile.community.context.json";
@@ -471,7 +473,7 @@ const NAMESPACES = [
 		name: "mobile.sidebar",
 		messages: sidebar,
 		context: sidebarContext,
-		expected: 79, // +1 mobile.sidebar.updating (live fetching spinner pill in the drawer). feat/needs-you-section +9: section.needs_you/count/announcement/hint (4), row_status.error/urgent (2), row_label.urgent/error/pinned (3) (69 + 9 = 78). +1 section.unread (Yesterday reuses mobile.time.bucket.yesterday). fix/session-list-nav-polish +10: the row long-press menu (5) and the drawer's empty states (5) (58 + 10 = 68, counted over the merged en JSON). Sidebar tag view options (2026-11-22): +5 (group.tag, show_tags, show_tags_hint, section.untagged, tag_group.announcement) (53 + 5 = 58, counted over the en JSON). On-device slice +2: the remote row's device line (row.on_device) and the screen-reader label separator (row_label.join) (51 + 2 = 53, counted over the en JSON). O3-c +9: the row's five status words (row_status.*) and four screen-reader label fragments (row_label.*) (42 + 9 = 51, counted over the en JSON). O3-b +15: the Tags sheet and row tag announcement (10) and the row's new marker and plural counts (5) (27 + 15 = 42, counted over the en JSON). PR #275 +2: the conversation row's outbox lines, sending and stopped (25 + 2 = 27)
+		expected: 85, // +1 mobile.sidebar.updating (live fetching spinner pill in the drawer). feat/needs-you-section +9: section.needs_you/count/announcement/hint (4), row_status.error/urgent (2), row_label.urgent/error/pinned (3) (69 + 9 = 78). +1 section.unread (Yesterday reuses mobile.time.bucket.yesterday). fix/session-list-nav-polish +10: the row long-press menu (5) and the drawer's empty states (5) (58 + 10 = 68, counted over the merged en JSON). Sidebar tag view options (2026-11-22): +5 (group.tag, show_tags, show_tags_hint, section.untagged, tag_group.announcement) (53 + 5 = 58, counted over the en JSON). On-device slice +2: the remote row's device line (row.on_device) and the screen-reader label separator (row_label.join) (51 + 2 = 53, counted over the en JSON). O3-c +9: the row's five status words (row_status.*) and four screen-reader label fragments (row_label.*) (42 + 9 = 51, counted over the en JSON). O3-b +15: the Tags sheet and row tag announcement (10) and the row's new marker and plural counts (5) (27 + 15 = 42, counted over the en JSON). PR #275 +2: the conversation row's outbox lines, sending and stopped (25 + 2 = 27)
 	},
 	{
 		/* This app's own short chrome words the relay has no key for: the sidebar
@@ -492,6 +494,15 @@ const NAMESPACES = [
 		// +1 PR #586 review D1/D4: composer.run_settings_switching (the pending word
 		// on the run-settings control's name and the sheet's pending line) = 36.
 		expected: 36,
+	},
+	{
+		/* Radient Cloud mobile target, speed sheet, fallback, onboarding, sidebar,
+		 * settings and refusal copy (RFC §7.4 tables 3g/3h/3i/3j-mobile plus the
+		 * 3e mobile mirrors sleeping.label and spot.*). */
+		name: "mobile.cloud_session",
+		messages: cloudSession,
+		context: cloudSessionContext,
+		expected: 81,
 	},
 	{
 		/* The shared date/time words (O3-a): inbox and Team Bridge day buckets,
@@ -749,6 +760,10 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 > = {
 	en: {},
 	fr: {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
+		"mobile.cloud_session.settings.idle_option":
+			"French spells singular minute and plural minutes identically to English; the ICU plural arm keywords and {minutes} placeholder stay unchanged, so the wording is idiomatic French.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -916,10 +931,16 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
 		"mobile.places.duration_min":
 			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
+		"mobile.sidebar.row.status_on_device":
+			"Pure placeholder layout joining two already-localized phrases {status} and {location} with a middle dot separator; there are no English words to translate.",
 	},
 	/* Spanish preserves these placeholder-only templates: names and separators
 	 * have no English prose to translate. Each key remains explicitly listed. */
 	es: {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -988,8 +1009,14 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
 		"mobile.places.duration_min":
 			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
+		"mobile.sidebar.row.status_on_device":
+			"Pure placeholder layout joining two already-localized phrases {status} and {location} with a middle dot separator; there are no English words to translate.",
 	},
 	"zh-CN": {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -1029,8 +1056,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		"mobile.computers.setup.tui_label":
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the zh-CN audit accepted it as kept Latin (i18n/audits/evidence/zh-CN/m3-s2b2b-computers-setup/).",
 		...ISO_DATE_MASK("zh-CN", "o3b-zh-CN-50d18d"),
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
 	},
 	ru: {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -1083,8 +1114,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		/* M3 S2b-2b (set-up-a-computer screen): command-block labels kept as audited. */
 		"mobile.computers.setup.tui_label":
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the ru audit accepted it as kept Latin (i18n/audits/evidence/ru/m3-s2b2b-computers-setup/).",
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
 	},
 	vi: {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -1149,8 +1184,14 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		"mobile.computers.setup.terminal_label":
 			"Vietnamese developers say `Terminal`: a standard loanword, as the vi catalogue already keeps shell and loopback; the vi audit ruled terminal_label ACCEPT (i18n/audits/evidence/vi/m3-s2b2b-computers-setup/).",
 		...ISO_DATE_MASK("vi", "o3b-vi-a2593f"),
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
+		"mobile.sidebar.row.status_on_device":
+			"Pure placeholder layout joining two already-localized phrases {status} and {location} with a middle dot separator; there are no English words to translate.",
 	},
 	hi: {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -1203,8 +1244,14 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		/* M3 S2b-2b (set-up-a-computer screen): command-block labels kept as audited. */
 		"mobile.computers.setup.tui_label":
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the hi audit accepted it as kept Latin (i18n/audits/evidence/hi/m3-s2b2b-computers-setup/).",
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
+		"mobile.sidebar.row.status_on_device":
+			"Pure placeholder layout joining two already-localized phrases {status} and {location} with a middle dot separator; there are no English words to translate.",
 	},
 	ur: {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -1249,8 +1296,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		/* M3 S2b-2b (set-up-a-computer screen): command-block labels kept as audited. */
 		"mobile.computers.setup.tui_label":
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the ur audit accepted it as kept Latin (i18n/audits/evidence/ur/m3-s2b2b-computers-setup/).",
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
 	},
 	ar: {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -1297,8 +1348,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Pure placeholder/punctuation layout ({agent} ({owner})) with no prose words to translate; verified by native ar auditor.",
 		"mobile.team_bridge.title":
 			"Translator rationale, endorsed by independent native ar auditor: Product name Team Bridge kept verbatim",
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
 	},
 	ko: {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -1357,8 +1412,14 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Pure placeholder/punctuation layout ({agent} ({owner})) with no prose words to translate; verified by native ko auditor.",
 		"mobile.team_bridge.title":
 			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
+		"mobile.sidebar.row.status_on_device":
+			"Pure placeholder layout joining two already-localized phrases {status} and {location} with a middle dot separator; there are no English words to translate.",
 	},
 	pt: {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -1471,8 +1532,14 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"C14 house ICU duration unit template ({hours} h {minutes} min) shares abbreviated h/min symbols with English — no prose words",
 		"mobile.places.duration_min":
 			"C14 house ICU duration unit template ({count} min) shares abbreviated min unit symbol with English — no prose words",
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
+		"mobile.sidebar.row.status_on_device":
+			"Pure placeholder layout joining two already-localized phrases {status} and {location} with a middle dot separator; there are no English words to translate.",
 	},
 	uk: {
+		"mobile.cloud_session.name":
+			"Radient Cloud is the verbatim product brand name, kept untranslated in every locale per RFC §7.4 brand rule and en context note.",
 		"mobile.places.mode_duration":
 			"Template is only the two localized placeholders {mode} and {duration} joined by a middle dot — both arrive already translated (mobile.places.mode.* and duration_human), so there is no English word in the string.",
 		"mobile.places.rating_star":
@@ -1527,6 +1594,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Translator rationale, endorsed by independent native uk auditor: Pure placeholder format {agent} ({owner})",
 		"mobile.team_bridge.title":
 			"Translator rationale, endorsed by independent native uk auditor: Product-surface name Team Bridge kept Latin per uk.md product-name policy",
+		"mobile.cloud_session.workspace.repo_placeholder":
+			"Format example `owner/repo` is a pinned ASCII repository slug template with no prose words to translate; en context note asks to keep it unchanged.",
 	},
 };
 

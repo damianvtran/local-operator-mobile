@@ -9,6 +9,7 @@ import {
 import { SignInPanel } from "@/features/auth/sign-in-panel";
 import { signInPresentation } from "@/features/auth/sign-in-presentation";
 import { webRelayNameOverride } from "@/features/auth/web-relay-name";
+import { useCloudAvailability } from "@/features/cloud-target/use-cloud-capacity";
 import { t } from "@/i18n";
 import { CONTROL, ROLE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -104,11 +105,13 @@ export function AccountCard() {
 	}, [holdsWorkingRoute, startSignIn]);
 	/* Hooks run whether or not the button is shown: a successful sign-in flips
 	 * `radientSignedIn` (the button goes away) before the landing navigates. */
+	const cloudAvailable = useCloudAvailability();
 	const landing = signInPresentation({
 		initiated,
 		restoredAccount,
 		busy,
 		routed: route !== null,
+		cloudAvailable: radientSignedIn && cloudAvailable,
 		state: signInState,
 	});
 	useEffect(() => {

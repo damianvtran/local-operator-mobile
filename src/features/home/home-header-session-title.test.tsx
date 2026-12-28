@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installDomShim } from "@/testing/dom-shim";
 
+vi.mock("expo-web-browser", () => ({
+	openBrowserAsync: async () => ({}),
+}));
+
 /**
  * Home's adopted-session header on the REAL component tree: real `Home`, real
  * `StartupTranscript`, real `Screen`, real `SessionHealthControl` and real

@@ -61,7 +61,7 @@
 	"mobile.sidebar.empty.no_route_headline": "Компьютер пока не подключён.",
 	"mobile.sidebar.empty.no_route_next": "Приложение управляет сессиями на вашем собственном компьютере, поэтому сначала его нужно подключить.",
 	"mobile.sidebar.empty.none_headline": "Сессий пока нет.",
-	"mobile.sidebar.empty.none_next": "Сессия — это одна беседа с агентом на вашем компьютере. Начните новую, и она появится здесь.",
+	"mobile.sidebar.empty.none_next": "Сессия — это один разговор. Начните его, и он появится здесь.",
 	"mobile.sidebar.row.on_device": "На {device}",
 	"mobile.sidebar.row_status.approval": "одобрение",
 	"mobile.sidebar.row_status.question": "вопрос",
@@ -77,5 +77,11 @@
 	"mobile.sidebar.row_label.pinned": "закреплена",
 	"mobile.sidebar.row_label.on_device": "на {device}",
 	"mobile.sidebar.row_label.open": "открыта",
-	"mobile.sidebar.row_label.join": "{first}, {second}"
+	"mobile.sidebar.row_label.join": "{first}, {second}",
+	"mobile.sidebar.empty.no_route_cloud_headline": "Ваши чаты в Radient Cloud",
+	"mobile.sidebar.empty.no_route_cloud_next": "Начните чат ниже или подключите компьютер, чтобы запускать на своей машине.",
+	"mobile.sidebar.pin_toast_pinned": "Закреплено.",
+	"mobile.sidebar.pin_toast_unpinned": "Откреплено.",
+	"mobile.sidebar.pin_error": "Не удалось обновить закрепление. Попробуйте ещё раз.",
+	"mobile.sidebar.row.status_on_device": "{status}, {location}"
 }

@@ -3,19 +3,26 @@ import {
 	ArrowRightLeft,
 	CalendarClock,
 	ChevronRight,
+	CircleStop,
 	FolderKanban,
+	Gauge,
 	History,
 	Inbox,
 	Library,
 	type LucideIcon,
 	MessageSquare,
+	MessageSquarePlus,
+	Pencil,
 	Pin,
 	PinOff,
+	RotateCcw,
 	Search,
 	Settings,
 	SquarePen,
 	Tag,
+	Trash2,
 	X,
+	Zap,
 } from "lucide-react-native";
 import {
 	type ReactNode,
@@ -36,6 +43,10 @@ import {
 	type TextStyle,
 	View,
 } from "react-native";
+import {
+	type CloudComputeMode,
+	createCloudClient,
+} from "@/connection/cloud-client";
 import type { SessionSummary } from "@/contracts";
 import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { ROW_AVATAR_PT } from "@/features/agent-avatar/agent-avatar-view";
@@ -51,6 +62,23 @@ import {
 	useListState,
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
+import {
+	type CloudMenuActionKind,
+	type CloudMenuItem,
+	cloudMenuItems,
+	executeCloudMenuItem,
+} from "@/features/cloud-session/cloud-menu-model";
+import {
+	bareCloudSessionId,
+	cloudSummaryToSessionSummary,
+	isCloudListRow,
+} from "@/features/cloud-session/cloud-row-model";
+import {
+	cloudSessionListStore,
+	selectFencedCloudSummaries,
+} from "@/features/cloud-session/cloud-session-list";
+import { selectCloudNewChatTarget } from "@/features/cloud-target/cloud-target-store";
+import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
 import { libraryEnabled } from "@/features/library/library-model";
 import {
 	countLabel,
@@ -112,10 +140,19 @@ import { t } from "@/i18n";
 import { drawerRows } from "@/state/drawer-reads";
 import { useUiStore } from "@/state/ui-store";
 import { TeamBridgeEntry } from "@/team-bridge/navigation";
-import { CONTROL, EMPTY, REGION, ROLE, STATE_MARKER, SURFACE } from "@/ui/a11y";
+import {
+	CONTROL,
+	cloudMenuItemId,
+	EMPTY,
+	REGION,
+	ROLE,
+	STATE_MARKER,
+	SURFACE,
+} from "@/ui/a11y";
 import { useKeyboardAppearance, useTokenColor } from "@/ui/appearance";
 import { Badge } from "@/ui/components/badge";
 import { Banner } from "@/ui/components/banner";
+import { Button } from "@/ui/components/button";
 import { ConnectionPill } from "@/ui/components/connection-pill";
 import { EmptyState } from "@/ui/components/empty-state";
 import { IconButton } from "@/ui/components/icon-button";
@@ -653,10 +690,76 @@ export const ConversationsPane = ({
 	const generation = useListState((state) => state.connectionGeneration);
 	const rawSessions = useListState((state) => state.sessions);
 	const reads = useListState((state) => state.drawerReads);
-	const sessions = useMemo(
+	const localSessions = useMemo(
 		() => drawerRows(rawSessions, reads),
 		[rawSessions, reads],
 	);
+	const { radientAccountId, radientSignedIn, radientAccessToken } =
+		useConnection();
+	// Never bucket into a shared "radient-account" sentinel (Reviewer M4).
+	const cloudAccountId =
+		radientSignedIn && radientAccountId !== null ? radientAccountId : null;
+	const cloudClient = useMemo(() => {
+		const access = radientAccessToken;
+		return createCloudClient({ accessToken: (opts) => access(opts) });
+	}, [radientAccessToken]);
+	const { cloudAvailable } = useCloudCapacity();
+	const cloudSummaries = cloudSessionListStore((state) =>
+		selectFencedCloudSummaries(state, {
+			cloudAvailable,
+			radientSignedIn,
+			cloudAccountId,
+		}),
+	);
+	/* Cloud rows belong to the Radient account, never to one tunnel's listStore.
+	 * Merging before `arrangeSidebar` draws them in canonical sections (Pinned,
+	 * Running, Today, Yesterday) alongside local and mesh rows. Selector fence
+	 * above guarantees account B never renders account A rows on first commit.
+	 * Poll only while app is active (MINOR 5) and back off on persistent 401. */
+	useEffect(() => {
+		if (!radientSignedIn) {
+			cloudSessionListStore.getState().reset();
+			return;
+		}
+	}, [radientSignedIn]);
+	useEffect(() => {
+		if (!cloudAvailable || !radientSignedIn || cloudAccountId === null) return;
+		cloudSessionListStore.getState().setAccount(cloudAccountId);
+		void cloudSessionListStore.getState().refresh(cloudClient, cloudAccountId);
+		const appSub = AppState.addEventListener("change", (nextState) => {
+			if (
+				nextState === "active" &&
+				!cloudSessionListStore.getState().authFailed
+			) {
+				void cloudSessionListStore
+					.getState()
+					.refresh(cloudClient, cloudAccountId);
+			}
+		});
+		const timer = setInterval(() => {
+			if (
+				AppState.currentState === "background" ||
+				cloudSessionListStore.getState().authFailed
+			) {
+				return;
+			}
+			void cloudSessionListStore
+				.getState()
+				.refresh(cloudClient, cloudAccountId);
+		}, 20_000);
+		return () => {
+			appSub.remove();
+			clearInterval(timer);
+		};
+	}, [cloudAvailable, radientSignedIn, cloudAccountId, cloudClient]);
+	const sessions = useMemo(() => {
+		const local = localSessions.filter((row) => !isCloudListRow(row));
+		if (!cloudAvailable) return local;
+		return [
+			...local,
+			...cloudSummaries.map((summary) => cloudSummaryToSessionSummary(summary)),
+		];
+	}, [localSessions, cloudSummaries, cloudAvailable]);
 	const degraded = useListState((state) => state.degraded);
 	/* NARROW SUBSCRIPTIONS (perf audit P11). `frameCount` and `lastFrameAt`
 	 *  change on EVERY list frame, and subscribing to them re-rendered this
@@ -905,27 +1008,54 @@ export const ConversationsPane = ({
 	);
 
 	const togglePin = async (session: SessionSummary) => {
+		if (isCloudListRow(session)) {
+			if (cloudAccountId === null) return;
+			const sid = bareCloudSessionId(session.session_id);
+			try {
+				const result = await cloudClient.patchSession(sid, {
+					pinned: !session.pinned,
+				});
+				cloudSessionListStore.getState().upsertRow(cloudAccountId, result);
+				showToast(
+					result.pinned
+						? t("mobile.sidebar.pin_toast_pinned")
+						: t("mobile.sidebar.pin_toast_unpinned"),
+				);
+			} catch {
+				showToast(t("mobile.sidebar.pin_error"), "danger");
+			}
+			return;
+		}
 		const client = relay();
 		if (!client) return;
 		try {
 			/* The relay answers with the state it READ BACK, not the state asked
 			 * for, so the toast reports the relay's answer. */
 			const result = await client.pin(session.session_id, !session.pinned);
-			showToast(result.pinned ? "Pinned." : "Unpinned.");
+			showToast(
+				result.pinned
+					? t("mobile.sidebar.pin_toast_pinned")
+					: t("mobile.sidebar.pin_toast_unpinned"),
+			);
 			await refreshList();
 		} catch {
-			showToast("That did not stick. Try again.", "danger");
+			showToast(t("mobile.sidebar.pin_error"), "danger");
 		}
 	};
 
 	const openSession = (session: SessionSummary) => {
 		// Selecting the current chat is a dismissal, not a duplicate route that
 		// remounts its input. Other selections switch directly, without Home.
+		const rowRouteId = isCloudListRow(session)
+			? bareCloudSessionId(session.session_id)
+			: session.session_id;
 		const routeKey =
-			session.session_id === currentSessionId
+			rowRouteId === currentSessionId
 				? currentRouteKey(navigation)
 				: openTopLevel(sessionTargetOf(session));
-		listStore.getState().beginDrawerVisit(session, routeKey, generation);
+		if (!isCloudListRow(session)) {
+			listStore.getState().beginDrawerVisit(session, routeKey, generation);
+		}
 		onNavigate?.();
 	};
 
@@ -948,6 +1078,7 @@ export const ConversationsPane = ({
 		[],
 	);
 	const onRowPressIn = useCallback((session: SessionSummary) => {
+		if (isCloudListRow(session)) return;
 		prewarmSessionFromWarmCache(session.session_id);
 	}, []);
 	const onRowLongPress = useCallback((session: SessionSummary) => {
@@ -999,6 +1130,7 @@ export const ConversationsPane = ({
 					session={item.session}
 					section={item.section}
 					selected={item.session.session_id === currentSessionId}
+					selectedSessionId={currentSessionId}
 					now={now}
 					basis={sidebarView.basis}
 					reserveLeading={anyRowPictured}
@@ -1263,6 +1395,7 @@ export const ConversationsPane = ({
 					 *  the wrapper stops growing and the content flows naturally. */
 					<View className={largeText ? "flex-none px-4" : "flex-1 px-4"}>
 						<PaneEmpty
+							cloudAvailable={cloudAvailable}
 							emptiedByView={emptiedByView}
 							onResetView={() => setSidebarView(DEFAULT_SIDEBAR_VIEW)}
 							waiting={routed && waiting}
@@ -1308,62 +1441,85 @@ export const ConversationsPane = ({
 				 *  (round 3, R14). */
 				testID={SURFACE.sessionMenuSheet}
 			>
-				<View className="pb-4">
-					{/*
-					 * RECORDED, NOT FIXED (review round 4, U4): this sheet is the only route
-					 * to `Pin to the top`, and a held press is the only way to reach the
-					 * sheet — the row itself is a focusable button whose Enter opens the
-					 * session, and nothing advertises the hold. So the action has no
-					 * non-touch route today, for a keyboard or switch-control reader. The
-					 * follow-up is an accessibility action on the row (or a visible affordance
-					 * beside the timestamp), which is a pane-wide change rather than a fix to
-					 * this sheet; recorded here because the alternative is that the next
-					 * reader re-derives it from the frames.
-					 *
-					 * An ACTION LIST, not a button stack (`row-menu.ts`): `Open` was the
-					 * sheet's green primary although tapping the row already opens it, so
-					 * the loudest control was the one action the reader did not hold the
-					 * row for. Every entry is one quiet row now, and `Open` comes last,
-					 * after a hairline that separates the row's own actions from leaving.
-					 *
-					 * Move is the OTHER half of what a conversation's row can do: a local
-					 * row can only reach the move sheet from here, and a remote row opens
-					 * that sheet on a TAP and never sees this menu (pinning refuses an id
-					 * with no local folder, so a menu that offered it for a peer row would
-					 * offer a dead control).
-					 */}
-					{rowMenuActions({
-						pinned: menuTarget?.pinned === true,
-						tagsAssignable,
-					}).map((action) => (
-						<View key={action.key}>
-							{action.key === "open" ? (
-								<View className="mx-3 my-1 h-px bg-hairline" aria-hidden />
-							) : null}
-							<RowMenuItem
-								label={action.label}
-								testID={action.testID}
-								Icon={
-									action.key === "pin"
-										? menuTarget?.pinned
-											? PinOff
-											: Pin
-										: ROW_MENU_ICON[action.key]
-								}
-								ink={destinationInk}
-								onPress={() => {
-									const target = menuTarget;
-									setMenuTarget(null);
-									if (!target) return;
-									if (action.key === "pin") void togglePin(target);
-									else if (action.key === "move") setMoveTarget(target);
-									else if (action.key === "tags") setTagTarget(target);
-									else openSession(target);
-								}}
-							/>
-						</View>
-					))}
-				</View>
+				{menuTarget !== null && isCloudListRow(menuTarget) ? (
+					<CloudMenuBody
+						row={menuTarget}
+						accountId={cloudAccountId}
+						ink={destinationInk}
+						onClose={() => setMenuTarget(null)}
+						onOpen={() => openSession(menuTarget)}
+						onNewDraft={(mode) => {
+							selectCloudNewChatTarget(mode);
+							openTopLevel({ name: "index" });
+						}}
+						onToast={(msg, kind) => showToast(msg, kind)}
+						onRefresh={() =>
+							cloudAccountId === null
+								? Promise.resolve()
+								: cloudSessionListStore
+										.getState()
+										.refresh(cloudClient, cloudAccountId)
+						}
+						client={cloudClient}
+					/>
+				) : (
+					<View className="pb-4">
+						{/*
+						 * RECORDED, NOT FIXED (review round 4, U4): this sheet is the only route
+						 * to `Pin to the top`, and a held press is the only way to reach the
+						 * sheet — the row itself is a focusable button whose Enter opens the
+						 * session, and nothing advertises the hold. So the action has no
+						 * non-touch route today, for a keyboard or switch-control reader. The
+						 * follow-up is an accessibility action on the row (or a visible affordance
+						 * beside the timestamp), which is a pane-wide change rather than a fix to
+						 * this sheet; recorded here because the alternative is that the next
+						 * reader re-derives it from the frames.
+						 *
+						 * An ACTION LIST, not a button stack (`row-menu.ts`): `Open` was the
+						 * sheet's green primary although tapping the row already opens it, so
+						 * the loudest control was the one action the reader did not hold the
+						 * row for. Every entry is one quiet row now, and `Open` comes last,
+						 * after a hairline that separates the row's own actions from leaving.
+						 *
+						 * Move is the OTHER half of what a conversation's row can do: a local
+						 * row can only reach the move sheet from here, and a remote row opens
+						 * that sheet on a TAP and never sees this menu (pinning refuses an id
+						 * with no local folder, so a menu that offered it for a peer row would
+						 * offer a dead control).
+						 */}
+						{rowMenuActions({
+							pinned: menuTarget?.pinned === true,
+							tagsAssignable,
+						}).map((action) => (
+							<View key={action.key}>
+								{action.key === "open" ? (
+									<View className="mx-3 my-1 h-px bg-hairline" aria-hidden />
+								) : null}
+								<RowMenuItem
+									label={action.label}
+									testID={action.testID}
+									Icon={
+										action.key === "pin"
+											? menuTarget?.pinned
+												? PinOff
+												: Pin
+											: ROW_MENU_ICON[action.key]
+									}
+									ink={destinationInk}
+									onPress={() => {
+										const target = menuTarget;
+										setMenuTarget(null);
+										if (!target) return;
+										if (action.key === "pin") void togglePin(target);
+										else if (action.key === "move") setMoveTarget(target);
+										else if (action.key === "tags") setTagTarget(target);
+										else openSession(target);
+									}}
+								/>
+							</View>
+						))}
+					</View>
+				)}
 			</Sheet>
 
 			{/* The move/offload sheet, for whichever row asked for it — a remote row's
@@ -1586,6 +1742,7 @@ function buildItems(groups: readonly SidebarGroup[]): Item[] {
 const LOADING_ROW_KEYS = ["loading-0", "loading-1", "loading-2"] as const;
 
 const PaneEmpty = ({
+	cloudAvailable = false,
 	emptiedByView,
 	onResetView,
 	waiting,
@@ -1596,6 +1753,7 @@ const PaneEmpty = ({
 	onNew,
 	onConnect,
 }: {
+	cloudAvailable?: boolean;
 	emptiedByView: boolean;
 	onResetView: () => void;
 	waiting: boolean;
@@ -1661,6 +1819,22 @@ const PaneEmpty = ({
 		);
 	}
 	if (!hasRoute) {
+		// Cloud empty copy ONLY when canonical `cloudAvailable` is true; signed-out
+		// or non-cloud users keep `no_route_headline`/`no_route_next` unchanged.
+		if (cloudAvailable) {
+			return (
+				<EmptyState
+					headline={t("mobile.sidebar.empty.no_route_cloud_headline")}
+					next={t("mobile.sidebar.empty.no_route_cloud_next")}
+					action={{
+						label: t("mobile.chrome.new_chat"),
+						onPress: onNew,
+						testID: CONTROL.sessionsNewAction,
+					}}
+					testID={CONTROL.sessionsNoRoute}
+				/>
+			);
+		}
 		return (
 			<EmptyState
 				headline={t("mobile.sidebar.empty.no_route_headline")}
@@ -1685,5 +1859,257 @@ const PaneEmpty = ({
 			}}
 			testID={EMPTY.sessions}
 		/>
+	);
+};
+
+const cloudMenuIcon = (
+	item: CloudMenuItem,
+	row: SessionSummary,
+): LucideIcon => {
+	switch (item.key) {
+		case "pin":
+			return row.pinned === true ? PinOff : Pin;
+		case "try_again":
+			return RotateCcw;
+		case "switch_fast":
+			return Zap;
+		case "next_wake_cheap":
+		case "next_wake_fast":
+			return Gauge;
+		case "new_chat_cheap":
+		case "new_chat_fast":
+			return MessageSquarePlus;
+		case "rename":
+			return Pencil;
+		case "stop_turn":
+		case "cancel_start":
+			return CircleStop;
+		case "delete":
+			return Trash2;
+		case "open":
+			return MessageSquare;
+		default:
+			return SquarePen;
+	}
+};
+
+/** Long-press sheet body for a cloud row: no Move/Tags/Recall, exact cloud ops,
+ *  inline Rename + confirmed Delete, semantic icons, hairline before Open. */
+const CloudMenuBody = ({
+	row,
+	accountId,
+	ink,
+	onClose,
+	onOpen,
+	onNewDraft,
+	onToast,
+	onRefresh,
+	client,
+}: {
+	row: SessionSummary;
+	accountId: string | null;
+	ink: string;
+	onClose: () => void;
+	onOpen: () => void;
+	onNewDraft: (mode: CloudComputeMode) => void;
+	onToast: (msg: string, kind?: "danger") => void;
+	onRefresh: () => Promise<unknown>;
+	client: ReturnType<typeof createCloudClient>;
+}) => {
+	const items = cloudMenuItems(row);
+	const [busyKey, setBusyKey] = useState<string | null>(null);
+	const [renameOpen, setRenameOpen] = useState(false);
+	const [titleInput, setTitleInput] = useState(row.conversation_name);
+	const [confirmDelete, setConfirmDelete] = useState(false);
+	const placeholderColor = useTokenColor("ink-muted");
+	const sid = bareCloudSessionId(row.session_id);
+	const storeAccountId = accountId ?? "";
+
+	const runItem = async (
+		key: CloudMenuActionKind,
+		opts: { renameTitle?: string } = {},
+	) => {
+		if (busyKey !== null || accountId === null || accountId === "") return;
+		setBusyKey(key);
+		try {
+			const outcome = await executeCloudMenuItem(
+				sid,
+				row.pinned === true,
+				key,
+				{
+					client,
+					accountId: storeAccountId,
+					renameTitle: opts.renameTitle,
+					refreshList: onRefresh,
+					onSummaryChanged: () => {
+						void onRefresh();
+					},
+					onRefetchRow: async () => {
+						const summary = await client.getSession(sid);
+						if (accountId !== null) {
+							cloudSessionListStore.getState().upsertRow(accountId, summary);
+						}
+						return summary;
+					},
+				},
+			);
+			if (outcome.kind === "open_new_draft") {
+				onClose();
+				onNewDraft(outcome.computeMode);
+				return;
+			}
+			if (outcome.kind === "done") {
+				if (outcome.error === true) {
+					onToast(
+						outcome.toast ?? t("mobile.cloud_session.refusal.generic"),
+						"danger",
+					);
+					return;
+				}
+				if (outcome.toast) onToast(outcome.toast);
+				onClose();
+			}
+		} finally {
+			setBusyKey(null);
+		}
+	};
+
+	if (confirmDelete) {
+		return (
+			<View className="gap-3 px-3 py-3" testID={SURFACE.sessionMenuSheet}>
+				<Text className="text-body text-ink">
+					{t("mobile.cloud_session.delete_confirm.body")}
+				</Text>
+				<View className="flex-row flex-wrap gap-2">
+					<Button
+						size="sm"
+						variant="danger"
+						label={t("mobile.projects.detail.delete_confirm")}
+						loading={busyKey === "delete"}
+						disabled={busyKey !== null}
+						onPress={() => {
+							void runItem("delete");
+						}}
+						testID={cloudMenuItemId("delete")}
+					/>
+					<Button
+						size="sm"
+						variant="quiet"
+						label={t("mobile.common.cancel")}
+						disabled={busyKey !== null}
+						onPress={() => setConfirmDelete(false)}
+						testID={CONTROL.rowMenuCancel}
+					/>
+				</View>
+			</View>
+		);
+	}
+
+	if (renameOpen) {
+		return (
+			<View className="gap-3 px-3 py-3" testID={SURFACE.sessionMenuSheet}>
+				<TextInput
+					value={titleInput}
+					onChangeText={setTitleInput}
+					accessibilityLabel={t("mobile.cloud_session.menu.rename")}
+					placeholderTextColor={placeholderColor}
+					className="rounded-md border border-border-control bg-surface px-3 py-2 text-body text-ink"
+					style={{ minHeight: TOUCH_FLOOR }}
+					testID={CONTROL.cloudMenuRenameInput}
+				/>
+				<View className="flex-row flex-wrap gap-2">
+					<Button
+						size="sm"
+						variant="primary"
+						label={t("mobile.common.save")}
+						loading={busyKey === "rename"}
+						disabled={busyKey !== null || titleInput.trim() === ""}
+						onPress={() => {
+							void runItem("rename", {
+								renameTitle: titleInput.trim(),
+							});
+						}}
+						testID={cloudMenuItemId("rename")}
+					/>
+					<Button
+						size="sm"
+						variant="quiet"
+						label={t("mobile.common.cancel")}
+						disabled={busyKey !== null}
+						onPress={() => setRenameOpen(false)}
+						testID={CONTROL.rowMenuCancel}
+					/>
+				</View>
+			</View>
+		);
+	}
+
+	return (
+		<View className="pb-4">
+			{items.map((item, index) => {
+				const prev = index > 0 ? items[index - 1] : undefined;
+				const showGroup =
+					item.groupLabel !== undefined && item.groupLabel !== prev?.groupLabel;
+				const showDividerBeforeGroup =
+					item.groupLabel !== undefined &&
+					prev !== undefined &&
+					prev.groupLabel !== item.groupLabel &&
+					prev.groupLabel !== undefined;
+				const icon = cloudMenuIcon(item, row);
+				return (
+					<View key={item.key}>
+						{item.key === "open" || showDividerBeforeGroup ? (
+							<View className="mx-3 my-1 h-px bg-hairline" aria-hidden />
+						) : null}
+						{showGroup ? (
+							<View className="px-3 pt-2 pb-1">
+								<Text className="text-label font-medium text-ink-muted">
+									{item.groupLabel}
+								</Text>
+							</View>
+						) : null}
+						{item.groupLabel !== undefined ? (
+							<View className="rounded-md">
+								<RowMenuItem
+									label={item.label}
+									testID={cloudMenuItemId(item.key)}
+									Icon={icon}
+									ink={ink}
+									onPress={() => {
+										if (busyKey !== null) return;
+										void runItem(item.key);
+									}}
+								/>
+							</View>
+						) : (
+							<RowMenuItem
+								label={item.label}
+								testID={cloudMenuItemId(item.key)}
+								Icon={icon}
+								ink={ink}
+								onPress={() => {
+									if (busyKey !== null) return;
+									if (item.key === "open") {
+										onClose();
+										onOpen();
+										return;
+									}
+									if (item.key === "rename") {
+										setTitleInput(row.conversation_name);
+										setRenameOpen(true);
+										return;
+									}
+									if (item.key === "delete") {
+										setConfirmDelete(true);
+										return;
+									}
+									void runItem(item.key);
+								}}
+							/>
+						)}
+					</View>
+				);
+			})}
+		</View>
 	);
 };

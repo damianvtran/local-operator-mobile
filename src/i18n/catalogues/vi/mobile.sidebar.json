@@ -61,7 +61,7 @@
 	"mobile.sidebar.empty.no_route_headline": "Chưa có máy tính nào được kết nối.",
 	"mobile.sidebar.empty.no_route_next": "Ứng dụng này điều khiển các phiên trên máy tính của chính bạn, nên trước tiên cần có một máy tính.",
 	"mobile.sidebar.empty.none_headline": "Chưa có phiên nào.",
-	"mobile.sidebar.empty.none_next": "Mỗi phiên là một cuộc trò chuyện với tác nhân trên máy tính của bạn. Hãy bắt đầu một phiên và phiên đó sẽ xuất hiện ở đây.",
+	"mobile.sidebar.empty.none_next": "Một phiên là một cuộc trò chuyện. Hãy bắt đầu một phiên và nó sẽ xuất hiện ở đây.",
 	"mobile.sidebar.row.on_device": "Trên {device}",
 	"mobile.sidebar.row_status.approval": "phê duyệt",
 	"mobile.sidebar.row_status.question": "câu hỏi",
@@ -77,5 +77,11 @@
 	"mobile.sidebar.row_label.pinned": "đã ghim",
 	"mobile.sidebar.row_label.on_device": "trên {device}",
 	"mobile.sidebar.row_label.open": "đang xem",
-	"mobile.sidebar.row_label.join": "{first}, {second}"
+	"mobile.sidebar.row_label.join": "{first}, {second}",
+	"mobile.sidebar.empty.no_route_cloud_headline": "Các cuộc trò chuyện của bạn ở trên Radient Cloud",
+	"mobile.sidebar.empty.no_route_cloud_next": "Bắt đầu trò chuyện bên dưới, hoặc kết nối máy tính để chạy trên chính máy của bạn.",
+	"mobile.sidebar.pin_toast_pinned": "Đã ghim.",
+	"mobile.sidebar.pin_toast_unpinned": "Đã bỏ ghim.",
+	"mobile.sidebar.pin_error": "Không thể cập nhật ghim. Hãy thử lại.",
+	"mobile.sidebar.row.status_on_device": "{status} · {location}"
 }

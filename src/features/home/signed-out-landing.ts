@@ -35,6 +35,9 @@ export type SignedOutLandingInput = {
 	 *  cancel/failure panel (`signInState.kind !== "idle"`), so Home keeps
 	 *  progress and `?error=access_denied` copy instead of bouncing to `/welcome`. */
 	signInPending?: boolean;
+	/** Canonical cloud availability: a signed-in Radient account with cloud
+	 *  enabled stays on Home (`null`) rather than being pushed to `/tunnels`. */
+	cloudAvailable?: boolean;
 };
 
 /** The landing to `replace` to, or `null` to stay. Every term but `focused`
@@ -51,6 +54,7 @@ export function signedOutLanding(
 		input.savedTunnel === null &&
 		input.phase === "signed-out"
 	) {
+		if (input.restoredAccount && input.cloudAvailable) return null;
 		return input.restoredAccount ? "/tunnels" : "/welcome";
 	}
 	return null;

@@ -52,7 +52,34 @@ export type SessionControlPolicy = {
 export const sessionControlPolicy = (
 	capabilities: Capabilities | null | undefined,
 	remote: boolean,
+	cloud = false,
+	cloudCommandOps?: readonly string[],
 ): SessionControlPolicy => {
+	/* Cloud sessions run on the account's Radient Cloud runner through
+	 * `/cloud/sessions/:sid/steer` (prompt/steer FIFO) and `/stop` (`interrupt`).
+	 * Derive allowed ops from server `supported_command_ops` when published
+	 * (RFC §7.3 L431), falling back to the §5 v1 baseline prompt/steer/stop. */
+	if (cloud) {
+		const ops = new Set(
+			cloudCommandOps !== undefined && cloudCommandOps.length > 0
+				? cloudCommandOps
+				: ["prompt", "steer", "abort"],
+		);
+		return {
+			remote: false,
+			allows: (op) => {
+				if (op === "prompt") return ops.has("prompt");
+				if (op === "steer") return ops.has("steer");
+				if (op === "abort") {
+					return ops.has("abort") || ops.has("stop") || ops.has("interrupt");
+				}
+				if (op === "set_model") {
+					return ops.has("model") || ops.has("set_model");
+				}
+				return ops.has(op);
+			},
+		};
+	}
 	if (!remote) return { remote: false, allows: () => true };
 	const supported = new Set(
 		capabilities?.remote_sessions?.supported_command_ops ?? [],

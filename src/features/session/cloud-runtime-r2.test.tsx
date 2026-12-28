@@ -1,0 +1,343 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CloudError } from "@/connection/cloud-client";
+import { useCloudCapacitySlice } from "@/features/cloud-target/cloud-capacity-store";
+import { selectCloudNewChatTarget } from "@/features/cloud-target/cloud-target-store";
+import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
+import { useHomeCloudTarget } from "@/features/cloud-target/use-home-cloud-target";
+import { sessions } from "@/features/session/runtime";
+import { useSessionRuntime } from "@/features/session/use-session";
+import { installDomShim } from "@/testing/dom-shim";
+
+const h = vi.hoisted(() => ({
+	revision: 1,
+	accountId: "acct-1" as string | null,
+	signedIn: true,
+	phase: "live",
+	coldStartSettled: true,
+	openStream: null as
+		| null
+		| ((
+				sid: string,
+				opts: { signal?: AbortSignal },
+		  ) => Promise<{
+				reader: ReadableStreamDefaultReader<Uint8Array>;
+				release: () => Promise<void>;
+		  }>),
+	getSession: null as null | ((sid: string) => Promise<unknown>),
+	capacityFetch: null as null | ((...args: unknown[]) => Promise<void>),
+}));
+
+vi.mock("@/features/auth/connection-provider", () => {
+	const state = () => ({
+		route: { mode: "lan", baseUrl: "https://relay.invalid" },
+		phase: "live",
+		revision: h.revision,
+		tunnelId: null,
+		capabilities: {},
+		sessions: [],
+		liveFrameAt: null,
+	});
+	return {
+		useConnection: () => ({
+			coldStartSettled: h.coldStartSettled,
+			lastError: null,
+			radientSignedIn: h.signedIn,
+			radientAccountId: h.accountId,
+			radientAccessToken: async () => "tok-oauth",
+			relay: () => null,
+			route: null,
+		}),
+		useConnectionState: (sel: (s: unknown) => unknown) => sel(state()),
+		configStore: { getState: () => ({}), subscribe: () => () => {} },
+		connectionStore: {
+			getState: () => ({ phase: "signed-out" }),
+			subscribe: () => () => {},
+		},
+		listStore: {
+			getState: () => ({ liveFrameAt: null, capabilities: {}, sessions: [] }),
+			subscribe: () => () => {},
+		},
+		currentWarmScope: () => null,
+		useLocaleFrame: () => null,
+	};
+});
+
+vi.mock("@/connection/cloud-client", async (importOriginal) => {
+	const orig =
+		await importOriginal<typeof import("@/connection/cloud-client")>();
+	return {
+		...orig,
+		createCloudClient: (deps: Parameters<typeof orig.createCloudClient>[0]) => {
+			const base = orig.createCloudClient(deps);
+			return {
+				...base,
+				openStream: (sid: string, opts: { signal?: AbortSignal }) =>
+					h.openStream ? h.openStream(sid, opts) : base.openStream(sid, opts),
+				getSession: (sid: string, opts?: { signal?: AbortSignal }) =>
+					h.getSession
+						? (h.getSession(sid) as Promise<never>)
+						: base.getSession(sid, opts),
+			};
+		},
+	};
+});
+
+vi.mock(
+	"@/features/cloud-target/cloud-capacity-store",
+	async (importOriginal) => {
+		const orig =
+			await importOriginal<
+				typeof import("@/features/cloud-target/cloud-capacity-store")
+			>();
+		return {
+			...orig,
+			fetchCloudCapacityNow: (...args: unknown[]) =>
+				h.capacityFetch ? h.capacityFetch(...args) : Promise.resolve(),
+		};
+	},
+);
+
+vi.mock("react-native", () => ({
+	AppState: {
+		currentState: "active",
+		addEventListener: () => ({ remove: () => undefined }),
+	},
+	Platform: { OS: "web" },
+}));
+
+vi.mock("@/state/warm-sync", () => ({ warmSync: { view: () => () => {} } }));
+vi.mock("@/features/session/warm-store", () => ({
+	warmCache: { loadSession: async () => null },
+}));
+vi.mock("@/location/identity-transport", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/location/identity-transport")>()),
+	ensureLocationIdentityWarm: async () => ({}),
+}));
+vi.mock("expo-crypto", async () => ({
+	randomUUID: (await import("node:crypto")).randomUUID,
+}));
+
+const enc = new TextEncoder();
+
+function mountHook<T>(useIt: () => T) {
+	const dom = installDomShim();
+	const root = createRoot(dom.container as Element);
+	let current!: T;
+	const Probe = () => {
+		current = useIt();
+		return null;
+	};
+	return {
+		mount: async () => {
+			await act(async () => {
+				root.render(createElement(Probe));
+			});
+		},
+		rerender: async () => {
+			await act(async () => {
+				root.render(createElement(Probe));
+			});
+		},
+		read: () => current,
+		close: async () => {
+			await act(async () => root.unmount());
+			dom.dispose();
+		},
+	};
+}
+
+describe("P8 R2 mounted runtime & account-scope regressions (S-1, S-3, S-7)", () => {
+	beforeEach(() => {
+		h.accountId = "acct-1";
+		h.signedIn = true;
+		h.coldStartSettled = true;
+		h.openStream = null;
+		h.getSession = null;
+		h.capacityFetch = vi.fn(async () => undefined) as never;
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	it("S-1: mounted useSessionRuntime(cloud:true) opens live SSE and applies live projection frames to store", async () => {
+		const unhandled: unknown[] = [];
+		const onUnhandled = (e: unknown) => unhandled.push(e);
+		process.on("unhandledRejection", onUnhandled);
+		const openStreamMock = vi.fn(
+			async (_sid: string, _opts: { signal?: AbortSignal }) => {
+				const stream = new ReadableStream<Uint8Array>({
+					start(c) {
+						const f1 =
+							"event: projection\ndata: " +
+							JSON.stringify({
+								type: "projection",
+								epoch: "e1",
+								version: 1,
+								session_id: "cloud-s1",
+								messages: [
+									{ id: "m1", role: "assistant", text: "LIVE_CLOUD_FRAME_ONE" },
+								],
+							}) +
+							"\n\n";
+						const f2 =
+							"event: projection\ndata: " +
+							JSON.stringify({
+								type: "projection",
+								epoch: "e1",
+								version: 2,
+								session_id: "cloud-s1",
+								messages: [
+									{ id: "m1", role: "assistant", text: "LIVE_CLOUD_FRAME_ONE" },
+									{ id: "m2", role: "assistant", text: "LIVE_CLOUD_FRAME_TWO" },
+								],
+							}) +
+							"\n\n";
+						c.enqueue(enc.encode(f1));
+						c.enqueue(enc.encode(f2));
+						// Intentionally do not close: hold live stream open.
+					},
+				});
+				return { reader: stream.getReader(), release: async () => undefined };
+			},
+		);
+		h.openStream = openStreamMock;
+		h.getSession = async (sid: string) => ({
+			session_id: sid,
+			status: "running",
+			compute_mode: "fast",
+			title: "Cloud chat",
+		});
+
+		const hook = mountHook(() =>
+			useSessionRuntime("cloud-s1", true, { cloud: true }),
+		);
+		try {
+			await hook.mount();
+			const deadline = Date.now() + 2500;
+			while (Date.now() < deadline) {
+				const tr =
+					sessions.getState().entries["cloud-s1"]?.projection?.transcript;
+				const text = JSON.stringify(tr ?? []);
+				if (text.includes("LIVE_CLOUD_FRAME_TWO")) break;
+				await act(async () => {
+					await new Promise((r) => setTimeout(r, 30));
+				});
+			}
+			const tr =
+				sessions.getState().entries["cloud-s1"]?.projection?.transcript ?? [];
+			const texts = tr.map((e) => e.text).join(" ");
+			expect(openStreamMock.mock.calls.length).toBeGreaterThanOrEqual(1);
+			expect(texts).toContain("LIVE_CLOUD_FRAME_ONE");
+			expect(texts).toContain("LIVE_CLOUD_FRAME_TWO");
+			expect(unhandled).toEqual([]);
+		} finally {
+			await hook.close();
+			process.off("unhandledRejection", onUnhandled);
+		}
+	}, 15000);
+
+	it("S-3: mounted useSessionRuntime never retries /stream over 5 minutes on 403 preview_not_enabled or 404 not_found", async () => {
+		for (const [kind, status, code] of [
+			["preview_not_enabled", 403, "preview_not_enabled"],
+			["not_found", 404, "not_found"],
+		] as const) {
+			h.signedIn = true;
+			h.accountId = "acct-1";
+			const openStreamMock = vi.fn(async () => {
+				throw new CloudError({ kind, status, code });
+			});
+			h.openStream = openStreamMock;
+			h.getSession = async (sid: string) => ({
+				session_id: sid,
+				status: "running",
+				compute_mode: "fast",
+				title: "Cloud chat",
+			});
+			const unhandled: unknown[] = [];
+			const onUnhandled = (e: unknown) => unhandled.push(e);
+			process.on("unhandledRejection", onUnhandled);
+			const hook = mountHook(() =>
+				useSessionRuntime(`cloud-${code}`, true, { cloud: true }),
+			);
+			try {
+				await hook.mount();
+				await act(async () => {
+					await new Promise((r) => setTimeout(r, 30));
+				});
+				vi.useFakeTimers();
+				await act(async () => {
+					await vi.advanceTimersByTimeAsync(300_000);
+				});
+				expect(openStreamMock.mock.calls.length).toBe(1);
+				expect(unhandled).toEqual([]);
+			} finally {
+				await hook.close();
+				process.off("unhandledRejection", onUnhandled);
+				vi.useRealTimers();
+			}
+		}
+	}, 20000);
+
+	it("S-7: useCloudCapacity performs 0 fetches and returns null capacity when radientAccountId is null", async () => {
+		h.accountId = null;
+		h.signedIn = true;
+		useCloudCapacitySlice.setState({
+			accountId: "acct-other",
+			capacity: {
+				enabled: true,
+				eligible: true,
+				funded: true,
+				compute_modes: [],
+			} as never,
+			pending: false,
+			failed: false,
+			fetchedAt: Date.now(),
+		});
+		const spy = vi.fn(async () => undefined);
+		h.capacityFetch = spy;
+		const hook = mountHook(() => useCloudCapacity());
+		try {
+			await hook.mount();
+			await hook.rerender();
+			expect(spy).not.toHaveBeenCalled();
+			expect(hook.read().capacity).toBeNull();
+		} finally {
+			await hook.close();
+		}
+	});
+
+	it("S-7: fresh Home mount under account B after A set cloud target while Home unmounted resolves B default (not cloud)", async () => {
+		h.accountId = "acct-A";
+		h.signedIn = true;
+		const hookA = mountHook(() => useHomeCloudTarget("draft-a", true));
+		await hookA.mount();
+		await act(async () => {
+			selectCloudNewChatTarget("fast");
+		});
+		expect(hookA.read().preferredTarget.kind).toBe("cloud");
+		await hookA.close();
+
+		// Account switches A -> B while Home is NOT mounted (prevAccountRef never sees it).
+		h.accountId = "acct-B";
+		h.signedIn = true;
+		expect(useHomeCloudTarget !== null).toBe(true);
+
+		let firstRenderKind: string | null = null;
+		const hookB = mountHook(() => {
+			const c = useHomeCloudTarget("draft-b", true);
+			if (firstRenderKind === null) firstRenderKind = c.preferredTarget.kind;
+			return c;
+		});
+		try {
+			await hookB.mount();
+			expect(firstRenderKind).toBe("computer");
+			expect(hookB.read().preferredTarget.kind).toBe("computer");
+		} finally {
+			await hookB.close();
+		}
+	});
+});

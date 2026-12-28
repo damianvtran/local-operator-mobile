@@ -117,11 +117,11 @@
 	},
 	"mobile.signin.welcome.headline": {
 		"role": "heading",
-		"note": "Headline of the first-run welcome screen (screen-reader header). One sentence with a full stop; 'agent' is the product's own word for the assistant."
+		"note": "Headline of the first-run welcome screen (screen-reader header). Presents both targets: the reader's own computer or Radient Cloud ('Radient Cloud' is a brand name, untranslated). One phrase with no final full stop."
 	},
 	"mobile.signin.welcome.body": {
 		"role": "help",
-		"note": "Supporting paragraph on the welcome screen under the headline: the app controls sessions on the reader's own machine and shows the results; code never leaves the machine ('it' = the machine). Keep the privacy promise exact."
+		"note": "Supporting paragraph on the welcome screen under the headline. Privacy promise ('your code stays there') is scoped ONLY to the first clause about running on your own computer — never promise that code stays local on Radient Cloud. 'Radient' and 'Radient Cloud' are brand names."
 	},
 	"mobile.signin.panel.unavailable_detail": {
 		"role": "help",

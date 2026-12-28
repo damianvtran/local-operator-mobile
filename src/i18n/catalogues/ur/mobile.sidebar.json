@@ -61,7 +61,7 @@
 	"mobile.sidebar.empty.no_route_headline": "ابھی کوئی کمپیوٹر منسلک نہیں۔",
 	"mobile.sidebar.empty.no_route_next": "یہ ایپ آپ کے اپنے کمپیوٹر پر سیشنز چلاتی ہے، اس لیے پہلے ایک کمپیوٹر ضروری ہے۔",
 	"mobile.sidebar.empty.none_headline": "ابھی کوئی سیشن نہیں۔",
-	"mobile.sidebar.empty.none_next": "سیشن آپ کے کمپیوٹر پر ایجنٹ کے ساتھ ایک گفتگو ہے۔ ایک شروع کریں تو وہ یہاں نظر آئے گا۔",
+	"mobile.sidebar.empty.none_next": "ایک سیشن ایک گفتگو ہے۔ ایک شروع کریں اور وہ یہاں ظاہر ہوگا۔",
 	"mobile.sidebar.row.on_device": "{device} پر",
 	"mobile.sidebar.row_status.approval": "منظوری",
 	"mobile.sidebar.row_status.question": "سوال",
@@ -77,5 +77,11 @@
 	"mobile.sidebar.row_label.pinned": "پن شدہ",
 	"mobile.sidebar.row_label.on_device": "{device} پر",
 	"mobile.sidebar.row_label.open": "کھلی ہوئی",
-	"mobile.sidebar.row_label.join": "{first}، {second}"
+	"mobile.sidebar.row_label.join": "{first}، {second}",
+	"mobile.sidebar.empty.no_route_cloud_headline": "آپ کی گفتگویں Radient Cloud پر ہیں",
+	"mobile.sidebar.empty.no_route_cloud_next": "نیچے گفتگو شروع کریں، یا اپنے کمپیوٹر پر چلانے کے لیے اسے کنیکٹ کریں۔",
+	"mobile.sidebar.pin_toast_pinned": "پن کر دیا گیا۔",
+	"mobile.sidebar.pin_toast_unpinned": "پن ہٹا دیا گیا۔",
+	"mobile.sidebar.pin_error": "پن اپڈیٹ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+	"mobile.sidebar.row.status_on_device": "{status}، {location}"
 }

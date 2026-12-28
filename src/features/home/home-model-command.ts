@@ -31,9 +31,22 @@ export const homeSendDisabled = (input: {
 	heldQueue: boolean;
 	draft: string;
 	imageCount: number;
+	/** Route connectivity (`connected && !authBlocked && !offline`); strict
+	 *  `=== false` so callers that omit it keep pre-cloud behaviour. */
+	connected?: boolean;
+	/** Whether Radient Cloud can accept a new start for this draft right now. */
+	canCloudStart?: boolean;
 }): boolean => {
-	const { unconfirmed, heldQueue, draft, imageCount } = input;
+	const {
+		unconfirmed,
+		heldQueue,
+		draft,
+		imageCount,
+		connected,
+		canCloudStart = false,
+	} = input;
 	if (draft.trim() === "" && imageCount === 0) return true;
+	if (connected === false && !canCloudStart) return true;
 	if (!unconfirmed || !heldQueue) return false;
 	return imageCount > 0 || !isBareModelCommand(draft);
 };
