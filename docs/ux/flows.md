@@ -467,11 +467,14 @@ States to specify for every element below: **loading** (history fetch),
    the summary line with a quiet "Switching…" pending line under it, and the
    same pending word in the row's and rung's accessible names (`busy` plus
    `aria-busy` on web). The runtime confirms it (`settings_results` for the
-   pick, or the projection showing the requested value); the composer then says
-   "Switched to {model}" on Home and the session screen alike, and the pending
-   marks clear. A refusal reverts the optimistic value and shows the runtime's
-   sentence on the composer error line — a success notice is not drawn while an
-   error line is showing. Disconnected rows are inert, disabled and labelled
+   pick, or the projection showing the requested value). A model row tap gives a
+   `selection` haptic from `Sheet`'s close transition as touch feedback (one tick,
+   with no duplicate on the row itself); once confirmed the pending marks clear
+   and the run-settings control's label/summary and the row's ✓ reflect the new
+   model with no success banner (a confirmed live Home switch also speaks the
+   confirmed model label to screen readers, never drawn). A refusal
+   reverts the optimistic value and shows the runtime's sentence on the composer
+   error line. Disconnected rows are inert, disabled and labelled
    "not connected"; a pick is never dropped silently. A switch made after Send
    dispatches only once the send's reply has settled; a message still queued on
    the phone behind an in-flight send can be overtaken by a switch

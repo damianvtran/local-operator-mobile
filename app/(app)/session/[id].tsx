@@ -910,19 +910,16 @@ function Session() {
 
 	/* The one error line the composer paints (a blocking ask suppresses it; then
 	 * the composer's own error, a failed team switch, a refused model/effort
-	 * pick). The success notice yields to it — never a green wash over a red
-	 * line (design D3) — and a fresher composer notice wins over the model-
-	 * switch acknowledgement. */
+	 * pick). A composer notice yields to it — never a green wash over a red
+	 * line (design D3). A model switch never paints a success line: touch
+	 * feedback on the tap and the confirmed model chip are its acknowledgement. */
 	const composerErrorLine = sessionComposerErrorLine({
 		pending,
 		composerError: composer.error,
 		chipError,
 		teamError: liveTeamPicker.error,
 	});
-	const composerNotice =
-		composerErrorLine !== null
-			? null
-			: (composer.notice ?? storedModel.settingsNotice);
+	const composerNotice = composerErrorLine !== null ? null : composer.notice;
 
 	/* The header dot's sheet + the session menu, held here (not in the control) so
 	 *  the acceptance line survives the sheet closing, and so the `S5/health-sheet`

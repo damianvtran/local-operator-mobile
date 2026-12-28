@@ -105,7 +105,6 @@
 	"mobile.session.chip.model_change_failed": "Не вдалося змінити модель.",
 	"mobile.session.chip.effort_change_failed": "Не вдалося змінити рівень міркування.",
 	"mobile.session.chip.model_label": "Модель, {model}",
-	"mobile.session.chip.model_switched": "Перемкнено на {model}",
 	"mobile.session.chip.effort_label": "Рівень міркування, {effort}",
 	"mobile.session.composer.retained_instruction": "Попередня інструкція могла бути доставлена. Повторіть її, перш ніж надсилати поточну чернетку.",
 	"mobile.session.composer.settings_not_applied": "Сесію знову відкрито, але вибрану вами модель або рівень міркування не вдалося застосувати, тому нічого не надіслано. Спробуйте ще раз або виберіть іншу модель чи рівень міркування.",

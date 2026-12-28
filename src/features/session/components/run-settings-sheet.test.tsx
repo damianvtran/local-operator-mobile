@@ -31,6 +31,13 @@ const ledger = vi.hoisted(() => ({
 	remembered: [] as string[],
 	recents: [] as { selector: string; count: number; lastUsedAt: number }[],
 }));
+const haptics = vi.hoisted(() => ({ calls: [] as string[] }));
+
+vi.mock("@/lib/haptics", () => ({
+	haptic: (kind: string) => {
+		haptics.calls.push(kind);
+	},
+}));
 
 vi.mock("react-native", () => ({
 	View: (props: Props) =>
@@ -196,7 +203,7 @@ const withDomAttributes = (dom: DomShim) => {
 	};
 };
 
-const { ModelOptionRow, SessionRunSettingsSheet } = await import(
+const { ModelOptionRow, ModelSheet, SessionRunSettingsSheet } = await import(
 	"./model-sheet"
 );
 
@@ -234,6 +241,7 @@ const draw = (over: Partial<Parameters<typeof SessionRunSettingsSheet>[0]>) =>
 beforeEach(() => {
 	ledger.recents = [];
 	ledger.remembered.length = 0;
+	haptics.calls.length = 0;
 });
 
 describe("the session's run-settings sheet (issue #325)", () => {
@@ -645,5 +653,65 @@ describe("ModelOptionRow labels and route subtitle", () => {
 		const html = drawRow({ model: { ...reseller, name: "" } });
 		expect(html).toContain(`<span>${reseller.model_id}</span>`);
 		expect(html).toContain(`aria-label="${reseller.model_id}"`);
+	});
+});
+
+describe("touch feedback on a model row tap", () => {
+	it("leaves touch feedback to Sheet's single close tick (no duplicate haptic in ModelSheet)", () => {
+		presses.clear();
+		const onClose = vi.fn();
+		const onPickModel = vi.fn();
+		const onPickEffort = vi.fn();
+		draw({ onClose, onPickModel, onPickEffort });
+
+		/* ModelSheet closes synchronously on pick; `Sheet`'s close transition then
+		 * emits the ONE `selection` tick (see `src/ui/modal-exit.test.ts`). A direct
+		 * haptic here would fire a second overlapping tick (review round 1 D1). */
+		presses.get(modelOptionId("claude-haiku-4-5"))?.();
+		expect(haptics.calls).toEqual([]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(onPickModel).toHaveBeenCalledTimes(1);
+		expect(onPickModel).toHaveBeenCalledWith(MODELS[1]);
+		expect(onPickEffort).not.toHaveBeenCalled();
+	});
+
+	it("closes and commits on the standalone ModelSheet (Home/New chat) without its own haptic", () => {
+		presses.clear();
+		const onClose = vi.fn();
+		const onPickModel = vi.fn();
+		renderToStaticMarkup(
+			createElement(ModelSheet, {
+				visible: true,
+				onClose,
+				title: "Model",
+				headings: { model: "Model", effort: "Effort" },
+				effortTestID: SURFACE.effortSheet,
+				modelTestID: SURFACE.modelSheet,
+				models: MODELS,
+				selectedModel: "anthropic/claude-opus-5",
+				onPickModel,
+			}),
+		);
+		presses.get(modelOptionId("claude-haiku-4-5"))?.();
+		expect(haptics.calls).toEqual([]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(onPickModel).toHaveBeenCalledWith(MODELS[1]);
+	});
+
+	it("keeps disconnected model rows inert and never dispatches a haptic from ModelSheet", () => {
+		presses.clear();
+		const offline: ModelEntry = {
+			...model("claude-haiku-4-5", "Haiku 4.5"),
+			connected: false,
+		};
+		const opus = model("claude-opus-5", "Opus 5");
+		const html = draw({ models: [opus, offline] });
+		expect(optionRowMarkup(html, "claude-haiku-4-5")).toContain("disabled");
+
+		presses.get(modelOptionId("claude-haiku-4-5"))?.();
+		expect(haptics.calls).toEqual([]);
+
+		presses.get(effortRungId("low"))?.();
+		expect(haptics.calls).toEqual([]);
 	});
 });

@@ -291,19 +291,18 @@ describe("a pick moves the label at once; only the runtime's verdict settles it"
 		});
 		// The press moves the chip and the tick at once — the pending feedback.
 		expect(shown(settings)).toEqual(BETA);
-		expect(model.notice).toBeNull();
 		expect(model.error).toBeNull();
 		expect(model.modelPending).toBe(true);
 		// A queued ack is PENDING, not success: the notice stays empty.
 		await settle(() => open[0]?.resolve({ ok: true, detail: "queued" }));
-		expect(model.notice).toBeNull();
 		expect(shown(settings)).toEqual(BETA);
 		const requestId = String(open[0]?.body.request_id);
 		// A projection frame whose selector moved to the picked model confirms it
 		// (the TUI-hosted fallback) and clears the pending mark.
 		await show(chatA, proj("test/beta", {}));
 		expect(model.modelPending).toBe(false);
-		expect(model.notice).toBe("Switched to QA Beta");
+		expect("notice" in model).toBe(false);
+		expect(model.error).toBeNull();
 		expect(shown(settings)).toEqual(BETA);
 		expect(requestId).not.toBe("");
 	});
@@ -329,7 +328,6 @@ describe("a pick moves the label at once; only the runtime's verdict settles it"
 			),
 		);
 		expect(model.error).toBe("Provider offline");
-		expect(model.notice).toBeNull();
 		expect(shown(settings)).toEqual(ALPHA);
 
 		// A lost HTTP request: no outcome is claimed, and the label reverts.
@@ -346,7 +344,6 @@ describe("a pick moves the label at once; only the runtime's verdict settles it"
 		// A TUI-hosted owner answers synchronously with the READ-BACK, even when
 		// it refused: no notice, still pending, no green.
 		await settle(() => open[0]?.resolve({ ok: true, detail: "model: alpha" }));
-		expect(model.notice).toBeNull();
 		expect(model.error).toBeNull();
 		expect(model.modelPending).toBe(true);
 		expect(shown(settings)).toEqual(BETA);
@@ -358,7 +355,7 @@ describe("a pick moves the label at once; only the runtime's verdict settles it"
 				settings_results: { model: { request_id: requestId, ok: true } },
 			}),
 		);
-		expect(model.notice).toBe("Switched to QA Beta");
+		expect("notice" in model).toBe(false);
 		expect(model.error).toBeNull();
 		expect(model.modelPending).toBe(false);
 		expect(shown(settings)).toEqual(BETA);
@@ -368,12 +365,10 @@ describe("a pick moves the label at once; only the runtime's verdict settles it"
 		await show(chatA, proj("test/alpha"));
 		await pick(beta);
 		await settle(() => open[0]?.resolve({ ok: true, detail: "model: beta" }));
-		expect(model.notice).toBeNull();
 		// Let the confirmation window elapse with the projection still on alpha.
 		await act(async () => {
 			await new Promise((resolve) => setTimeout(resolve, 80));
 		});
-		expect(model.notice).toBeNull();
 		expect(model.error).toBe("unavailable");
 		expect(model.modelPending).toBe(false);
 		expect(shown(settings)).toEqual(ALPHA);
@@ -384,7 +379,6 @@ describe("a pick moves the label at once; only the runtime's verdict settles it"
 		await show(chatB, null);
 		expect(shown(settings)).toEqual(MOCK);
 		await settle(() => open[0]?.resolve({ ok: true, detail: "queued" }));
-		expect(model.notice).toBeNull();
 		expect(shown(settings)).toEqual(MOCK);
 		await frame("a", "test/beta");
 		expect(shown(settings)).toEqual(MOCK);

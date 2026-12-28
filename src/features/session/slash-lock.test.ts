@@ -185,7 +185,7 @@ describe("model commands without a catalogue", () => {
 		expect(open).toHaveLength(0);
 		expect(c().draft).toBe("");
 	});
-	it("sends an explicit model as a slash request and shows the result", async () => {
+	it("sends an explicit model as a slash request without a green success notice", async () => {
 		const { client, open } = handClient();
 		await act(async () =>
 			root?.render(
@@ -202,7 +202,8 @@ describe("model commands without a catalogue", () => {
 		await act(async () =>
 			open[0]?.resolve({ ok: true, detail: "model: test/example" }),
 		);
-		expect(c().notice).toBe("model: test/example");
+		expect(c().notice).toBeNull();
+		expect(c().error).toBeNull();
 	});
 });
 

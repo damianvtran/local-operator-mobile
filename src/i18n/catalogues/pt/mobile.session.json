@@ -105,7 +105,6 @@
 	"mobile.session.chip.model_change_failed": "Não foi possível alterar o modelo.",
 	"mobile.session.chip.effort_change_failed": "Não foi possível alterar o esforço.",
 	"mobile.session.chip.model_label": "Modelo, {model}",
-	"mobile.session.chip.model_switched": "Alterado para {model}",
 	"mobile.session.chip.effort_label": "Esforço, {effort}",
 	"mobile.session.composer.retained_instruction": "Uma instrução anterior pode ter sido entregue. Tente essa instrução anterior novamente antes de enviar seu rascunho atual.",
 	"mobile.session.composer.settings_not_applied": "A sessão foi reaberta, mas sua escolha de modelo ou esforço não pôde ser aplicada, então nada foi enviado. Tente novamente ou escolha outro modelo ou esforço.",
