@@ -260,6 +260,16 @@ describe("round 5 — regressions that fail if the fix is reverted", () => {
 		expect(SRC).not.toMatch(/height: compactSingle \? idleHeight/);
 	});
 
+	it("re-measures the left form's end on a presentation flip and floors both ends", () => {
+		/* A stale layout event (the previous commit's, delivered to the current
+		 *  handler) must not poison the OTHER form's end: the flip drops it,
+		 *  and both ends are floored by the record's painted sums. */
+		expect(SRC).toContain("seedsAfterFlip(");
+		expect(SRC).toContain("composerShellEnds(");
+		expect(SRC).toContain("setSeedForm(presentation.expanded)");
+		expect(SRC).not.toMatch(/Math\.max\(seededBase, collapsedSeed/);
+	});
+
 	it("keeps the short-landscape strip, and only ONE context affordance", () => {
 		/* The strip survives ONLY in short landscape; the card carries its own
 		 *  chips, so there is no strip above it to mount (D1/D5). */

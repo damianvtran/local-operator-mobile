@@ -18,6 +18,7 @@ import {
 	composerPinsCard,
 	composerPresentation,
 	composerRestInsets,
+	composerShellEnds,
 	composerShellPadding,
 	composerShellRadius,
 	composerSlots,
@@ -37,6 +38,7 @@ import {
 	pillShowsEllipsis,
 	pillShowsPlaceholder,
 	seedFor,
+	seedsAfterFlip,
 	shrunkWhileHeld,
 	slotFromEnd,
 } from "./composer-presentation";
@@ -1074,5 +1076,60 @@ describe("the landing wash and the Undo's blank field", () => {
 	it("passes no placeholder while the Undo stands in the empty field", () => {
 		expect(composerFieldPlaceholder("Message", false)).toBe("Message");
 		expect(composerFieldPlaceholder("Message", true)).toBe("");
+	});
+});
+
+describe("the composer shell's measured ends (operator report, 2026-12-28)", () => {
+	it("floors the expanded end at the card's two painted rows, never under the pill's seed", () => {
+		/* The inflated panel (a tall card's layout stamped into the collapsed
+		 *  end) and the clipped card (a pill-shaped layout stamped into the
+		 *  expanded end) both end here: the ends are FLOORS, measurements can
+		 *  only grow them. */
+		expect(composerShellEnds({ collapsed: null, expanded: null })).toEqual({
+			base: 56,
+			target: 112,
+		});
+		/* A pill measurement (56) that landed in the expanded bucket cannot
+		 *  shrink the card under its controls row. */
+		expect(composerShellEnds({ collapsed: null, expanded: 56 })).toEqual({
+			base: 56,
+			target: 112,
+		});
+		/* A taller resting pill (large text) grows the base and carries the
+		 *  expanded end with it. */
+		expect(composerShellEnds({ collapsed: 80, expanded: null }, 44)).toEqual({
+			base: 80,
+			target: 112,
+		});
+		/* A grown field (a long draft at the field's cap) is honoured. */
+		expect(composerShellEnds({ collapsed: 56, expanded: 298 })).toEqual({
+			base: 56,
+			target: 298,
+		});
+		/* The floor follows the platform's touch floor: 12 + 48 + 4 + 48 + 8. */
+		expect(composerShellEnds({ collapsed: null, expanded: null }, 48)).toEqual({
+			base: 56,
+			target: 120,
+		});
+	});
+
+	it("a flip drops the end of the form that was LEFT and keeps the one being entered", () => {
+		/* A stale `onLayout` (a layout of the previous commit delivered to the
+		 *  current handler) could only poison the end of the form being left,
+		 *  so that end is re-measured; the destination the morph is heading
+		 *  for survives the flip. */
+		expect(seedsAfterFlip({ collapsed: 56, expanded: 298 }, false)).toEqual({
+			collapsed: 56,
+			expanded: null,
+		});
+		expect(seedsAfterFlip({ collapsed: 298, expanded: 112 }, true)).toEqual({
+			collapsed: null,
+			expanded: 112,
+		});
+		/* A poisoned collapsed end (the tall card's height stamped into the
+		 *  pill's bucket while the composer flipped) is discarded on the next
+		 *  flip back to the card, so the shell stops resting at that height. */
+		const poisoned = seedsAfterFlip({ collapsed: 298, expanded: null }, true);
+		expect(composerShellEnds(poisoned)).toEqual({ base: 56, target: 112 });
 	});
 });

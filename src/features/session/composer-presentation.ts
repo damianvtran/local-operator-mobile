@@ -243,6 +243,74 @@ export const morphPillRadius = (base: number) => {
 };
 
 /**
+ * The two MEASURED ends of the composer shell's morph: the content block's
+ * height in the resting one-row form (`collapsed`) and in the expanded card
+ * (`expanded`), each already including the shell's own padding. `null` means
+ * "not measured yet in that form", and `composerShellEnds` falls back to the
+ * seeded record heights.
+ */
+export type ComposerShellSeeds = {
+	collapsed: number | null;
+	expanded: number | null;
+};
+
+/**
+ * The seeds kept across a FLIP of the presentation.
+ *
+ * WHY (operator report, 2026-12-28 — the composer inflated to a keyboard-height
+ * empty panel after Send, or collapsed under its own controls while focused).
+ * `onLayout` is produced natively by the layout of ONE commit and delivered on
+ * the JS thread, where the handler is the CURRENT render's closure. A content
+ * measurement taken in the tall expanded card (a long draft at the field's max
+ * lines) can therefore arrive right after the composer flipped to its pill and
+ * be stamped into the COLLAPSED end — and the expanded end is floored by the
+ * collapsed one (`composerShellEnds`), so that one stale number inflates the
+ * card for every later state. The mirror case flips a pill measurement into the
+ * expanded end and makes the card compute shorter than its own two rows.
+ *
+ * So a flip drops the end of the form that was LEFT: it described a layout that
+ * is no longer mounted, and its next valid measurement is the one that arrives
+ * once the new form has laid out. The end being ENTERED is kept (a flip only
+ * happens with content that fits the seeded form — a long draft pins the
+ * card), so the morph keeps its destination across the flip.
+ */
+export const seedsAfterFlip = (
+	seeds: ComposerShellSeeds,
+	expanded: boolean,
+): ComposerShellSeeds =>
+	expanded
+		? { collapsed: null, expanded: seeds.expanded }
+		: { collapsed: seeds.collapsed, expanded: null };
+
+/**
+ * The shell's two ends from the measured seeds and the platform floor.
+ *
+ * - `base`: the resting form's painted height, never under the record's own
+ *   resting sum (`composerPaintedHeight(false, floor)`): a scale whose pill
+ *   paints shorter must still not clip its content.
+ * - `target`: the expanded card's painted height, never under the record's two
+ *   rows (`composerPaintedHeight(true, floor)`) and never under `base`. The
+ *   FLOOR is what keeps a pill-shaped measurement that landed in the expanded
+ *   bucket (`seedsAfterFlip`) from shrinking the card under its controls row:
+ *   the card's two rows are a fact about the form, not a measurement.
+ */
+export const composerShellEnds = (
+	seeds: ComposerShellSeeds,
+	floor: number = COMPOSER_FIELD_BOX,
+): { base: number; target: number } => {
+	const base = Math.max(
+		composerPaintedHeight(false, floor),
+		seeds.collapsed ?? 0,
+	);
+	const target = Math.max(
+		composerPaintedHeight(true, floor),
+		seeds.expanded ?? 0,
+		base,
+	);
+	return { base, target };
+};
+
+/**
  * Which end of the morph a measurement seeds.
  *
  * The predicate is deliberately ONE fact — expanded or not — because the bug it

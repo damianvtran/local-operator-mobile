@@ -232,7 +232,7 @@ describe("subscribeKeyboardFrame", () => {
 		/* The store's frames reach the UI runtime through the worklet, never by
 		 *  a JS shared-value write (the 2026-12-26 focus-drop race). */
 		expect(composer).toContain(
-			"const applyFrame = runOnUI(keyboardMotion.applyFrame); const unsubscribe = subscribeKeyboardFrame((frame) => { keyboardDuration.current = frame.duration; applyFrame(frame, false); });",
+			"const applyFrame = runOnUI(keyboardMotion.applyFrame); reconcileHiddenRef.current = runOnUI(keyboardMotion.reconcileHidden); const unsubscribe = subscribeKeyboardFrame((frame) => { keyboardDuration.current = frame.duration; applyFrame(frame, false); });",
 		);
 		expect(composer).not.toContain("keyboardOffset.value =");
 		/* Mid-lift boxes are not published, so the screen keeps a settled one,

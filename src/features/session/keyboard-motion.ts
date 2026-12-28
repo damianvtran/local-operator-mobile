@@ -159,13 +159,20 @@ export const frameAction = (
 export const supersededHiddenFrame = (
 	visible: boolean,
 	destination: number,
-	interactive = false,
+	owner: KeyboardMotionOwner = "idle",
 ): boolean => {
 	"worklet";
-	// A finger-driven dismissal ends in didHide while the drag's own destination
-	// is still the finger's height: that hide is REAL, only a controller motion
-	// (a show the user asked for) supersedes a hide.
-	return !visible && destination > 0 && !interactive;
+	// ONLY A MOTION RUNNING NOW SUPERSEDES A HIDE (operator report, 2026-12-28).
+	// A visible `destination` on its own proves nothing about the PRESENT: it is
+	// left behind by a show that has already landed (owner back to "idle"), and
+	// by a finger drag whose destination is the finger's last height (owner
+	// "interactive"). A real `didHide` met in either state — the controller's
+	// hide `onStart(0)` lost or late — was read as "superseded" and the dock was
+	// left floating at keyboard height with the keyboard gone. Only a controller
+	// motion that is IN FLIGHT (owner === "controller") is proof of a newer
+	// keyboard: everything else is judged by `applyFrame` (terminal, or deferred
+	// to `reconcileHidden` when the two streams disagree).
+	return !visible && destination > 0 && owner === "controller";
 };
 
 /**
@@ -215,6 +222,10 @@ export type KeyboardMotionOwner = "idle" | "controller" | "interactive";
  *   is what makes a later hidden store frame a stale one (`supersededHiddenFrame`).
  * - `held`: a store frame arrived while a controller motion was running; it
  *   describes that motion's end and settles the lift to `overlap`.
+ * - `hiddenPending`: a hidden store frame met a visible controller destination
+ *   with no native motion running — the ambiguous case `applyFrame` defers to
+ *   `reconcileHidden` (see there). Any newer transition bumps `revision`, which
+ *   makes the pending reconciliation a no-op.
  */
 export type KeyboardMotionState = {
 	revision: number;
@@ -223,6 +234,7 @@ export type KeyboardMotionState = {
 	duration: number;
 	destination: number;
 	held: boolean;
+	hiddenPending: boolean;
 };
 
 export const KEYBOARD_MOTION_IDLE: KeyboardMotionState = {
@@ -232,6 +244,7 @@ export const KEYBOARD_MOTION_IDLE: KeyboardMotionState = {
 	duration: 200,
 	destination: 0,
 	held: false,
+	hiddenPending: false,
 };
 
 type SharedNumber = { value: number };
@@ -261,6 +274,10 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 	runOnJS: (fn: (revision: number) => void) => (revision: number) => void;
 	holdLift: () => void;
 	publishSoon: (revision: number) => void;
+	/** Called (through `runOnJS`) when a hidden store frame meets a visible
+	 *  controller destination with no motion running: JS waits the keyboard's own
+	 *  duration and then calls the returned `reconcileHidden` on the UI runtime. */
+	deferHidden: (revision: number) => void;
 }) => {
 	const {
 		keyboardOffset,
@@ -272,6 +289,7 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 		runOnJS,
 		holdLift,
 		publishSoon,
+		deferHidden,
 	} = deps;
 	/* A JS notification from an owner that has since been replaced must not
 	 *  raise the host's lift or publish a stale measurement. */
@@ -303,32 +321,51 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 		if (seed && !frame.visible) return;
 		if (
 			ios &&
-			supersededHiddenFrame(
-				frame.visible,
-				state.destination,
-				state.owner === "interactive",
-			)
+			supersededHiddenFrame(frame.visible, state.destination, state.owner)
 		) {
-			// This hide belongs to the keyboard BEFORE the controller's current
-			// one. Retire the store's overlap without revoking the newer motion;
-			// a hide `willChangeFrame` may already have started a tween to 0, so
-			// put a settled lift back where the native motion left it. RELIES ON
-			// `supersededHiddenFrame`: iOS RN-KC always sends the hide's
-			// `onStart(0)` before its `didHide`, so a hide met at a visible
-			// destination here is a stale one; an unpaired `didHide` would leave
-			// the dock lifted (pinned in `keyboard-motion.test.ts`).
+			// A native controller motion is IN FLIGHT toward a visible keyboard:
+			// this hidden frame belongs to the keyboard BEFORE it. Retire the
+			// store's overlap without touching the lift — the motion owns it and
+			// lands it (its `onMove`/`onEnd` follow). Never WRITE a lift from
+			// `destination` here: a write is how a real hide whose controller
+			// start was lost left the dock floating at keyboard height with the
+			// keyboard gone (operator report, 2026-12-28).
 			motionState.value = { ...state, overlap: 0, held: false };
-			if (
-				state.owner === "idle" &&
-				shouldHoldLift(keyboardOffset.value, state.destination)
-			) {
-				cancelAnimation(keyboardOffset);
-				keyboardOffset.value = state.destination;
-			}
 			return;
 		}
 		const overlap = frame.visible ? rideOffset(frame.overlap) : 0;
 		const duration = frame.duration > 0 ? frame.duration : state.duration;
+		if (
+			ios &&
+			!seed &&
+			!frame.visible &&
+			state.owner === "idle" &&
+			state.destination > 0
+		) {
+			// THE AMBIGUOUS HIDDEN FRAME (operator report, 2026-12-28). The OS
+			// says the keyboard left (`didHide`), the controller's last
+			// destination is still a visible keyboard, and no native motion is
+			// running now. Two worlds produce exactly this state: a REAL hide
+			// whose controller `onStart(0)` was lost or arrived late (the dock
+			// must rest on its inset), and an OLD `didHide` that a newer show
+			// overtook (the dock must stay lifted; the newer keyboard's own frame
+			// or motion is still coming). Nothing here can tell them apart, so
+			// the lift is NOT decided now: retire the store's overlap and ask JS
+			// to come back after the keyboard's own duration. A newer transition
+			// (a controller `onStart`, a visible store frame, a drag) bumps
+			// `revision`, which makes that reconciliation a no-op; if none
+			// arrives, `reconcileHidden` trusts the OS and lands the lift at 0.
+			const revision = state.revision + 1;
+			motionState.value = {
+				...state,
+				revision,
+				overlap: 0,
+				held: false,
+				hiddenPending: true,
+			};
+			runOnJS(deferHidden)(revision);
+			return;
+		}
 		const action = frameAction(
 			frame.visible,
 			state.owner !== "idle",
@@ -351,12 +388,17 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 			overlap,
 			duration,
 			held: false,
+			hiddenPending: false,
 			// A hidden frame is the OS saying the keyboard left the screen: the
 			// controller's destination is stale from here on, and the next hide
 			// must be judged against the keyboard that comes after it.
 			destination: action === "snap" ? 0 : state.destination,
 		};
 		if (action === "snap" || seed) {
+			/* A terminal hidden frame preempts any motion — including a tween a
+			 *  stale visible frame started — so the lift cannot be dragged back off
+			 *  its inset by the animation that was running. */
+			if (action === "snap") cancelAnimation(keyboardOffset);
 			keyboardOffset.value = overlap;
 			runOnJS(reportSettle)(revision);
 			return;
@@ -375,6 +417,34 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 	};
 	return {
 		applyFrame,
+		/**
+		 * The delayed answer to an ambiguous hidden frame (`applyFrame` deferred it
+		 * to JS for the keyboard's own duration). If nothing newer has touched the
+		 * lift since — no controller `onStart`, no visible store frame, no drag,
+		 * each of which bumps `revision` — the hidden frame was the OS saying the
+		 * keyboard is gone and the controller's destination was simply stale: land
+		 * the lift on its inset and publish, so the dock can never stay floating at
+		 * keyboard height with the keyboard dismissed. A newer transition makes
+		 * this a no-op (the revision no longer matches).
+		 */
+		reconcileHidden: (revision: number) => {
+			"worklet";
+			const state = motionState.value;
+			if (state.revision !== revision || !state.hiddenPending) return;
+			const settled = state.revision + 1;
+			cancelAnimation(keyboardOffset);
+			motionState.value = {
+				...state,
+				revision: settled,
+				owner: "idle",
+				overlap: 0,
+				destination: 0,
+				held: false,
+				hiddenPending: false,
+			};
+			keyboardOffset.value = 0;
+			runOnJS(reportSettle)(settled);
+		},
 		controller: {
 			onStart: (event: { height: number }) => {
 				"worklet";
@@ -386,6 +456,7 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 					revision,
 					owner: "controller",
 					destination,
+					hiddenPending: false,
 					// The iOS observer can repeat a will event for the same keyboard
 					// without a new store frame (R2): keep the overlap held for that
 					// motion. A motion to a different destination starts clean.
@@ -431,6 +502,7 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 						owner: "interactive",
 						destination: height,
 						held: false,
+						hiddenPending: false,
 					};
 					cancelAnimation(keyboardOffset);
 					// A drag starts within a point of the old offset: hold even then.
@@ -465,6 +537,7 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 					owner: "idle",
 					destination: current,
 					held: false,
+					hiddenPending: false,
 				};
 				if (reducedMotion || Math.abs(settled - current) < SETTLE_SNAP_LIMIT) {
 					keyboardOffset.value = settled;

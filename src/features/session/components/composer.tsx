@@ -116,11 +116,11 @@ import {
 	COMPOSER_PILL_MARGIN,
 	composerFieldPlaceholder,
 	composerFieldRowAlign,
-	composerPaintedHeight,
 	composerPillRow,
 	composerPinsCard,
 	composerPresentation,
 	composerRestRow,
+	composerShellEnds,
 	composerShellPadding,
 	composerShellRadius,
 	composerSlots,
@@ -137,6 +137,7 @@ import {
 	pillShowsEllipsis,
 	pillShowsPlaceholder,
 	seedFor,
+	seedsAfterFlip,
 	shrunkWhileHeld,
 } from "@/features/session/composer-presentation";
 import { isSendKey } from "@/features/session/keyboard";
@@ -1612,6 +1613,25 @@ export const Composer = ({
 		lifting.current = true;
 		onLiftRef.current?.(true);
 	}, []);
+	/* THE AMBIGUOUS HIDDEN FRAME'S TIMEOUT (`keyboard-motion.ts`, `applyFrame` ->
+	 *  `reconcileHidden`). A `didHide` met at a visible controller destination
+	 *  with no native motion running cannot be classified on the UI runtime: it
+	 *  is either a real hide whose controller `onStart(0)` was lost (the dock
+	 *  must rest) or an older hide a newer show overtook (the dock must stay
+	 *  lifted). The worklet retires the store's overlap and asks JS to come back
+	 *  after the keyboard's own duration; a newer transition bumps the revision
+	 *  and the reconciliation is a no-op. The timeout runs on JS because a
+	 *  worklet has no timer, and it only has to outlive the keyboard's animation. */
+	const reconcileHiddenRef = useRef<((revision: number) => void) | null>(null);
+	const reconcileTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+	const deferHidden = useCallback((revision: number) => {
+		const delay = Math.max(0, keyboardDuration.current);
+		const timer = setTimeout(() => {
+			reconcileTimers.current.delete(timer);
+			reconcileHiddenRef.current?.(revision);
+		}, delay);
+		reconcileTimers.current.add(timer);
+	}, []);
 	/* The lift's worklets: the keyboard-controller's per-frame handlers and the
 	 *  `applyFrame` the store's subscription forwards to. Both run on the UI
 	 *  runtime; each carries its own `"worklet"` directive (`composer-worklets.test.ts`
@@ -1630,11 +1650,20 @@ export const Composer = ({
 				runOnJS,
 				holdLift,
 				publishSoon,
+				deferHidden,
 			}),
-		[keyboardOffset, motionState, reducedMotion, holdLift, publishSoon],
+		[
+			keyboardOffset,
+			motionState,
+			reducedMotion,
+			holdLift,
+			publishSoon,
+			deferHidden,
+		],
 	);
 	useEffect(() => {
 		const applyFrame = runOnUI(keyboardMotion.applyFrame);
+		reconcileHiddenRef.current = runOnUI(keyboardMotion.reconcileHidden);
 		const unsubscribe = subscribeKeyboardFrame((frame) => {
 			keyboardDuration.current = frame.duration;
 			applyFrame(frame, false);
@@ -1649,7 +1678,14 @@ export const Composer = ({
 		const present = keyboardFrameNow();
 		keyboardDuration.current = present.duration;
 		if (present.visible) applyFrame(present, true);
-		return unsubscribe;
+		return () => {
+			unsubscribe();
+			/* A deferred hidden frame belongs to THIS lift's revision; a new
+			 *  subscription starts a new state, so its timer is dropped. */
+			reconcileHiddenRef.current = null;
+			for (const timer of reconcileTimers.current) clearTimeout(timer);
+			reconcileTimers.current.clear();
+		};
 	}, [keyboardMotion]);
 	/* The lift rides the keyboard frame by frame (`react-native-keyboard-controller`)
 	 *  instead of a fixed-duration tween started when the event lands. On iOS that
@@ -1698,6 +1734,24 @@ export const Composer = ({
 	 *  round measured. Each end is captured while ITS state is mounted. */
 	const [collapsedSeed, setCollapsedSeed] = useState<number | null>(null);
 	const [expandedSeed, setExpandedSeed] = useState<number | null>(null);
+	/* Which form the two seeds belong to. A FLIP of the presentation drops the
+	 *  end of the form that was LEFT (`seedsAfterFlip`): `onLayout` delivers the
+	 *  layout of an earlier commit to the current render's handler, so a tall
+	 *  card's measurement arriving just after the composer flipped to its pill
+	 *  used to be stamped into the collapsed end and — from the expanded end's
+	 *  floor — inflate the composer for every later state (the keyboard-height
+	 *  empty panel after a send, operator report 2026-12-28). The mirror case
+	 *  shrank the card under its own controls row while focused. */
+	const [seedForm, setSeedForm] = useState(presentation.expanded);
+	if (seedForm !== presentation.expanded) {
+		const next = seedsAfterFlip(
+			{ collapsed: collapsedSeed, expanded: expandedSeed },
+			presentation.expanded,
+		);
+		setSeedForm(presentation.expanded);
+		setCollapsedSeed(next.collapsed);
+		setExpandedSeed(next.expanded);
+	}
 	/* The width the extras' content is LAID OUT at: the content block's own
 	 *  width, which the shell's padding decides and nothing inside the extras
 	 *  scroller can change (QA #211 round 4 Q6, below at the scroller). */
@@ -1723,16 +1777,15 @@ export const Composer = ({
 			setCollapsedSeed(seed.total);
 		}
 	};
-	/* The first frame must not paint a radius the pill does not have: the field's
-	 *  box IS the platform's touch floor, so the seeded ends are the record's own
-	 *  sums at that floor (56/112 on iOS, 56/120 on the 48 floor). */
-	const seededBase = composerPaintedHeight(false, TOUCH_FLOOR);
-	const seededExpanded = composerPaintedHeight(true, TOUCH_FLOOR);
-	/* A measured pill can be SMALLER than the floor's own sum (a scale that renders
-	 *  a shorter field), and honouring that would shrink the shell under its own
-	 *  content; the floor wins, so the box never clips what it holds. */
-	const baseHeight = Math.max(seededBase, collapsedSeed ?? 0);
-	const targetExpanded = Math.max(expandedSeed ?? seededExpanded, baseHeight);
+	/* The shell's two ends: the record's own 56/112 sums at the platform floor,
+	 *  which ALSO floor the measured seeds (`composerShellEnds`). The expanded
+	 *  end can never compute under the card's two rows, so a pill-shaped
+	 *  measurement that landed in its bucket cannot clip the controls row; the
+	 *  resting end still keeps the floor its own comment describes. */
+	const { base: baseHeight, target: targetExpanded } = composerShellEnds(
+		{ collapsed: collapsedSeed, expanded: expandedSeed },
+		TOUCH_FLOOR,
+	);
 	const shellMotion = useAnimatedStyle(() => ({
 		/* One rule in every state, landscape included: the radius is half the pill
 		 *  the shell paints, and 24 when expanded. A landscape pill that kept the
