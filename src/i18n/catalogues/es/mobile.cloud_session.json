@@ -50,8 +50,8 @@
 	"mobile.cloud_session.settings.idle_template": "Suspender tras {minutes} min sin actividad",
 	"mobile.cloud_session.settings.policy_ask": "Preguntarme primero",
 	"mobile.cloud_session.settings.policy_auto": "Automático",
-	"mobile.cloud_session.settings.spot_fallback_help": "Solo si lo activas. Se factura la tarifa por hora de Más rápido.",
-	"mobile.cloud_session.settings.spot_fallback_label": "Usar capacidad Más rápido si spot está lleno",
+	"mobile.cloud_session.settings.spot_fallback_help": "Solo si lo activas. Se factura la tarifa por hora de «Más rápido».",
+	"mobile.cloud_session.settings.spot_fallback_label": "Usar la capacidad «Más rápido» si spot está lleno",
 	"mobile.cloud_session.settings.unreachable_label": "Cuando mi computadora no responde",
 	"mobile.cloud_session.starting.body": "Configurando un espacio de trabajo privado para esta conversación. Suele tardar menos de un minuto.",
 	"mobile.cloud_session.starting.cancel": "Cancelar inicio",
@@ -70,5 +70,11 @@
 	"mobile.cloud_session.workspace.download": "Descargar archivos",
 	"mobile.cloud_session.workspace.empty": "Espacio de trabajo en la nube vacío",
 	"mobile.cloud_session.workspace.label": "Espacio de trabajo en la nube",
-	"mobile.cloud_session.workspace.upload": "Subir archivos"
+	"mobile.cloud_session.workspace.upload": "Subir archivos",
+	"mobile.cloud_session.sleeping.label": "En reposo. Enviar un mensaje la despierta en Radient Cloud.",
+	"mobile.cloud_session.spot.fallback_prompt": "La capacidad spot no está disponible ahora. Cambia a Más rápido a {rate} por hora para continuar ahora.",
+	"mobile.cloud_session.spot.switch_fast": "Cambiar a Más rápido",
+	"mobile.cloud_session.refusal.unreachable": "No se pudo conectar con Radient Cloud. Comprueba tu conexión y vuelve a intentarlo.",
+	"mobile.cloud_session.refusal.sign_in": "Inicia sesión con Radient para usar Radient Cloud.",
+	"mobile.cloud_session.switcher.ready_subtitle": "Listo · {speed}"
 }

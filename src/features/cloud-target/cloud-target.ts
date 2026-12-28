@@ -78,6 +78,8 @@ export interface CloudTargetMachineState {
 	localUnreachable: boolean;
 	/** Since when local has been continuously live (`/healthz` ok + route live). */
 	localLiveSince: number | null;
+	/** Last timestamp a `/healthz` probe succeeded — cancels a pending wait. */
+	lastHealthyProbeAt: number | null;
 	cloudReady: boolean;
 	/** Last automatic fallback time: new drafts hold on cloud until local
 	 *  stays continuously live for 60 s (anti-flap hysteresis, RFC §7.3 item 3). */
@@ -101,6 +103,7 @@ export const DEFAULT_CLOUD_TARGET_STATE: CloudTargetMachineState = {
 	consecutiveFailures: 0,
 	localUnreachable: false,
 	localLiveSince: null,
+	lastHealthyProbeAt: null,
 	cloudReady: false,
 	lastFallbackAt: null,
 	draftKey: null,
@@ -274,12 +277,21 @@ export function cloudTargetReducer(
 					state.localLiveSince !== null && !state.localUnreachable
 						? state.localLiveSince
 						: event.at;
+				// A healthy `/healthz` answer BEFORE fallback completes cancels the
+				// pending wait/ask/keep_waiting prompt immediately (never switch to
+				// paid cloud at 8 s after the Mac answered at 4 s). Only a draft
+				// already in `fallback_active` stays put (anti-flap hysteresis).
+				const activePrompt = state.fallbackPrompt;
+				const promptBeforeFallback =
+					activePrompt !== null && activePrompt.phase !== "fallback_active";
 				return {
 					...state,
 					failedProbeTimes: [],
 					consecutiveFailures: 0,
 					localUnreachable: false,
 					localLiveSince: liveSince,
+					lastHealthyProbeAt: event.at,
+					fallbackPrompt: promptBeforeFallback ? null : activePrompt,
 				};
 			}
 			if (!isCountableHealthFailure(event)) return state;
@@ -315,6 +327,9 @@ export function cloudTargetReducer(
 			return state;
 
 		case "cloud_capacity":
+			// Idempotent write: returning `state` unchanged avoids notifying
+			// subscribers on every mount/poll (Designer B1 loop guard).
+			if (state.cloudReady === event.cloudReady) return state;
 			return { ...state, cloudReady: event.cloudReady };
 
 		case "policy_changed": {
@@ -469,6 +484,14 @@ export function cloudTargetReducer(
 				};
 			}
 			if (elapsed < CLOUD_TARGET_TIMING.sendWaitMaxMs) return state;
+			// Never auto-switch at the 8 s deadline if local already answered
+			// during the wait window.
+			if (
+				state.lastHealthyProbeAt !== null &&
+				state.lastHealthyProbeAt >= prompt.startedAt
+			) {
+				return { ...state, fallbackPrompt: null };
+			}
 			// At the 8 s cap: never fall back into an unreachable cloud API.
 			if (!state.cloudReady) {
 				return {

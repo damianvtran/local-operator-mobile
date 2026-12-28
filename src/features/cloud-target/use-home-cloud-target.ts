@@ -5,14 +5,21 @@
  *
  * Never switches an already-created live conversation and never touches the
  * phone's `route` (`route` changes only via explicit computer selection).
+ *
+ * Subscription rule (Designer B1): NEVER subscribe to the whole store object
+ * (`useCloudTargetStore()` creates a new outer reference on every `set`, so an
+ * effect dep on `store` loops `dispatch` → render → effect → `dispatch` until
+ * React #185). Subscribe only to narrow slices (`s.machine`, `s.dispatch`).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AppState } from "react-native";
 import type { CloudComputeMode } from "@/connection/cloud-client";
 import {
 	useConnection,
 	useConnectionState,
 } from "@/features/auth/connection-provider";
+import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-list";
 import { isRelayError } from "@/relay";
 import {
 	CLOUD_TARGET_TIMING,
@@ -45,14 +52,6 @@ export interface HomeCloudTargetController {
 	canUseNow: boolean;
 	/** Seconds since fallback wait started (for `starting.overdue` display). */
 	waitElapsedSeconds: number;
-	/** Send decision flow entry for an UNSENT Home draft: returns true when the
-	 *  caller should send to cloud right now; false when caller should send local
-	 *  or await fallback resolution (`fallbackPrompt` drives banner/choice). */
-	decideSendTarget: (
-		draftKey: string,
-		computerName: string | null,
-		localConnected: boolean,
-	) => "local" | "cloud";
 	useCloudNow: () => void;
 	keepWaitingLocal: () => void;
 	switchDraftToLocal: () => void;
@@ -68,12 +67,13 @@ export function useHomeCloudTarget(
 	draftKey: string,
 	hasUsableComputer: boolean,
 ): HomeCloudTargetController {
-	const store = useCloudTargetStore();
-	const machine = store.machine;
+	const machine = useCloudTargetStore((s) => s.machine);
+	const dispatch = useCloudTargetStore((s) => s.dispatch);
 	const { cloudAvailable, cloudReady, canRunCloudCompute } = useCloudCapacity();
 	const connection = useConnection();
 	const route = useConnectionState((s) => s.route);
 	const phase = useConnectionState((s) => s.phase);
+	const { radientAccountId, radientSignedIn } = connection;
 	const localConnected =
 		route !== null && phase === "live" && connection.relay() !== null;
 
@@ -82,16 +82,35 @@ export function useHomeCloudTarget(
 		void useCloudTargetStore.getState().hydrate();
 	}, []);
 
-	// Bind machine's cloudReady to shared capacity read.
+	// Clear in-memory cloud target, fallback prompt and cached cloud sidebar rows
+	// on sign-out or Radient account switch so account A's cloud target/rows never
+	// bleed into account B's first committed render.
+	const prevAccountRef = useRef<{ id: string | null; signedIn: boolean }>({
+		id: radientAccountId,
+		signedIn: radientSignedIn,
+	});
 	useEffect(() => {
-		store.dispatch({
-			type: "cloud_capacity",
-			cloudReady,
-			at: Date.now(),
-		});
-	}, [cloudReady, store]);
+		const prev = prevAccountRef.current;
+		const changed =
+			(prev.signedIn && !radientSignedIn) ||
+			(prev.id !== radientAccountId && prev.id !== null);
+		prevAccountRef.current = {
+			id: radientAccountId,
+			signedIn: radientSignedIn,
+		};
+		if (changed) {
+			useCloudTargetStore.getState().resetForAccountChange();
+			cloudSessionListStore.getState().reset();
+		}
+	}, [radientAccountId, radientSignedIn]);
 
-	// `/healthz` probe loop every `pollMs` while a local computer route exists.
+	// Bind machine's cloudReady to shared capacity read (narrow stable `dispatch`).
+	useEffect(() => {
+		dispatch({ type: "cloud_capacity", cloudReady, at: Date.now() });
+	}, [cloudReady, dispatch]);
+
+	// `/healthz` probe loop every `pollMs` while a local computer route exists,
+	// paused while the app is backgrounded (battery/radio economy).
 	const relayRef = useRef(connection.relay());
 	relayRef.current = connection.relay();
 	const hasRoute = route !== null;
@@ -99,6 +118,15 @@ export function useHomeCloudTarget(
 		if (!hasRoute) return;
 		let cancelled = false;
 		let inFlight = false;
+		let interval: ReturnType<typeof setInterval> | null = null;
+		let appStateSub: { remove: () => void } | null = null;
+		const isForeground = () => {
+			try {
+				return AppState.currentState !== "background";
+			} catch {
+				return true;
+			}
+		};
 		const probe = async () => {
 			if (cancelled || inFlight) return;
 			inFlight = true;
@@ -118,10 +146,8 @@ export function useHomeCloudTarget(
 					});
 					return;
 				}
-				let timedOut = false;
 				await new Promise<void>((resolve, reject) => {
 					const timeoutId = setTimeout(() => {
-						timedOut = true;
 						reject(new Error("healthz probe timed out"));
 					}, CLOUD_TARGET_TIMING.probeTimeoutMs);
 					client
@@ -134,9 +160,6 @@ export function useHomeCloudTarget(
 							clearTimeout(timeoutId);
 							reject(err);
 						});
-				}).catch((err: unknown) => {
-					if (timedOut) throw err;
-					throw err;
 				});
 				if (!cancelled) {
 					useCloudTargetStore.getState().dispatch({
@@ -169,31 +192,54 @@ export function useHomeCloudTarget(
 				inFlight = false;
 			}
 		};
-		void probe();
-		const interval = setInterval(() => {
+		const startLoop = () => {
+			if (interval !== null || cancelled) return;
 			void probe();
-		}, CLOUD_TARGET_TIMING.pollMs);
+			interval = setInterval(() => {
+				void probe();
+			}, CLOUD_TARGET_TIMING.pollMs);
+		};
+		const stopLoop = () => {
+			if (interval !== null) {
+				clearInterval(interval);
+				interval = null;
+			}
+		};
+		if (isForeground()) startLoop();
+		try {
+			appStateSub = AppState.addEventListener("change", (next) => {
+				if (next === "active") startLoop();
+				else stopLoop();
+			});
+		} catch {
+			if (interval === null) startLoop();
+		}
 		return () => {
 			cancelled = true;
-			clearInterval(interval);
+			stopLoop();
+			appStateSub?.remove();
 		};
 	}, [hasRoute]);
 
-	// Open/reset draft target when Home draft identity changes. `hasUsableComputer`
-	// reflects real paired computers (never inferred from the default target).
-	// biome-ignore lint/correctness/useExhaustiveDependencies: only reset per-draft target when draft identity changes; mid-draft flag changes must not clobber fallback state
+	// Open/reset draft target ONLY when draft identity changes. `dispatch` from
+	// zustand is a stable reference, so this effect never loops on store writes.
+	const draftInitRef = useRef({
+		hasUsableComputer,
+		localConnected,
+		cloudAvailable,
+	});
+	draftInitRef.current = { hasUsableComputer, localConnected, cloudAvailable };
 	useEffect(() => {
-		store.dispatch({
+		const latest = draftInitRef.current;
+		dispatch({
 			type: "draft_opened",
 			draftKey,
 			at: Date.now(),
-			hasUsableComputer,
-			localConnected,
-			cloudAvailable,
+			hasUsableComputer: latest.hasUsableComputer,
+			localConnected: latest.localConnected,
+			cloudAvailable: latest.cloudAvailable,
 		});
-		// Only on draft identity change — per-render flag changes must not reset
-		// an active fallback choice on the same draft.
-	}, [draftKey, store]);
+	}, [draftKey, dispatch]);
 
 	// Timer ticks during active fallback waiting window.
 	const promptActive = machine.fallbackPrompt?.phase === "waiting";
@@ -203,53 +249,19 @@ export function useHomeCloudTarget(
 		const id = setInterval(() => {
 			const at = Date.now();
 			setNow(at);
-			store.dispatch({ type: "send_tick", at });
+			dispatch({ type: "send_tick", at });
 		}, 250);
 		return () => clearInterval(id);
-	}, [promptActive, store]);
+	}, [promptActive, dispatch]);
 
-	const decideSendTarget = useCallback(
-		(
-			key: string,
-			computerName: string | null,
-			localOk: boolean,
-		): "local" | "cloud" => {
-			const current = useCloudTargetStore.getState().machine;
-			const target = current.draftTarget ?? current.preferredNewChatTarget;
-			if (target.kind === "cloud") return "cloud";
-			if (localOk) return "local";
-			// Local unreachable: start machine's send decision (≤8 s wait / policy).
-			useCloudTargetStore.getState().dispatch({
-				type: "send_requested",
-				draftKey: key,
-				at: Date.now(),
-				computerName,
-				localConnected: false,
-				cloudAvailable,
-			});
-			// Never dispatch to local while `!localOk`.
-			return "cloud";
-		},
-		[cloudAvailable],
-	);
-
-	return useMemo(
-		() => ({
+	return useMemo(() => {
+		const target = machine.draftTarget ?? machine.preferredNewChatTarget;
+		return {
 			preferredTarget: machine.preferredNewChatTarget,
-			draftTarget: machine.draftTarget ?? machine.preferredNewChatTarget,
-			isCloudTarget:
-				(machine.draftTarget ?? machine.preferredNewChatTarget).kind ===
-				"cloud",
+			draftTarget: target,
+			isCloudTarget: target.kind === "cloud",
 			computeMode:
-				(machine.draftTarget ?? machine.preferredNewChatTarget).kind === "cloud"
-					? (
-							(machine.draftTarget ??
-								machine.preferredNewChatTarget) as Extract<
-								ComputeTarget,
-								{ kind: "cloud" }
-							>
-						).computeMode
-					: machine.computeDefault,
+				target.kind === "cloud" ? target.computeMode : machine.computeDefault,
 			cloudAvailable,
 			cloudReady,
 			canRunCloudCompute,
@@ -267,19 +279,11 @@ export function useHomeCloudTarget(
 				machine.fallbackPrompt?.phase === "waiting"
 					? Math.floor((now - machine.fallbackPrompt.startedAt) / 1000)
 					: 0,
-			decideSendTarget,
-			useCloudNow: () =>
-				useCloudTargetStore
-					.getState()
-					.dispatch({ type: "use_cloud_now", at: Date.now() }),
+			useCloudNow: () => dispatch({ type: "use_cloud_now", at: Date.now() }),
 			keepWaitingLocal: () =>
-				useCloudTargetStore
-					.getState()
-					.dispatch({ type: "keep_waiting_local", at: Date.now() }),
+				dispatch({ type: "keep_waiting_local", at: Date.now() }),
 			switchDraftToLocal: () =>
-				useCloudTargetStore
-					.getState()
-					.dispatch({ type: "switch_draft_to_local", at: Date.now() }),
+				dispatch({ type: "switch_draft_to_local", at: Date.now() }),
 			selectCloudForDraft: (mode?: CloudComputeMode) => {
 				const chosen =
 					mode ??
@@ -288,7 +292,7 @@ export function useHomeCloudTarget(
 			},
 			selectComputerForDraft: () => selectComputerNewChatTarget(),
 			markConversationStarted: (target) =>
-				useCloudTargetStore.getState().dispatch({
+				dispatch({
 					type: "live_conversation_started",
 					target,
 					at: Date.now(),
@@ -298,15 +302,14 @@ export function useHomeCloudTarget(
 			dismissFallbackExplainer: () =>
 				useCloudTargetStore.getState().dismissFallbackExplainer(),
 			fallbackExplainerDismissed: machine.fallbackExplainerDismissed,
-		}),
-		[
-			machine,
-			cloudAvailable,
-			cloudReady,
-			canRunCloudCompute,
-			promptActive,
-			now,
-			decideSendTarget,
-		],
-	);
+		};
+	}, [
+		machine,
+		cloudAvailable,
+		cloudReady,
+		canRunCloudCompute,
+		promptActive,
+		now,
+		dispatch,
+	]);
 }

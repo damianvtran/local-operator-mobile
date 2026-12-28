@@ -143,7 +143,8 @@ describe("build389 persistent field and context", () => {
 		expect(screen).toContain(
 			'(remote === "1" && !sawLiveList) || remoteConversationOf(row, remote)',
 		);
-		expect(screen).toContain("remote={remoteRoute}");
+		// Mesh `owner_only` gate applies to peer routes only, never cloud routes (`cloud=1`).
+		expect(screen).toContain("remote={remoteRoute && !isCloudRoute}");
 	});
 });
 describe("More's Questions row (build 753: no bar for timed-out asks)", () => {

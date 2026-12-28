@@ -20,14 +20,17 @@ import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { HeaderAgentAvatar } from "@/features/agent-avatar/agent-avatar-view";
 import {
 	listStore,
+	useConnection,
 	useListState,
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
-import { isCloudListRow } from "@/features/cloud-session/cloud-row-model";
 import {
-	cloudSessionListStore,
-	findCloudSummary,
-} from "@/features/cloud-session/cloud-session-list";
+	bareCloudSessionId,
+	isCloudListRow,
+} from "@/features/cloud-session/cloud-row-model";
+import { CloudSessionBanner } from "@/features/cloud-session/cloud-session-banner";
+import { findCloudSummary } from "@/features/cloud-session/cloud-session-list";
+import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
 import { FolderPicker } from "@/features/home/home-pickers";
 import {
 	effortLabel,
@@ -64,6 +67,7 @@ import {
 	ChecklistContext,
 	useSessionChecklist,
 } from "@/features/session/checklist";
+import type { ComposerChip } from "@/features/session/chip-labels";
 import {
 	type AnchorReader,
 	attentionRecord,
@@ -301,6 +305,7 @@ export default function SessionRoute() {
 	// locality cannot admit a recalled conversation through the remote gate.
 	const isCloudRoute =
 		(cloud as string | undefined) === "1" ||
+		(typeof id === "string" && id.startsWith("cloud:")) ||
 		(row !== undefined && isCloudListRow(row));
 	const remoteRoute =
 		(remote === "1" && !sawLiveList) || remoteConversationOf(row, remote);
@@ -326,7 +331,7 @@ function Session() {
 	 *  nothing else re-renders it on a language frame — `DirectionRoot` above
 	 *  re-renders, but its `children` element is unchanged, so React bails out. */
 	const language = useLocaleFrame();
-	const sessionId = typeof id === "string" ? id : "";
+	const sessionId = typeof id === "string" ? bareCloudSessionId(id) : "";
 	/* The header's tags come from the LIST frame, not the projection: the tag pair
 	 *  is the listing's own field (`SessionSummary.tags`), and the projection
 	 *  contract does not repeat it. The list stream carries it for every row the
@@ -349,8 +354,16 @@ function Session() {
 	const [tagsOpen, setTagsOpen] = useState(false);
 
 	const focused = useIsFocused();
+	const { radientAccountId, radientSignedIn } = useConnection();
+	const { capacity: cloudCap } = useCloudCapacity();
+	const bareId = bareCloudSessionId(sessionId);
 	const isCloudRoute =
-		cloud === "1" || (listRow !== undefined && isCloudListRow(listRow));
+		cloud === "1" ||
+		bareCloudSessionId(sessionId) !== sessionId ||
+		(listRow !== undefined && isCloudListRow(listRow)) ||
+		(radientSignedIn &&
+			radientAccountId !== null &&
+			findCloudSummary(radientAccountId, bareId) !== undefined);
 	const runtime = useSessionRuntime(sessionId, focused, {
 		cloud: isCloudRoute,
 	});
@@ -394,17 +407,27 @@ function Session() {
 	 *  a remote one only the ops the relay forwards (`remote-controls.ts`, review
 	 *  round 1 R1-1/U2). Read from the RAW relay block — `sessionCapabilities`
 	 *  only strips STT. */
+	const cloudCommandOps = cloudCap?.supported_command_ops;
 	const controlPolicy = useMemo(
 		() =>
-			sessionControlPolicy(relayCapabilities, remoteConversation, isCloudRoute),
-		[relayCapabilities, remoteConversation, isCloudRoute],
+			sessionControlPolicy(
+				relayCapabilities,
+				remoteConversation && !isCloudRoute,
+				isCloudRoute,
+				cloudCommandOps,
+			),
+		[relayCapabilities, remoteConversation, isCloudRoute, cloudCommandOps],
 	);
 	/* DISPLAY-ONLY owner name for the header and the honest boundary copy. It is
 	 *  never passed to a transport; every request stays on the session-id route the
 	 *  relay resolves and authorizes (review round 1, D1/U1). */
-	const ownerLabel = remoteConversation
-		? remoteDeviceLabel(listRow ?? { owner_device: owner })
-		: null;
+	// Cloud origin is never a mesh device owner: keep mesh `remoteChip` /
+	// `owner_only` hints off cloud routes (M3, C8).
+	const ownerLabel =
+		!isCloudRoute && remoteConversation
+			? remoteDeviceLabel(listRow ?? { owner_device: owner })
+			: null;
+	const cloudOwnerLabel = t("mobile.cloud_session.name");
 	/* Whether the header may offer the assignment sheet at all: a LOCAL
 	 *  conversation whose relay advertises the routes. It is computed once so the
 	 *  header's presence and its press cannot disagree (review round 2, U8). The
@@ -420,9 +443,11 @@ function Session() {
 		sessionId,
 		scopeKey: runtime.catalogueScope,
 		projection: runtime.projection,
-		ownership: remoteConversation
-			? `remote:${listRow?.owner_device ?? owner ?? "unknown"}`
-			: "local",
+		ownership: isCloudRoute
+			? `cloud:${radientAccountId ?? "account"}`
+			: remoteConversation
+				? `remote:${listRow?.owner_device ?? owner ?? "unknown"}`
+				: "local",
 		// Resume has no remote form: never route a cold remote choice through
 		// the connected computer even if it advertises live model switching.
 		enabled:
@@ -848,26 +873,41 @@ function Session() {
 	}
 	/* A remote conversation keeps its model/effort VALUE visible but disabled
 	 *  when the relay does not forward `set_model`/`set_effort` (R1-1/U2). */
-	const chipLabels =
-		ownerLabel === null
-			? sessionChips
-			: {
-					model: remoteChip(
-						sessionChips.model,
-						headerHealth(projection, runtime.link) !== "ended" &&
-							controlPolicy.allows("set_model"),
-						ownerLabel,
-					),
-					effort:
-						sessionChips.effort === null
-							? null
-							: remoteChip(
-									sessionChips.effort,
-									headerHealth(projection, runtime.link) !== "ended" &&
-										controlPolicy.allows("set_effort"),
-									ownerLabel,
-								),
-				};
+	const chipLabels: { model: ComposerChip; effort: ComposerChip | null } =
+		isCloudRoute
+			? {
+					model: ((): ComposerChip => {
+						if (controlPolicy.allows("set_model")) return sessionChips.model;
+						return sessionChips.model.kind === "value"
+							? {
+									kind: "unavailable",
+									text: sessionChips.model.text,
+									accessibilityLabel: sessionChips.model.accessibilityLabel,
+									accessibilityHint: t("mobile.cloud_session.name"),
+								}
+							: sessionChips.model;
+					})(),
+					effort: null,
+				}
+			: ownerLabel === null
+				? sessionChips
+				: {
+						model: remoteChip(
+							sessionChips.model,
+							headerHealth(projection, runtime.link) !== "ended" &&
+								controlPolicy.allows("set_model"),
+							ownerLabel,
+						),
+						effort:
+							sessionChips.effort === null
+								? null
+								: remoteChip(
+										sessionChips.effort,
+										headerHealth(projection, runtime.link) !== "ended" &&
+											controlPolicy.allows("set_effort"),
+										ownerLabel,
+									),
+					};
 
 	/* The folder this conversation runs in, for the composer's read-only folder
 	 *  control: the projection's, else the list row's (a durable fold carries an
@@ -879,7 +919,7 @@ function Session() {
 	 *  control is named from (round 1 R1/R3; pure and tested). */
 	const runSettings = sessionRunSettings({
 		chips: chipLabels,
-		ladder: effortLadder,
+		ladder: isCloudRoute ? [] : effortLadder,
 		ended: headerHealth(projection, runtime.link) === "ended",
 		stored: storedPicker
 			? {
@@ -2211,6 +2251,9 @@ function Session() {
 						measureRecovery("after", event.nativeEvent.layout.height)
 					}
 				>
+					{isCloudRoute ? (
+						<CloudSessionBanner sessionId={bareId} visible={isCloudRoute} />
+					) : null}
 					{/* Intent belongs to the live transcript turn; the composer keeps
 					    Stop. Counts need no extra wrapper when there is nothing to show. */}
 					{dockCountsHost ? (
@@ -2370,7 +2413,7 @@ function Session() {
 						 *  relay takes a folder only at start (issue #325). The
 						 *  row's cwd backs a durable fold's empty one, as above. */
 						folder={
-							sessionFolder === null
+							isCloudRoute || sessionFolder === null
 								? null
 								: {
 										...sessionFolder,
@@ -2454,13 +2497,13 @@ function Session() {
 									/* A remote conversation names its owner beside the state
 									 *  (D1/U1): a deep link or notification otherwise gives no
 									 *  hint that a steer runs on another computer. */
-									owner: ownerLabel,
+									owner: isCloudRoute ? cloudOwnerLabel : ownerLabel,
 								})
 					}
 					/* The sheet's "where is this running" sentence must name the
 					 *  owner for a remote conversation, never "your computer" (U1). */
 					detail={
-						health === null || ownerLabel === null
+						isCloudRoute || health === null || ownerLabel === null
 							? undefined
 							: remoteHealthDetail(
 									healthDetailKey(health, projection),
@@ -2710,7 +2753,7 @@ function Session() {
 			/>
 
 			<FolderPicker
-				visible={folderOpen}
+				visible={folderOpen && !isCloudRoute}
 				onClose={() => setFolderOpen(false)}
 				folders={null}
 				current={sessionFolder?.path ?? null}

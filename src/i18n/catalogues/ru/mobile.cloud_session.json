@@ -70,5 +70,11 @@
 	"mobile.cloud_session.workspace.download": "Скачать файлы",
 	"mobile.cloud_session.workspace.empty": "Пустое облачное рабочее пространство",
 	"mobile.cloud_session.workspace.label": "Облачное рабочее пространство",
-	"mobile.cloud_session.workspace.upload": "Загрузить файлы"
+	"mobile.cloud_session.workspace.upload": "Загрузить файлы",
+	"mobile.cloud_session.sleeping.label": "Сессия спит. Отправка сообщения разбудит её на Radient Cloud.",
+	"mobile.cloud_session.spot.fallback_prompt": "Ресурсы spot сейчас недоступны. Выберите Быстрее за {rate} в час, чтобы продолжить сейчас.",
+	"mobile.cloud_session.spot.switch_fast": "Включить Быстрее",
+	"mobile.cloud_session.refusal.unreachable": "Не удалось подключиться к Radient Cloud. Проверьте соединение и повторите попытку.",
+	"mobile.cloud_session.refusal.sign_in": "Войдите через Radient, чтобы работать на Radient Cloud.",
+	"mobile.cloud_session.switcher.ready_subtitle": "Готово · {speed}"
 }

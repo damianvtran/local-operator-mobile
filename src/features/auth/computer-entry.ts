@@ -115,7 +115,7 @@ export function computerEntry(input: ComputerEntryInput): ComputerEntry {
 		return {
 			kind: "cloud",
 			label,
-			accessibilityLabel: `${label}. ${t("mobile.cloud_session.switcher.section")}`,
+			accessibilityLabel: t("mobile.cloud_session.row.new_chat_subtitle"),
 		};
 	}
 	const sections = switcherSections({

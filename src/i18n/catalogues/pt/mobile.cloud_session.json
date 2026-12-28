@@ -70,5 +70,11 @@
 	"mobile.cloud_session.workspace.download": "Descarregar ficheiros",
 	"mobile.cloud_session.workspace.empty": "Espaço de trabalho na nuvem vazio",
 	"mobile.cloud_session.workspace.label": "Espaço de trabalho na nuvem",
-	"mobile.cloud_session.workspace.upload": "Carregar ficheiros"
+	"mobile.cloud_session.workspace.upload": "Carregar ficheiros",
+	"mobile.cloud_session.sleeping.label": "Em repouso. Enviar uma mensagem acorda-a no Radient Cloud.",
+	"mobile.cloud_session.spot.fallback_prompt": "A capacidade spot está indisponível de momento. Mude para Mais rápido a {rate} por hora para continuar agora.",
+	"mobile.cloud_session.spot.switch_fast": "Mudar para Mais rápido",
+	"mobile.cloud_session.refusal.unreachable": "Não foi possível contactar o Radient Cloud. Verifique a ligação e tente novamente.",
+	"mobile.cloud_session.refusal.sign_in": "Inicie sessão com a Radient para executar no Radient Cloud.",
+	"mobile.cloud_session.switcher.ready_subtitle": "Pronto · {speed}"
 }

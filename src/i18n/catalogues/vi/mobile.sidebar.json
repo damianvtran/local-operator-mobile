@@ -79,5 +79,8 @@
 	"mobile.sidebar.row_label.open": "đang xem",
 	"mobile.sidebar.row_label.join": "{first}, {second}",
 	"mobile.sidebar.empty.no_route_cloud_headline": "Các cuộc trò chuyện của bạn ở trên Radient Cloud",
-	"mobile.sidebar.empty.no_route_cloud_next": "Bắt đầu trò chuyện bên dưới, hoặc kết nối máy tính để chạy trên chính máy của bạn."
+	"mobile.sidebar.empty.no_route_cloud_next": "Bắt đầu trò chuyện bên dưới, hoặc kết nối máy tính để chạy trên chính máy của bạn.",
+	"mobile.sidebar.pin_toast_pinned": "Đã ghim.",
+	"mobile.sidebar.pin_toast_unpinned": "Đã bỏ ghim.",
+	"mobile.sidebar.pin_error": "Không thể cập nhật ghim. Hãy thử lại."
 }

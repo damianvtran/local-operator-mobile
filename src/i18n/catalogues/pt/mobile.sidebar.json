@@ -79,5 +79,8 @@
 	"mobile.sidebar.row_label.open": "aberta",
 	"mobile.sidebar.row_label.join": "{first}, {second}",
 	"mobile.sidebar.empty.no_route_cloud_headline": "As tuas conversas estão no Radient Cloud",
-	"mobile.sidebar.empty.no_route_cloud_next": "Inicia um chat abaixo ou liga um computador para correr na tua própria máquina."
+	"mobile.sidebar.empty.no_route_cloud_next": "Inicia um chat abaixo ou liga um computador para correr na tua própria máquina.",
+	"mobile.sidebar.pin_toast_pinned": "Fixado.",
+	"mobile.sidebar.pin_toast_unpinned": "Desafixado.",
+	"mobile.sidebar.pin_error": "Não foi possível atualizar a fixação. Tente novamente."
 }

@@ -79,5 +79,8 @@
 	"mobile.sidebar.row_label.open": "当前已打开",
 	"mobile.sidebar.row_label.join": "{first}，{second}",
 	"mobile.sidebar.empty.no_route_cloud_headline": "你的对话都在 Radient Cloud 上",
-	"mobile.sidebar.empty.no_route_cloud_next": "在下方开始对话，或连接一台电脑以在你自己的设备上运行。"
+	"mobile.sidebar.empty.no_route_cloud_next": "在下方开始对话，或连接一台电脑以在你自己的设备上运行。",
+	"mobile.sidebar.pin_toast_pinned": "已置顶。",
+	"mobile.sidebar.pin_toast_unpinned": "已取消置顶。",
+	"mobile.sidebar.pin_error": "无法更新置顶状态，请重试。"
 }

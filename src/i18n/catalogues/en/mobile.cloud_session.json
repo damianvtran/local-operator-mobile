@@ -70,5 +70,11 @@
 	"mobile.cloud_session.workspace.download": "Download files",
 	"mobile.cloud_session.workspace.empty": "Empty cloud workspace",
 	"mobile.cloud_session.workspace.label": "Cloud workspace",
-	"mobile.cloud_session.workspace.upload": "Upload files"
+	"mobile.cloud_session.workspace.upload": "Upload files",
+	"mobile.cloud_session.sleeping.label": "Asleep. Sending a message wakes it on Radient Cloud.",
+	"mobile.cloud_session.spot.fallback_prompt": "Spot capacity is unavailable right now. Switch to Faster at {rate} per hour to continue now.",
+	"mobile.cloud_session.spot.switch_fast": "Switch to Faster",
+	"mobile.cloud_session.refusal.unreachable": "Radient Cloud could not be reached. Check your connection, then try again.",
+	"mobile.cloud_session.refusal.sign_in": "Sign in with Radient to run on Radient Cloud.",
+	"mobile.cloud_session.switcher.ready_subtitle": "Ready · {speed}"
 }

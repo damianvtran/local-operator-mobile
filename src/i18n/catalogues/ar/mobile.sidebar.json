@@ -79,5 +79,8 @@
 	"mobile.sidebar.row_label.open": "مفتوحة",
 	"mobile.sidebar.row_label.join": "{first}، {second}",
 	"mobile.sidebar.empty.no_route_cloud_headline": "محادثاتك على Radient Cloud",
-	"mobile.sidebar.empty.no_route_cloud_next": "ابدأ محادثة أدناه، أو صِل جهاز كمبيوتر للتشغيل على جهازك الخاص."
+	"mobile.sidebar.empty.no_route_cloud_next": "ابدأ محادثة أدناه، أو صِل جهاز كمبيوتر للتشغيل على جهازك الخاص.",
+	"mobile.sidebar.pin_toast_pinned": "تم التثبيت.",
+	"mobile.sidebar.pin_toast_unpinned": "تم إلغاء التثبيت.",
+	"mobile.sidebar.pin_error": "تعذّر تحديث التثبيت. حاول مرة أخرى."
 }

@@ -29,6 +29,8 @@ interface CloudTargetStoreState {
 	setSpotFallback: (enabled: boolean) => void;
 	dismissConnectComputerCard: () => void;
 	dismissFallbackExplainer: () => void;
+	/** Clear per-account in-memory draft target/prompt on sign-out or account switch. */
+	resetForAccountChange: () => void;
 	hydrate: () => Promise<void>;
 }
 
@@ -48,7 +50,12 @@ export const useCloudTargetStore = create<CloudTargetStoreState>(
 		machine: DEFAULT_CLOUD_TARGET_STATE,
 		hydrated: false,
 		dispatch: (event) => {
-			set((state) => ({ machine: cloudTargetReducer(state.machine, event) }));
+			set((state) => {
+				const next = cloudTargetReducer(state.machine, event);
+				// Returning the exact `state` reference lets zustand skip notify on
+				// no-op reducer transitions (prevents passive-effect render loops).
+				return next === state.machine ? state : { machine: next };
+			});
 		},
 		setPreferredComputeMode: (mode) => {
 			const machine = get().machine;
@@ -91,6 +98,23 @@ export const useCloudTargetStore = create<CloudTargetStoreState>(
 		dismissFallbackExplainer: () => {
 			get().dispatch({ type: "explainer_dismissed" });
 			void persistSafe(CLOUD_PREF_KEYS.fallbackExplainerDismissed, "1");
+		},
+		resetForAccountChange: () => {
+			set((state) => ({
+				machine: {
+					...state.machine,
+					preferredNewChatTarget: { kind: "computer", route: null },
+					draftTarget: null,
+					draftKey: null,
+					fallbackPrompt: null,
+					lastFallbackAt: null,
+					cloudReady: false,
+				},
+			}));
+			void persistSafe(
+				CLOUD_PREF_KEYS.preferredNewChatTarget,
+				JSON.stringify({ kind: "computer" }),
+			);
 		},
 		hydrate: async () => {
 			if (get().hydrated) return;

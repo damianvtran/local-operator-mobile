@@ -95,7 +95,7 @@ describe("cloud sidebar rows and canonical sections", () => {
 });
 
 describe("cloud row long-press menu (PATCH + /wake & copy rules)", () => {
-	it("SLEEPING rows offer Compute speed on next wake; capacity_unavailable offers Try again; no Move/Tags", () => {
+	it("hibernated rows offer PATCH-only next wake; spot-full offers Try again + Switch to Faster (no Move/Tags)", () => {
 		const capRow = cloudSummaryToSessionSummary({
 			session_id: "c1",
 			title: "Spot failed",
@@ -107,20 +107,36 @@ describe("cloud row long-press menu (PATCH + /wake & copy rules)", () => {
 		const items = cloudMenuItems(capRow);
 		const keys = items.map((i) => i.key);
 		expect(keys).toContain("try_again");
-		expect(keys).toContain("next_wake_cheap");
-		expect(keys).toContain("next_wake_fast");
+		expect(keys).toContain("switch_fast");
+		// Spot-full items never hide an immediate paid wake under "next wake".
+		expect(keys).not.toContain("next_wake_cheap");
+		expect(keys).not.toContain("next_wake_fast");
 		expect(keys).not.toContain("new_chat_cheap");
-		// Copy check:
-		expect(items.find((i) => i.key === "next_wake_cheap")?.groupLabel).toBe(
-			"Compute speed on next wake",
+		expect(
+			items.find((i) => i.key === "switch_fast")?.groupLabel,
+		).toBeUndefined();
+		expect(items.find((i) => i.key === "switch_fast")?.label).toBe(
+			"Switch to Faster",
 		);
-		expect(items.find((i) => i.key === "next_wake_cheap")?.label).toBe(
-			"Cheaper",
-		);
-		expect(items.find((i) => i.key === "next_wake_fast")?.label).toBe("Faster");
 		expect(items.find((i) => i.key === "try_again")?.label).toBe("Try again");
-	});
+		expect(keys).not.toContain("move");
+		expect(keys).not.toContain("tags");
 
+		const hibRow = cloudSummaryToSessionSummary({
+			session_id: "c-hib",
+			title: "Asleep",
+			compute_mode: "cheap",
+			status: "hibernated",
+			pinned: false,
+		} as never);
+		const hibItems = cloudMenuItems(hibRow).filter((i) =>
+			i.key.startsWith("next_wake"),
+		);
+		expect(hibItems.map((i) => i.label)).toEqual(["Cheaper", "Faster"]);
+		for (const item of hibItems) {
+			expect(item.groupLabel).toBe("Compute speed on next wake");
+		}
+	});
 	it("running rows offer Start new chat with {speed} (never mutating live session speed)", () => {
 		const runRow = cloudSummaryToSessionSummary({
 			session_id: "c2",
@@ -137,7 +153,7 @@ describe("cloud row long-press menu (PATCH + /wake & copy rules)", () => {
 		expect(labels).not.toContain("Compute speed on next wake");
 	});
 
-	it("Switch to Faster helper runs explicit PATCH then /wake and menu next_wake_fast runs same", async () => {
+	it("Switch to Faster runs PATCH then /wake; next_wake_fast and next_wake_cheap PATCH only (never wake)", async () => {
 		const order: string[] = [];
 		const client = {
 			patchSession: vi.fn(
@@ -164,6 +180,23 @@ describe("cloud row long-press menu (PATCH + /wake & copy rules)", () => {
 			refreshList: async () => undefined,
 		});
 		expect(out.kind).toBe("done");
+		expect(order).toEqual(["patch:fast"]);
+
+		order.length = 0;
+		await executeCloudMenuItem("c1", false, "next_wake_cheap", {
+			client: client as never,
+			accountId: "acc1",
+			refreshList: async () => undefined,
+		});
+		expect(order).toEqual(["patch:cheap"]);
+
+		// Explicit Switch to Faster menu action performs PATCH then immediate /wake.
+		order.length = 0;
+		await executeCloudMenuItem("c1", false, "switch_fast", {
+			client: client as never,
+			accountId: "acc1",
+			refreshList: async () => undefined,
+		});
 		expect(order).toEqual(["patch:fast", "wake"]);
 	});
 
@@ -179,7 +212,7 @@ describe("cloud row long-press menu (PATCH + /wake & copy rules)", () => {
 		expect(steer).not.toHaveBeenCalled();
 	});
 
-	it("409 session_running on PATCH shows compute.next_wake hint (never generic error); session_deleting silent", async () => {
+	it("409 session_running on PATCH refetches silently (no bare-fragment toast); session_deleting silent", async () => {
 		const failingPatch = vi.fn(async () => {
 			throw new CloudError({
 				kind: "session_running",
@@ -195,9 +228,7 @@ describe("cloud row long-press menu (PATCH + /wake & copy rules)", () => {
 			onRefetchRow: refetch,
 		});
 		expect(refetch).toHaveBeenCalled();
-		expect(out.kind === "done" ? out.toast : null).toBe(
-			"Compute speed on next wake",
-		);
+		expect(out).toEqual({ kind: "done" });
 
 		const out2 = await executeCloudMenuItem("c1", false, "next_wake_cheap", {
 			client: {
@@ -278,9 +309,31 @@ describe("mobile i18n copy deck 7.4 integrity across all 12 locales", () => {
 		readFileSync("src/i18n/catalogues/en/mobile.cloud_session.json", "utf8"),
 	) as Record<string, string>;
 
-	it("contains all 72 mobile.cloud_session keys with unique English values, char-exact and copy-safe", () => {
+	it("contains all 78 mobile.cloud_session keys (72 RFC §7.4 + 6 reviewer-mandated mirror keys) with unique English values and copy-safe", () => {
 		const entries = Object.entries(enCs);
-		expect(entries.length).toBe(72);
+		// 72 original keys + 6 exact strings mandated by round-1 review / RFC §7.4 mirrors:
+		// C1 refusal.sign_in (45) & refusal.unreachable (74), C5/RFC §7.4 spot.fallback_prompt
+		// (92) & spot.switch_fast (16), C12 switcher.ready_subtitle (15), and RFC §7.4 3e
+		// sleeping.label (52, Designer M3).
+		expect(entries.length).toBe(78);
+		expect(enCs["mobile.cloud_session.refusal.sign_in"]).toBe(
+			"Sign in with Radient to run on Radient Cloud.",
+		);
+		expect(enCs["mobile.cloud_session.refusal.unreachable"]).toBe(
+			"Radient Cloud could not be reached. Check your connection, then try again.",
+		);
+		expect(enCs["mobile.cloud_session.sleeping.label"]).toBe(
+			"Asleep. Sending a message wakes it on Radient Cloud.",
+		);
+		expect(enCs["mobile.cloud_session.spot.fallback_prompt"]).toBe(
+			"Spot capacity is unavailable right now. Switch to Faster at {rate} per hour to continue now.",
+		);
+		expect(enCs["mobile.cloud_session.spot.switch_fast"]).toBe(
+			"Switch to Faster",
+		);
+		expect(enCs["mobile.cloud_session.switcher.ready_subtitle"]).toBe(
+			"Ready · {speed}",
+		);
 		const values = entries.map(([, v]) => v);
 		expect(new Set(values).size).toBe(values.length);
 		for (const [k, v] of entries) {

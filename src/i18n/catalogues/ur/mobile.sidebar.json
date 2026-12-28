@@ -79,5 +79,8 @@
 	"mobile.sidebar.row_label.open": "کھلی ہوئی",
 	"mobile.sidebar.row_label.join": "{first}، {second}",
 	"mobile.sidebar.empty.no_route_cloud_headline": "آپ کی گفتگویں Radient Cloud پر ہیں",
-	"mobile.sidebar.empty.no_route_cloud_next": "نیچے گفتگو شروع کریں، یا اپنے کمپیوٹر پر چلانے کے لیے اسے کنیکٹ کریں۔"
+	"mobile.sidebar.empty.no_route_cloud_next": "نیچے گفتگو شروع کریں، یا اپنے کمپیوٹر پر چلانے کے لیے اسے کنیکٹ کریں۔",
+	"mobile.sidebar.pin_toast_pinned": "پن کر دیا گیا۔",
+	"mobile.sidebar.pin_toast_unpinned": "پن ہٹا دیا گیا۔",
+	"mobile.sidebar.pin_error": "پن اپڈیٹ نہیں ہو سکا۔ دوبارہ کوشش کریں۔"
 }

@@ -36,6 +36,16 @@ interface CloudSessionListState {
 	loaded: boolean;
 	sessions: CloudSessionSummary[];
 	lastFetchedAt: number | null;
+	authFailed: boolean;
+	actionError: {
+		sessionId: string;
+		kind: string;
+		code: string | null;
+		status: number | null;
+		retryAfterMs: number | null;
+	} | null;
+	setActionError: (err: CloudSessionListState["actionError"]) => void;
+	clearActionError: (sessionId: string) => void;
 
 	setAccount(accountId: string | null): void;
 	setRows(accountId: string, rows: readonly CloudSessionSummary[]): void;
@@ -56,6 +66,8 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 		loaded: false,
 		sessions: [],
 		lastFetchedAt: null,
+		authFailed: false,
+		actionError: null,
 
 		setAccount: (accountId) => {
 			if (get().accountId === accountId) return;
@@ -67,6 +79,8 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 				failed: false,
 				loaded: false,
 				lastFetchedAt: null,
+				authFailed: false,
+				actionError: null,
 			});
 		},
 
@@ -117,15 +131,36 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 					failed: false,
 					loaded: true,
 					lastFetchedAt: Date.now(),
+					authFailed: false,
 				});
 			} catch (cause) {
 				if (get().accountId !== accountId || seq !== listRequestSeq) return;
 				// Non-allowlisted (`preview_not_enabled`) hides cloud surfaces cleanly.
-				if (isCloudError(cause) && cause.kind === "preview_not_enabled") {
-					set({ sessions: [], loading: false, failed: false, loaded: true });
+				if (
+					isCloudError(cause) &&
+					(cause.kind === "preview_not_enabled" || cause.status === 404)
+				) {
+					set({
+						sessions: [],
+						loading: false,
+						failed: false,
+						loaded: true,
+						authFailed: false,
+					});
 					return;
 				}
-				set({ loading: false, failed: true, loaded: true });
+				const isAuth =
+					(isCloudError(cause) && cause.kind === "sign_in") ||
+					(typeof cause === "object" &&
+						cause !== null &&
+						"status" in cause &&
+						(cause as { status?: number | null }).status === 401);
+				set({
+					loading: false,
+					failed: true,
+					loaded: true,
+					...(isAuth ? { authFailed: true } : {}),
+				});
 			}
 		},
 
@@ -138,7 +173,15 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 				loaded: false,
 				sessions: [],
 				lastFetchedAt: null,
+				authFailed: false,
+				actionError: null,
 			}),
+		setActionError: (err) => set({ actionError: err }),
+		clearActionError: (sessionId) => {
+			const cur = get().actionError;
+			if (cur === null || cur.sessionId !== sessionId) return;
+			set({ actionError: null });
+		},
 	}),
 );
 
@@ -149,4 +192,35 @@ export function findCloudSummary(
 	const s = cloudSessionListStore.getState();
 	if (accountId !== null && s.accountId !== accountId) return undefined;
 	return s.sessions.find((row) => row.session_id === sessionId);
+}
+
+export const EMPTY_CLOUD_SUMMARIES: readonly CloudSessionSummary[] =
+	Object.freeze([]);
+
+/**
+ * Synchronous render-time account fence (Reviewer M4): account B's first render
+ * NEVER sees account A's cached rows while the store still holds them. Returns
+ * the module-level EMPTY_CLOUD_SUMMARIES constant when unfenced so Zustand's
+ * reference-identity check never re-render loops.
+ */
+export function selectFencedCloudSummaries(
+	state: {
+		accountId: string | null;
+		sessions: readonly CloudSessionSummary[];
+	},
+	opts: {
+		cloudAvailable: boolean;
+		radientSignedIn: boolean;
+		cloudAccountId: string | null;
+	},
+): readonly CloudSessionSummary[] {
+	if (
+		!opts.cloudAvailable ||
+		!opts.radientSignedIn ||
+		opts.cloudAccountId === null ||
+		state.accountId !== opts.cloudAccountId
+	) {
+		return EMPTY_CLOUD_SUMMARIES;
+	}
+	return state.sessions;
 }

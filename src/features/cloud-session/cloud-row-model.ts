@@ -59,16 +59,36 @@ export function isCloudRowSleeping(row: unknown): boolean {
  * arranges in canonical sections. `ended` stays `false` so hibernated (`SLEEPING`)
  * cloud rows are never hidden by "hide ended" — they are wakeable conversations.
  */
+/** Sidebar/row namespace prefix so a cloud id can never collide with a local id. */
+export const CLOUD_ROW_ID_PREFIX = "cloud:";
+
+export function cloudRowSessionId(rawId: string): string {
+	const bare = bareCloudSessionId(rawId);
+	return `${CLOUD_ROW_ID_PREFIX}${bare}`;
+}
+
+export function bareCloudSessionId(id: string): string {
+	return id.startsWith(CLOUD_ROW_ID_PREFIX)
+		? id.slice(CLOUD_ROW_ID_PREFIX.length)
+		: id;
+}
+
 export function cloudSummaryToSessionSummary(
 	summary: CloudSessionSummary,
 ): SessionSummary {
 	const status = normalizeCloudStatus(summary.status);
+	// `status === "running"` on P3 means the VM is AWAKE, not that a turn is
+	// executing. Active turn = explicit server `turn_running`/`busy` true (or
+	// legacy boolean `running`/`streaming` true), never `streaming !== false`.
+	// Sleeping (`hibernated`/`hibernating`/`reclaiming`/`capacity_unavailable`)
+	// and idle awake VMs stay out of `Running`.
 	const runningTurn =
 		status === "running" &&
-		summary.streaming !== false &&
 		(summary.turn_running === true ||
-			summary.running === true ||
-			summary.streaming === true);
+			summary.busy === true ||
+			(summary.turn_running === undefined &&
+				summary.busy === undefined &&
+				(summary.running === true || summary.streaming === true)));
 	const mtime = cloudEpochSeconds(
 		summary.last_activity_at ??
 			summary.updated_at ??
@@ -89,7 +109,7 @@ export function cloudSummaryToSessionSummary(
 					)
 				: "";
 	return parsePayload("sessionSummary", {
-		session_id: summary.session_id,
+		session_id: cloudRowSessionId(summary.session_id),
 		section: "active",
 		pinned: summary.pinned === true,
 		conversation_name: summary.title.trim() || t("mobile.cloud_session.name"),
@@ -102,6 +122,7 @@ export function cloudSummaryToSessionSummary(
 		ended: false,
 		degraded: status === "failed",
 		cwd: summary.repo_label ?? "",
+		cloud_provisioning: status === "provisioning",
 		cloud: true,
 		cloud_status: summary.status,
 		cloud_compute_mode: summary.compute_mode,

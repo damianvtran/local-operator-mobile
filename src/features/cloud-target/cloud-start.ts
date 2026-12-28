@@ -8,8 +8,9 @@
  *   resolves `keep_waiting` / `ask` so typed text and draft stay untouched.
  * - `startCloudSessionFromPrompt` creates the cloud session through
  *   `POST /cloud/sessions` with an idempotency key (`client_request_id`) so a
- *   retried tap can never create two VMs, and navigation lands on
- *   `/session/<session_id>?cloud=1` where `CloudEndpoints` streams & steers it.
+ *   retried tap can never create two VMs. When files are queued, create omits
+ *   `prompt`, waits for `running`, uploads files first, then sends the first
+ *   prompt via `/steer` (cross-lane contract §5.4).
  */
 
 import {
@@ -106,20 +107,183 @@ export async function resolveUnsentHomeSend(input: {
 	});
 }
 
+export const CLOUD_UPLOAD_WAIT = {
+	maxMs: 180_000,
+	pollMs: 2_000,
+} as const;
+
+export interface QueuedCloudUploadFile {
+	path: string;
+	contentBase64: string;
+}
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+	new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		const onAbort = () => {
+			clearTimeout(timer);
+			reject(new DOMException("Aborted", "AbortError"));
+		};
+		if (signal?.aborted) {
+			onAbort();
+			return;
+		}
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+
+/**
+ * Pure builder for `POST /cloud/sessions` body — keys are a strict subset of P3
+ * `CloudCreateSessionRequest` JSON tags (cross-lane contract §1). `prompt` is
+ * omitted when files must upload first; concrete `model` is included whenever
+ * resolved (never `""` or `"default"`).
+ */
+export const CLOUD_CREATE_BODY_KEYS = [
+	"client_request_id",
+	"prompt",
+	"images",
+	"model",
+	"compute_mode",
+	"size",
+	"repo_url",
+	"repo_sha",
+	"budget_usd",
+	"allow_on_demand_fallback",
+	"idle_timeout_seconds",
+] as const;
+
+export function buildCloudCreateBody(
+	input: {
+		text: string;
+		computeMode: CloudComputeMode;
+		idleTimeoutSeconds: number;
+		model?: string;
+		allowOnDemandFallback?: boolean;
+		repoUrl?: string;
+		repoSha?: string;
+		hasFiles: boolean;
+	},
+	clientRequestId: string,
+) {
+	const model = input.model?.trim();
+	return {
+		client_request_id: clientRequestId,
+		...(input.hasFiles ? {} : { prompt: input.text }),
+		compute_mode: input.computeMode,
+		...(model ? { model } : {}),
+		idle_timeout_seconds: input.idleTimeoutSeconds,
+		...(input.allowOnDemandFallback !== undefined
+			? { allow_on_demand_fallback: input.allowOnDemandFallback }
+			: {}),
+		...(input.repoUrl ? { repo_url: input.repoUrl } : {}),
+		...(input.repoSha ? { repo_sha: input.repoSha } : {}),
+	};
+}
+
 export async function startCloudSessionFromPrompt(input: {
-	client: Pick<CloudClient, "createSession">;
+	client: Pick<CloudClient, "createSession"> &
+		Partial<Pick<CloudClient, "steer" | "getSession" | "uploadFile">>;
 	text: string;
 	computeMode: CloudComputeMode;
 	idleTimeoutSeconds: number;
+	clientRequestId?: string;
 	model?: string;
+	allowOnDemandFallback?: boolean;
+	repoUrl?: string;
+	repoSha?: string;
+	files?: readonly QueuedCloudUploadFile[];
+	signal?: AbortSignal;
 }): Promise<{ sessionId: string; status: string }> {
-	const clientRequestId = cloudRequestId();
-	const result = await input.client.createSession({
-		client_request_id: clientRequestId,
-		prompt: input.text,
-		compute_mode: input.computeMode,
-		...(input.model ? { model: input.model } : {}),
-		idle_timeout_seconds: input.idleTimeoutSeconds,
+	const clientRequestId = input.clientRequestId ?? cloudRequestId();
+	const body = buildCloudCreateBody(
+		{
+			text: input.text,
+			computeMode: input.computeMode,
+			idleTimeoutSeconds: input.idleTimeoutSeconds,
+			...(input.model !== undefined ? { model: input.model } : {}),
+			...(input.allowOnDemandFallback !== undefined
+				? { allowOnDemandFallback: input.allowOnDemandFallback }
+				: {}),
+			...(input.repoUrl !== undefined ? { repoUrl: input.repoUrl } : {}),
+			...(input.repoSha !== undefined ? { repoSha: input.repoSha } : {}),
+			hasFiles: (input.files?.length ?? 0) > 0,
+		},
+		clientRequestId,
+	);
+	const hasFiles = (input.files?.length ?? 0) > 0;
+	const created = await input.client.createSession(body, {
+		signal: input.signal,
 	});
-	return { sessionId: result.session_id, status: result.status };
+
+	if (!hasFiles) {
+		return { sessionId: created.session_id, status: created.status };
+	}
+
+	if (
+		!input.client.getSession ||
+		!input.client.uploadFile ||
+		!input.client.steer
+	) {
+		throw new Error(
+			"File upload flow requires getSession, uploadFile and steer",
+		);
+	}
+	const getSession = input.client.getSession;
+	const uploadFile = input.client.uploadFile;
+	const steer = input.client.steer;
+	// Uploads-before-first-prompt: poll bounded until VM is running, then upload
+	// sequentially, then send the first prompt via /steer with its own UUID.
+	const deadline = Date.now() + CLOUD_UPLOAD_WAIT.maxMs;
+	let status = created.status;
+	for (;;) {
+		const summary = await getSession(created.session_id, {
+			signal: input.signal,
+		});
+		status = summary.status;
+		if (status === "running") break;
+		if (
+			status === "capacity_unavailable" ||
+			status === "failed" ||
+			status === "deleting"
+		) {
+			throw Object.assign(new Error("Cloud start stopped before upload"), {
+				kind:
+					status === "capacity_unavailable" ? "capacity_unavailable" : "server",
+				status: 503,
+				code: status,
+			});
+		}
+		if (Date.now() >= deadline) {
+			throw Object.assign(new Error("Cloud start timed out before upload"), {
+				kind: "unreachable",
+				status: 503,
+			});
+		}
+		await sleep(CLOUD_UPLOAD_WAIT.pollMs, input.signal);
+	}
+
+	for (const file of input.files ?? []) {
+		const uploaded = await uploadFile(
+			created.session_id,
+			{ path: file.path, content_base64: file.contentBase64 },
+			{ signal: input.signal },
+		);
+		if (uploaded.ok !== true) {
+			throw Object.assign(new Error("Cloud file upload failed"), {
+				kind: "server",
+				status: 502,
+			});
+		}
+	}
+
+	if (input.text.trim() !== "") {
+		await steer(
+			created.session_id,
+			{ text: input.text, request_id: cloudRequestId() },
+			{ signal: input.signal },
+		);
+	}
+	return { sessionId: created.session_id, status };
 }

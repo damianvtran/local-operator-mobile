@@ -79,5 +79,8 @@
 	"mobile.sidebar.row_label.open": "открыта",
 	"mobile.sidebar.row_label.join": "{first}, {second}",
 	"mobile.sidebar.empty.no_route_cloud_headline": "Ваши чаты в Radient Cloud",
-	"mobile.sidebar.empty.no_route_cloud_next": "Начните чат ниже или подключите компьютер, чтобы запускать на своей машине."
+	"mobile.sidebar.empty.no_route_cloud_next": "Начните чат ниже или подключите компьютер, чтобы запускать на своей машине.",
+	"mobile.sidebar.pin_toast_pinned": "Закреплено.",
+	"mobile.sidebar.pin_toast_unpinned": "Откреплено.",
+	"mobile.sidebar.pin_error": "Не удалось обновить закрепление. Попробуйте ещё раз."
 }

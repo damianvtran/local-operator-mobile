@@ -70,5 +70,11 @@
 	"mobile.cloud_session.workspace.download": "파일 다운로드",
 	"mobile.cloud_session.workspace.empty": "빈 클우드 작업 공간",
 	"mobile.cloud_session.workspace.label": "클우드 작업 공간",
-	"mobile.cloud_session.workspace.upload": "파일 업로드"
+	"mobile.cloud_session.workspace.upload": "파일 업로드",
+	"mobile.cloud_session.sleeping.label": "휴식 중입니다. 메시지를 전송하면 Radient Cloud에서 깨어납니다.",
+	"mobile.cloud_session.spot.fallback_prompt": "지금은 spot 용량을 사용할 수 없습니다. 시간당 {rate}인 빠른 속도 모드로 바꾸면 바로 계속할 수 있습니다.",
+	"mobile.cloud_session.spot.switch_fast": "빠른 속도 모드 사용",
+	"mobile.cloud_session.refusal.unreachable": "Radient Cloud에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.",
+	"mobile.cloud_session.refusal.sign_in": "Radient로 로그인하여 Radient Cloud에서 실행하세요.",
+	"mobile.cloud_session.switcher.ready_subtitle": "준비됨 · {speed}"
 }

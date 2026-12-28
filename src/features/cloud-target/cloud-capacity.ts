@@ -108,3 +108,23 @@ export function rateLineParams(
 	);
 	return rate === null ? null : { rate };
 }
+
+const BARE_REPO_RE = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/;
+const TRAILING_SLASH_RE = /\/$/;
+
+export function normalizeCloudRepoUrl(raw: string): string | null {
+	const trimmed = raw.trim();
+	if (trimmed === "") return null;
+	const bare = BARE_REPO_RE.exec(trimmed);
+	if (bare) return `https://github.com/${bare[1]}/${bare[2]}`;
+	if (!trimmed.startsWith("https://")) return null;
+	try {
+		const url = new URL(trimmed);
+		if (url.username !== "" || url.password !== "") return null;
+		if (url.pathname.length < 2 || url.search !== "" || url.hash !== "")
+			return null;
+		return url.toString().replace(TRAILING_SLASH_RE, "");
+	} catch {
+		return null;
+	}
+}

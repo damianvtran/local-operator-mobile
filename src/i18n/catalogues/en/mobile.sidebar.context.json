@@ -322,5 +322,17 @@
 	"mobile.sidebar.empty.no_route_cloud_next": {
 		"role": "help",
 		"note": "Second line under 'Your chats are on Radient Cloud' when the phone has no computer route and cloudAvailable is true: start a cloud chat right away or connect a computer optionally."
+	},
+	"mobile.sidebar.pin_toast_pinned": {
+		"role": "status",
+		"note": "Toast after pinning a conversation to the top of the sidebar (mobile row menu action)."
+	},
+	"mobile.sidebar.pin_toast_unpinned": {
+		"role": "status",
+		"note": "Toast after unpinning a conversation from the top of the sidebar."
+	},
+	"mobile.sidebar.pin_error": {
+		"role": "status",
+		"note": "Error toast when a pin/unpin request fails; offers to try again."
 	}
 }

@@ -1,18 +1,19 @@
 /**
  * Inline fallback banner on Home's UNSENT draft (RFC §7.3 items 3–4, copy 3g).
  *
- * - waiting: `Connecting to {computer}…` + `Use Radient Cloud now` (enabled after
- *   2 s) — composer text entry is never disabled.
- * - asking (`Ask me first`): `{computer} did not answer. Run this chat on Radient
- *   Cloud ({mode})?` + primary `Use Radient Cloud now` + secondary `Keep waiting`.
- * - fallback_active: persistent non-blocking notice `Running on Radient Cloud
- *   (Faster)` / `{computer} did not answer, so this chat runs on Radient Cloud.`
- *   + one-tap `Switch to {computer}` undo (unsent draft only; preserves typed
- *   text; never touches `route`), plus a dismissible one-time explainer line.
+ * - waiting / asking / keep_waiting: inset polite live-region status surfaces
+ *   (`accessibilityRole="alert"`, `accessibilityLiveRegion="polite"`) so screen
+ *   readers hear transitions instead of a silent vanished Send tap.
+ * - fallback_active: shown ONLY after start is accepted/in-flight truthfully —
+ *   `suppressedByRefusal` hides it while a refusal card is up (never claims
+ *   "Running on Radient Cloud" beside "Nothing was started or charged"), and
+ *   `startingInFlight` shows `starting.title` while create is still in flight.
+ *   Never borrows `onboarding.card_body` (onboarding copy on a failed Mac).
  */
 
 import { Text, View } from "react-native";
 import { t } from "@/i18n";
+import { CONTROL, SURFACE } from "@/ui/a11y";
 import { Alert } from "@/ui/components/alert";
 import { Button } from "@/ui/components/button";
 import type { FallbackPromptState } from "./cloud-target";
@@ -25,18 +26,18 @@ export function FallbackBanner({
 	onSwitchToComputer,
 	computerName,
 	modeLabel,
-	explainerDismissed = true,
-	onDismissExplainer,
+	suppressedByRefusal = false,
+	startingInFlight = false,
 }: {
 	prompt: FallbackPromptState;
 	canUseNow: boolean;
 	onUseNow: () => void;
 	onWaitLocal: () => void;
 	onSwitchToComputer: () => void;
-	computerName: string | null;
+	computerName?: string | null;
 	modeLabel: string;
-	explainerDismissed?: boolean;
-	onDismissExplainer?: () => void;
+	suppressedByRefusal?: boolean;
+	startingInFlight?: boolean;
 }) {
 	const name =
 		computerName?.trim() ||
@@ -46,10 +47,12 @@ export function FallbackBanner({
 	if (prompt.phase === "waiting") {
 		return (
 			<View
+				accessibilityRole="alert"
+				accessibilityLiveRegion="polite"
 				className="gap-2 rounded-md border border-border-control bg-surface px-3 py-2"
-				testID="cloud-fallback-waiting"
+				testID={SURFACE.cloudFallbackWaiting}
 			>
-				<Text className="text-body-sm text-ink" numberOfLines={2}>
+				<Text className="text-body-sm text-ink">
 					{t("mobile.cloud_session.fallback.connecting", { computer: name })}
 				</Text>
 				<View className="flex-row flex-wrap gap-2">
@@ -59,7 +62,7 @@ export function FallbackBanner({
 						label={t("mobile.cloud_session.fallback.use_now")}
 						disabled={!canUseNow}
 						onPress={onUseNow}
-						testID="cloud-fallback-use-now"
+						testID={CONTROL.cloudFallbackUseNow}
 					/>
 				</View>
 			</View>
@@ -69,8 +72,10 @@ export function FallbackBanner({
 	if (prompt.phase === "asking") {
 		return (
 			<View
+				accessibilityRole="alert"
+				accessibilityLiveRegion="polite"
 				className="gap-2 rounded-md border border-border-control bg-surface px-3 py-2"
-				testID="cloud-fallback-asking"
+				testID={SURFACE.cloudFallbackAsking}
 			>
 				<Text className="text-body-sm text-ink">
 					{t("mobile.cloud_session.fallback.ask_body", {
@@ -84,14 +89,14 @@ export function FallbackBanner({
 						variant="primary"
 						label={t("mobile.cloud_session.fallback.use_now")}
 						onPress={onUseNow}
-						testID="cloud-fallback-ask-use-now"
+						testID={CONTROL.cloudFallbackAskUseNow}
 					/>
 					<Button
 						size="sm"
 						variant="quiet"
 						label={t("mobile.cloud_session.fallback.wait_local")}
 						onPress={onWaitLocal}
-						testID="cloud-fallback-wait-local"
+						testID={CONTROL.cloudFallbackWaitLocal}
 					/>
 				</View>
 			</View>
@@ -99,8 +104,27 @@ export function FallbackBanner({
 	}
 
 	if (prompt.phase === "fallback_active") {
+		if (suppressedByRefusal) return null;
+		if (startingInFlight) {
+			return (
+				<View
+					accessibilityRole="alert"
+					accessibilityLiveRegion="polite"
+					className="gap-2"
+					testID={SURFACE.cloudFallbackActive}
+				>
+					<Alert
+						severity="info"
+						title={t("mobile.cloud_session.starting.title")}
+						testID={SURFACE.cloudFallbackAlert}
+					>
+						{t("mobile.cloud_session.starting.body")}
+					</Alert>
+				</View>
+			);
+		}
 		return (
-			<View className="gap-2" testID="cloud-fallback-active">
+			<View className="gap-2" testID={SURFACE.cloudFallbackActive}>
 				<Alert
 					severity="info"
 					title={t("mobile.cloud_session.fallback.title")}
@@ -109,26 +133,12 @@ export function FallbackBanner({
 							computer: name,
 						}),
 						onPress: onSwitchToComputer,
-						testID: "cloud-fallback-switch-back",
+						testID: CONTROL.cloudFallbackSwitchBack,
 					}}
-					testID="cloud-fallback-alert"
+					testID={SURFACE.cloudFallbackAlert}
 				>
 					{t("mobile.cloud_session.fallback.body", { computer: name })}
 				</Alert>
-				{!explainerDismissed ? (
-					<View className="flex-row items-center justify-between gap-2 px-1">
-						<Text className="min-w-0 flex-1 text-meta text-ink-muted">
-							{t("mobile.cloud_session.onboarding.card_body")}
-						</Text>
-						<Button
-							size="sm"
-							variant="quiet"
-							label={t("mobile.composer_input.notice_dismiss")}
-							onPress={() => onDismissExplainer?.()}
-							testID="cloud-fallback-explainer-dismiss"
-						/>
-					</View>
-				) : null}
 			</View>
 		);
 	}
@@ -137,10 +147,12 @@ export function FallbackBanner({
 	// never auto-switches, still offers explicit manual `Use Radient Cloud now`.
 	return (
 		<View
+			accessibilityRole="alert"
+			accessibilityLiveRegion="polite"
 			className="gap-2 rounded-md border border-border-control bg-surface px-3 py-2"
-			testID="cloud-fallback-keep-waiting"
+			testID={SURFACE.cloudFallbackKeepWaiting}
 		>
-			<Text className="text-body-sm text-ink" numberOfLines={2}>
+			<Text className="text-body-sm text-ink">
 				{t("mobile.cloud_session.fallback.connecting", { computer: name })}
 			</Text>
 			<View className="flex-row flex-wrap gap-2">
@@ -150,7 +162,7 @@ export function FallbackBanner({
 					label={t("mobile.cloud_session.fallback.use_now")}
 					disabled={!canUseNow}
 					onPress={onUseNow}
-					testID="cloud-fallback-keep-use-now"
+					testID={CONTROL.cloudFallbackKeepUseNow}
 				/>
 			</View>
 		</View>

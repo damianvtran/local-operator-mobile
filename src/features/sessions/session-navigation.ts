@@ -1,5 +1,8 @@
 import type { Capabilities, SessionSummary } from "@/contracts";
-import { isCloudListRow } from "@/features/cloud-session/cloud-row-model";
+import {
+	bareCloudSessionId,
+	isCloudListRow,
+} from "@/features/cloud-session/cloud-row-model";
 import { sessionSupplementsAvailable } from "@/features/session/remote-supplements";
 import type { TopLevelTarget } from "@/features/sessions/top-level-navigation";
 import { isRemoteRow } from "./session-projection";
@@ -16,7 +19,10 @@ const remoteMetadata = (session: SessionSummary): Record<string, string> => {
 };
 
 export const sessionLocation = (session: SessionSummary): string => {
-	const path = `/session/${encodeURIComponent(session.session_id)}`;
+	const routeId = isCloudListRow(session)
+		? bareCloudSessionId(session.session_id)
+		: session.session_id;
+	const path = `/session/${encodeURIComponent(routeId)}`;
 	const metadata = remoteMetadata(session);
 	return Object.keys(metadata).length === 0
 		? path
@@ -29,7 +35,12 @@ export const sessionLocation = (session: SessionSummary): string => {
  *  encoding for the paths that still navigate by string. */
 export const sessionTargetOf = (session: SessionSummary): TopLevelTarget => ({
 	name: "session/[id]",
-	params: { id: session.session_id, ...remoteMetadata(session) },
+	params: {
+		id: isCloudListRow(session)
+			? bareCloudSessionId(session.session_id)
+			: session.session_id,
+		...remoteMetadata(session),
+	},
 });
 
 /** Whether the open conversation is remote. The live list row wins once it

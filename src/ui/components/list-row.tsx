@@ -1,4 +1,4 @@
-import { Check, CircleAlert, Pin } from "lucide-react-native";
+import { Check, CircleAlert, Cloud, Pin } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -121,6 +121,11 @@ export type ListRowProps = {
 	 * the local half satisfying it.
 	 */
 	remote?: {
+		/** `cloud` draws `On Radient Cloud` with a trailing `Cloud` glyph and keeps
+		 *  mesh-only peer affordances (Recall, peer offline dimming) off the row. */
+		kind?: "peer" | "cloud";
+		/** Optional lifecycle word prepended to line 2 and spoken label (e.g. `Starting…` on provisioning cloud rows). */
+		statusLabel?: string;
 		/** The device's display label (`session-projection.remoteDeviceLabel`). */
 		device: string;
 		/** Nonblocking; the peer publishes no count. */
@@ -399,7 +404,14 @@ export const ListRow = ({
 				 *  Urdu put the postposition after it), and a translator can only
 				 *  move the placeholder in a sentence they can see whole. The name
 				 *  itself is the reader's own and passes through untranslated. */}
-				{t("mobile.sidebar.row.on_device", { device: remote.device })}
+				{remote.statusLabel !== undefined
+					? t("mobile.sidebar.row_label.join", {
+							first: remote.statusLabel,
+							second: t("mobile.sidebar.row.on_device", {
+								device: remote.device,
+							}),
+						})
+					: t("mobile.sidebar.row.on_device", { device: remote.device })}
 			</Text>
 		) : meta.cwd || meta.model ? (
 			<View
@@ -448,23 +460,26 @@ export const ListRow = ({
 			accessibilityRole={ROLE.button}
 			// One label for the whole row: a row is a single control, and a reader
 			// should hear one announcement rather than four fragments.
-			accessibilityLabel={rowAccessibilityLabel({
-				title,
-				attention,
-				attentionWord,
-				unread,
-				unreadError,
-				highPriorityNotice,
-				elevatedPin,
-				askCount,
-				selected,
-				ended,
-				degraded,
-				remoteDevice: remote?.device,
-				queuedQuestion,
-				remoteUnreachable,
-				tagAnnouncement,
-			})}
+			accessibilityLabel={withStatusLabel(
+				rowAccessibilityLabel({
+					title,
+					attention,
+					attentionWord,
+					unread,
+					unreadError,
+					highPriorityNotice,
+					elevatedPin,
+					askCount,
+					selected,
+					ended,
+					degraded,
+					remoteDevice: remote?.device,
+					queuedQuestion,
+					remoteUnreachable,
+					tagAnnouncement,
+				}),
+				remote?.statusLabel,
+			)}
 			accessibilityState={state({ selected })}
 			accessibilityHint={longPressAccessibilityHint}
 			testID={testID}
@@ -579,6 +594,11 @@ export const ListRow = ({
 							{elevatedPin ? (
 								<View className="shrink-0" aria-hidden>
 									<Pin color={inkDim} size={12} />
+								</View>
+							) : null}
+							{remote?.kind === "cloud" ? (
+								<View className="shrink-0" aria-hidden>
+									<Cloud color={inkDim} size={14} />
 								</View>
 							) : null}
 							{/* A non-shrinking pictogram survives long titles and large text without
@@ -942,3 +962,12 @@ const Indicator = ({
 		</View>
 	);
 };
+
+/** Prepends a localized lifecycle status word to a row's spoken label via ICU join. */
+const withStatusLabel = (
+	label: string,
+	statusLabel: string | undefined,
+): string =>
+	statusLabel === undefined
+		? label
+		: t("mobile.sidebar.row_label.join", { first: statusLabel, second: label });

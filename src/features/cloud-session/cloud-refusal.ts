@@ -60,9 +60,60 @@ export function cloudRefusalCopy(cause: unknown): CloudRefusalCopy {
 				? (cause as { code: string }).code
 				: null;
 
-	const effective = code ?? kind;
+	// Never let an unknown wire `code` (e.g. "unauthorized" or "payment_required")
+	// shadow HTTP status / typed kind: only known machine codes pick a branch,
+	// otherwise status/kind decide (401 sign-in, 402 insufficient credits).
+	const knownCodes = new Set([
+		"insufficient_credits",
+		"billing_inactive",
+		"billing_exhausted_running",
+		"preview_not_enabled",
+		"attestation_unavailable",
+		"not_configured",
+		"capacity_unavailable",
+		"admission_unavailable",
+		"run_limit",
+		"cloud_images_unsupported",
+		"session_running",
+		"session_deleting",
+		"invalid_compute_mode",
+		"invalid_size",
+		"budget_scope",
+		"sign_in",
+		"transport",
+		"unreachable",
+	]);
+	const effective =
+		code !== null && knownCodes.has(code)
+			? code
+			: status === 401
+				? "sign_in"
+				: status === 402
+					? "insufficient_credits"
+					: kind;
 
 	switch (effective) {
+		case "transport":
+			return {
+				...base,
+				message: t("mobile.cloud_session.refusal.unreachable"),
+				remedy: "try_again",
+				remedyLabel: t("mobile.cloud_session.remedy.try_again"),
+			};
+		case "unreachable":
+			return status === 0 || status === null
+				? {
+						...base,
+						message: t("mobile.cloud_session.refusal.unreachable"),
+						remedy: "try_again",
+						remedyLabel: t("mobile.cloud_session.remedy.try_again"),
+					}
+				: {
+						...base,
+						message: t("mobile.cloud_session.refusal.try_again_later"),
+						remedy: "try_again",
+						remedyLabel: t("mobile.cloud_session.remedy.try_again"),
+					};
 		case "insufficient_credits":
 			return {
 				...base,
@@ -122,15 +173,25 @@ export function cloudRefusalCopy(cause: unknown): CloudRefusalCopy {
 				remedy: "try_again",
 				remedyLabel: t("mobile.cloud_session.remedy.try_again"),
 			};
-		case "run_limit":
+		case "run_limit": {
+			// `{limit}` comes from the server only; never guess a plan cap or print
+			// "limit of 0 active cloud sessions" when the body omitted `limit`.
+			const limit = cause instanceof CloudError ? cause.limit : null;
+			if (typeof limit === "number" && Number.isFinite(limit) && limit > 0) {
+				return {
+					...base,
+					message: t("mobile.cloud_session.refusal.run_limit", { limit }),
+					remedy: "none",
+					remedyLabel: null,
+				};
+			}
 			return {
 				...base,
-				message: t("mobile.cloud_session.refusal.run_limit", {
-					limit: (cause instanceof CloudError ? cause.limit : null) ?? 3,
-				}),
-				remedy: "none",
-				remedyLabel: null,
+				message: t("mobile.cloud_session.refusal.try_again_later"),
+				remedy: "try_again",
+				remedyLabel: t("mobile.cloud_session.remedy.try_again"),
 			};
+		}
 		case "cloud_images_unsupported":
 			return {
 				...base,
@@ -167,7 +228,7 @@ export function cloudRefusalCopy(cause: unknown): CloudRefusalCopy {
 		case "sign_in":
 			return {
 				...base,
-				message: t("mobile.cloud_session.refusal.generic"),
+				message: t("mobile.cloud_session.refusal.sign_in"),
 				remedy: "sign_in",
 				remedyLabel: t("mobile.signin.start"),
 			};

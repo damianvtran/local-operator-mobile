@@ -253,6 +253,7 @@ export const cloudSessionSummarySchema = z.looseObject({
 	streaming: z.boolean().optional(),
 	running: z.boolean().optional(),
 	turn_running: z.boolean().optional(),
+	busy: z.boolean().optional(),
 	needs_attention: z.boolean().optional(),
 	pending: z.string().nullable().optional(),
 });
@@ -294,6 +295,7 @@ export interface CreateCloudSessionInput {
 	repo_url?: string;
 	repo_sha?: string;
 	budget_usd?: number;
+	allow_on_demand_fallback?: boolean;
 	idle_timeout_seconds?: number;
 }
 
@@ -879,7 +881,12 @@ export function createCloudClient(deps: CloudClientDeps) {
 				{
 					query: {
 						// Server contract names page cursor `cursor`; mobile passes `before`.
-						cursor: options.cursor,
+						// Never send cursor="" back: P3 treats "" as page 1, so a last-page
+						// cursor normalised to null must not be re-queried at all.
+						cursor:
+							typeof options.cursor === "string" && options.cursor.trim() !== ""
+								? options.cursor
+								: undefined,
 						limit: options.limit,
 					},
 					signal: options.signal,
@@ -890,21 +897,24 @@ export function createCloudClient(deps: CloudClientDeps) {
 				(Array.isArray(record.entries) && record.entries) ||
 				(Array.isArray(record.messages) && record.messages) ||
 				(Array.isArray(record.messages_tail) && record.messages_tail) ||
+				(Array.isArray(record.events) && record.events) ||
 				(Array.isArray(result) && result) ||
 				[];
 			const entries = rawEntries
 				.map(asRecord)
 				.filter((item): item is Record<string, unknown> => item !== null);
-			const nextCursor =
+			const rawCursor =
 				typeof record.next_cursor === "string"
 					? record.next_cursor
 					: typeof record.cursor === "string"
 						? record.cursor
 						: null;
-			const hasMore =
-				typeof record.has_more === "boolean"
-					? record.has_more
-					: nextCursor !== null;
+			const nextCursor =
+				rawCursor !== null && rawCursor.trim() !== "" ? rawCursor : null;
+			// Server invariant: has_more IFF next_cursor != "". Keeping client
+			// has_more tied to a non-empty cursor prevents an endless page-1 loop
+			// even if an older server echoes has_more:true alongside "".
+			const hasMore = nextCursor !== null;
 			return { entries, has_more: hasMore, next_cursor: nextCursor };
 		},
 
@@ -920,21 +930,37 @@ export function createCloudClient(deps: CloudClientDeps) {
 					code: "cloud_images_unsupported",
 				});
 			}
+			// P3 decodes create with DisallowUnknownFields: only its exact JSON
+			// tags may appear here (cross-lane contract §1). `prompt` is omitted
+			// when empty (draft prewarm, or first prompt sent via /steer after
+			// uploads), and `model` only when a concrete non-empty id is known
+			// (server defaults concrete model when omitted/empty).
+			const clientRequestId = input.client_request_id.trim().toLowerCase();
 			const body: Record<string, unknown> = {
-				client_request_id: input.client_request_id,
+				client_request_id: clientRequestId,
 				compute_mode: input.compute_mode,
 			};
-			if (input.prompt !== undefined) body.prompt = input.prompt;
-			if (input.model !== undefined) body.model = input.model;
+			if (typeof input.prompt === "string" && input.prompt.trim() !== "") {
+				body.prompt = input.prompt;
+			}
+			if (typeof input.model === "string" && input.model.trim() !== "") {
+				body.model = input.model.trim();
+			}
 			if (input.repo_url !== undefined) body.repo_url = input.repo_url;
 			if (input.repo_sha !== undefined) body.repo_sha = input.repo_sha;
 			if (input.budget_usd !== undefined) body.budget_usd = input.budget_usd;
-			if (input.idle_timeout_seconds !== undefined) {
+			if (input.allow_on_demand_fallback !== undefined) {
+				body.allow_on_demand_fallback = input.allow_on_demand_fallback;
+			}
+			if (
+				input.idle_timeout_seconds !== undefined &&
+				Number.isFinite(input.idle_timeout_seconds)
+			) {
 				body.idle_timeout_seconds = input.idle_timeout_seconds;
 			}
 			const { result } = await request("POST", "/sessions", {
 				body,
-				headers: { "Idempotency-Key": input.client_request_id },
+				headers: { "Idempotency-Key": clientRequestId },
 				signal: options.signal,
 			});
 			const parsed = parseWith(
@@ -1078,6 +1104,35 @@ export function createCloudClient(deps: CloudClientDeps) {
 				status:
 					typeof record?.status === "string" ? record.status : "provisioning",
 			};
+		},
+
+		uploadFile: async (
+			sessionId: string,
+			input: { path: string; content_base64: string },
+			options: { signal?: AbortSignal } = {},
+		): Promise<{
+			ok: boolean;
+			path?: string;
+			size?: number;
+			sha256?: string;
+		}> => {
+			const { result } = await request(
+				"POST",
+				`/sessions/${encodeURIComponent(sessionId)}/files/upload`,
+				{
+					body: { path: input.path, content_base64: input.content_base64 },
+					signal: options.signal,
+				},
+			);
+			return parseWith(
+				z.looseObject({
+					ok: z.boolean(),
+					path: z.string().optional(),
+					size: z.number().optional(),
+					sha256: z.string().optional(),
+				}),
+				result,
+			);
 		},
 
 		deleteSession: async (

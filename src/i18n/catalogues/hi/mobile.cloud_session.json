@@ -15,7 +15,7 @@
 	"mobile.cloud_session.fallback.switch": "{computer} पर स्विच करें",
 	"mobile.cloud_session.fallback.switchback": "{computer} फिर से ऑनलाइन है।",
 	"mobile.cloud_session.fallback.switching": "{computer} पर स्विच किया जा रहा है…",
-	"mobile.cloud_session.fallback.title": "Radient Cloud (Faster) पर चल रहा है",
+	"mobile.cloud_session.fallback.title": "Radient Cloud (तेज़) पर चल रहा है",
 	"mobile.cloud_session.fallback.use_now": "अभी Radient Cloud इस्तेमाल करें",
 	"mobile.cloud_session.fallback.wait_local": "इंतज़ार जारी रखें",
 	"mobile.cloud_session.fallback.your_computer": "आपका कंप्यूटर",
@@ -70,5 +70,11 @@
 	"mobile.cloud_session.workspace.download": "फ़ाइलें डाउनलोड करें",
 	"mobile.cloud_session.workspace.empty": "खाली क्लाउड वर्कस्पेस",
 	"mobile.cloud_session.workspace.label": "क्लाउड वर्कस्पेस",
-	"mobile.cloud_session.workspace.upload": "फ़ाइलें अपलोड करें"
+	"mobile.cloud_session.workspace.upload": "फ़ाइलें अपलोड करें",
+	"mobile.cloud_session.sleeping.label": "निद्रा में है। संदेश भेजने पर Radient Cloud पर यह जाग जाएगा।",
+	"mobile.cloud_session.spot.fallback_prompt": "अभी spot क्षमता उपलब्ध नहीं है। अभी जारी रखने के लिए {rate} प्रति घंटे पर तेज़ पर स्विच करें।",
+	"mobile.cloud_session.spot.switch_fast": "तेज़ पर स्विच करें",
+	"mobile.cloud_session.refusal.unreachable": "Radient Cloud तक नहीं पहुँचा जा सका। कनेक्शन जाँचें और फिर कोशिश करें।",
+	"mobile.cloud_session.refusal.sign_in": "Radient Cloud पर चलाने के लिए Radient से साइन इन करें।",
+	"mobile.cloud_session.switcher.ready_subtitle": "तैयार · {speed}"
 }

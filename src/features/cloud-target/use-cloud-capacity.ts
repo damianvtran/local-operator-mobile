@@ -13,7 +13,6 @@
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
-import { create } from "zustand";
 import {
 	type CloudCapacity,
 	type CloudClient,
@@ -23,32 +22,18 @@ import {
 import { useConnection } from "@/features/auth/connection-provider";
 import {
 	canonicalCanRunCloudCompute,
-	canonicalCloudAvailable,
 	canonicalCloudReady,
 	canonicalFreeHoursEnabled,
 	canonicalRemainingFreeSeconds,
 } from "./cloud-capacity";
+import {
+	fetchCloudCapacityNow,
+	selectCloudAvailable,
+	useCloudCapacitySlice,
+} from "./cloud-capacity-store";
 
-interface CapacitySlice {
-	accountId: string | null;
-	capacity: CloudCapacity | null;
-	pending: boolean;
-	failed: boolean;
-	fetchedAt: number | null;
-}
+export { fetchCloudCapacityNow, selectCloudAvailable, useCloudCapacitySlice };
 
-export const useCloudCapacitySlice = create<CapacitySlice>(() => ({
-	accountId: null,
-	capacity: null,
-	pending: false,
-	failed: false,
-	fetchedAt: null,
-}));
-
-const CAPACITY_MIN_INTERVAL_MS = 10_000;
-const inFlight = new Map<string, Promise<void>>();
-
-/** Test/host harnesses with partial `react-native` mocks may omit AppState. */
 function subscribeForeground(onActive: () => void): () => void {
 	try {
 		const subscription = AppState.addEventListener("change", (state) => {
@@ -58,61 +43,6 @@ function subscribeForeground(onActive: () => void): () => void {
 	} catch {
 		return () => undefined;
 	}
-}
-
-export async function fetchCloudCapacityNow(
-	accountId: string,
-	client: CloudClient,
-	options: { force?: boolean } = {},
-): Promise<void> {
-	const current = useCloudCapacitySlice.getState();
-	if (current.accountId !== accountId) {
-		useCloudCapacitySlice.setState({
-			accountId,
-			capacity: null,
-			pending: true,
-			failed: false,
-			fetchedAt: null,
-		});
-	}
-	if (
-		!options.force &&
-		useCloudCapacitySlice.getState().fetchedAt !== null &&
-		Date.now() - (useCloudCapacitySlice.getState().fetchedAt ?? 0) <
-			CAPACITY_MIN_INTERVAL_MS
-	) {
-		return;
-	}
-	const existing = inFlight.get(accountId);
-	if (existing) return existing;
-	const run = (async () => {
-		useCloudCapacitySlice.setState({ pending: true });
-		try {
-			const capacity = await client.capacity();
-			if (useCloudCapacitySlice.getState().accountId !== accountId) return;
-			useCloudCapacitySlice.setState({
-				capacity,
-				pending: false,
-				failed: false,
-				fetchedAt: Date.now(),
-			});
-		} catch (cause) {
-			if (useCloudCapacitySlice.getState().accountId !== accountId) return;
-			const hardOff =
-				cause instanceof CloudError && cause.kind === "preview_not_enabled";
-			const held = useCloudCapacitySlice.getState().capacity;
-			useCloudCapacitySlice.setState({
-				pending: false,
-				failed: true,
-				capacity:
-					held ?? (hardOff ? ({ enabled: false } as CloudCapacity) : null),
-			});
-		} finally {
-			inFlight.delete(accountId);
-		}
-	})();
-	inFlight.set(accountId, run);
-	return run;
 }
 
 function useCapacityLifecycle(
@@ -156,17 +86,6 @@ function useCapacityLifecycle(
 	return refresh;
 }
 
-function selectCloudAvailable(
-	radientSignedIn: boolean,
-	capacity: CloudCapacity | null,
-): boolean {
-	return canonicalCloudAvailable({
-		radientSignedIn,
-		capacity,
-		capacityPending: capacity === null,
-	});
-}
-
 /**
  * Primitive boolean-only subscription for sign-in/landing callers
  * (`welcome.tsx`, `sign-in.tsx`, `account-card.tsx`). Kicks the shared deduped
@@ -201,6 +120,10 @@ export function useCloudAvailability(): boolean {
 				s.accountId === "radient-account"
 				? s.capacity
 				: null,
+			s.accountId !== null &&
+				(s.accountId === radientAccountId || radientAccountId === null)
+				? s.failed
+				: false,
 		),
 	);
 }
@@ -236,6 +159,7 @@ export function useCloudCapacity() {
 	const cloudAvailable = selectCloudAvailable(
 		radientSignedIn,
 		capacityForAccount,
+		capacityForAccount === null && slice.accountId !== null && slice.failed,
 	);
 	const cloudReady = canonicalCloudReady({
 		capacityApiReachable:

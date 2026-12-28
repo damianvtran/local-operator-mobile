@@ -1071,6 +1071,43 @@ export const CONTROL = {
 	locationSettingsAllowRequests: "location-settings-allow-requests",
 	locationSettingsRetry: "location-settings-retry",
 	locationSettingsPrecisionGroup: "location-settings-precision-group",
+	/* Radient Cloud P8 controls (Home chips/refusal, banners, settings, switcher,
+	 * workspace picker, session remedies). All referenced by their renderers. */
+	cloudOnboardingDismissX: "cloud-onboarding-dismiss-x",
+	cloudOnboardingConnect: "cloud-onboarding-connect",
+	cloudOnboardingDismiss: "cloud-onboarding-dismiss",
+	cloudFallbackUseNow: "cloud-fallback-use-now",
+	cloudFallbackAskUseNow: "cloud-fallback-ask-use-now",
+	cloudFallbackWaitLocal: "cloud-fallback-wait-local",
+	cloudFallbackSwitchBack: "cloud-fallback-switch-back",
+	cloudFallbackKeepUseNow: "cloud-fallback-keep-use-now",
+	cloudHomeRemedyAction: "cloud-home-remedy-action",
+	cloudHomeRefusalCheckAgain: "cloud-home-refusal-check-again",
+	cloudHomeSwitchFast: "cloud-home-switch-fast",
+	cloudHomeWorkspaceChip: "cloud-home-workspace-chip",
+	cloudHomeSpeedChip: "cloud-home-speed-chip",
+	cloudWorkspaceEmpty: "cloud-workspace-empty",
+	cloudWorkspaceClone: "cloud-workspace-clone",
+	cloudWorkspaceSave: "cloud-workspace-save",
+	cloudWorkspaceRepoInput: "cloud-workspace-repo-input",
+	cloudSessionWakeRetry: "cloud-session-wake-retry",
+	cloudSessionAddCredits: "cloud-session-add-credits",
+	cloudSessionSwitchFast: "cloud-session-switch-fast",
+	cloudSessionCancelStart: "cloud-session-cancel-start",
+	cloudSessionCheckAgain: "cloud-session-check-again",
+	switcherCloudRow: "switcher-cloud-row",
+	settingsCloudComputeGroup: "settings-cloud-compute-group",
+	settingsCloudCheap: "settings-cloud-cheap",
+	settingsCloudFast: "settings-cloud-fast",
+	settingsCloudIdleGroup: "settings-cloud-idle-group",
+	settingsCloudUnreachableGroup: "settings-cloud-unreachable-group",
+	settingsCloudPolicyAuto: "settings-cloud-policy-auto",
+	settingsCloudPolicyAsk: "settings-cloud-policy-ask",
+	settingsCloudPolicyWait: "settings-cloud-policy-wait",
+	settingsCloudSpotFallback: "settings-cloud-spot-fallback",
+	settingsCloudConnectComputer: "settings-cloud-connect-computer",
+	rowMenuCancel: "row-menu-cancel",
+	cloudMenuRenameInput: "cloud-menu-rename-input",
 } as const;
 
 /**
@@ -1711,6 +1748,22 @@ export const SURFACE = {
 	locationConsentSummary: "location-consent-summary",
 	locationBanner: "location-banner",
 	locationSettings: "location-settings",
+	/* Radient Cloud P8 surfaces/banners. */
+	cloudOnboardingCard: "cloud-onboarding-card",
+	cloudFallbackWaiting: "cloud-fallback-waiting",
+	cloudFallbackAsking: "cloud-fallback-asking",
+	cloudFallbackActive: "cloud-fallback-active",
+	cloudFallbackAlert: "cloud-fallback-alert",
+	cloudFallbackKeepWaiting: "cloud-fallback-keep-waiting",
+	cloudHomeRefusal: "cloud-home-refusal",
+	cloudSessionBanner: "cloud-session-banner",
+	cloudSessionStarting: "cloud-session-starting",
+	cloudSessionSleeping: "cloud-session-sleeping",
+	settingsCloudSection: "settings-cloud-section",
+	settingsCloudFreeHours: "settings-cloud-free-hours",
+	switcherCloudSection: "switcher-cloud-section",
+	cloudWorkspaceSheet: "cloud-workspace-sheet",
+	cloudHomeControls: "cloud-home-controls",
 } as const;
 
 /**
@@ -3142,3 +3195,10 @@ export const communityApprovalId = (
 ): string => `community-approval-${approvalId}-${action}`;
 export const communityReportCategoryId = (category: string): string =>
 	`community-report-category-${category}`;
+
+/* Radient Cloud dynamic row/option builders (call in JSX: testID={cloudSpeedOptionId(id)}). */
+export const cloudSpeedOptionId = (mode: string): string =>
+	`cloud-speed-${mode}`;
+export const cloudMenuItemId = (key: string): string => `cloud-menu-${key}`;
+export const cloudSettingsIdleId = (minutes: number): string =>
+	`settings-cloud-idle-${minutes}`;

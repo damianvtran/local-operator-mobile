@@ -79,5 +79,8 @@
 	"mobile.sidebar.row_label.join": "{first}, {second}",
 	"mobile.sidebar.updating": "Updating…",
 	"mobile.sidebar.empty.no_route_cloud_headline": "Your chats are on Radient Cloud",
-	"mobile.sidebar.empty.no_route_cloud_next": "Start a chat below, or connect a computer to run on your own machine."
+	"mobile.sidebar.empty.no_route_cloud_next": "Start a chat below, or connect a computer to run on your own machine.",
+	"mobile.sidebar.pin_toast_pinned": "Pinned.",
+	"mobile.sidebar.pin_toast_unpinned": "Unpinned.",
+	"mobile.sidebar.pin_error": "We could not update the pin. Try again."
 }

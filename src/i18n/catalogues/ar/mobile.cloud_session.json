@@ -70,5 +70,11 @@
 	"mobile.cloud_session.workspace.download": "تنزيل الملفات",
 	"mobile.cloud_session.workspace.empty": "مساحة عمل سحابية فارغة",
 	"mobile.cloud_session.workspace.label": "مساحة العمل السحابية",
-	"mobile.cloud_session.workspace.upload": "رفع ملفات"
+	"mobile.cloud_session.workspace.upload": "رفع ملفات",
+	"mobile.cloud_session.sleeping.label": "في وضع السكون. إرسال رسالة يوقظها على Radient Cloud.",
+	"mobile.cloud_session.spot.fallback_prompt": "سعة spot غير متاحة الآن. اختر الأسرع بسعر {rate} في الساعة للمتابعة الآن.",
+	"mobile.cloud_session.spot.switch_fast": "التبديل إلى الأسرع",
+	"mobile.cloud_session.refusal.unreachable": "تعذّر الوصول إلى Radient Cloud. تحقق من الاتصال ثم حاول مرة أخرى.",
+	"mobile.cloud_session.refusal.sign_in": "سجّل الدخول باستخدام Radient للتشغيل على Radient Cloud.",
+	"mobile.cloud_session.switcher.ready_subtitle": "جاهز · {speed}"
 }

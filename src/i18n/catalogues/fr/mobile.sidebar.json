@@ -79,5 +79,8 @@
 	"mobile.sidebar.row_label.open": "ouverte",
 	"mobile.sidebar.row_label.join": "{first}, {second}",
 	"mobile.sidebar.empty.no_route_cloud_headline": "Vos conversations sont sur Radient Cloud",
-	"mobile.sidebar.empty.no_route_cloud_next": "Lancez une conversation ci-dessous ou connectez un ordinateur pour exécuter sur votre propre machine."
+	"mobile.sidebar.empty.no_route_cloud_next": "Lancez une conversation ci-dessous ou connectez un ordinateur pour exécuter sur votre propre machine.",
+	"mobile.sidebar.pin_toast_pinned": "Épinglé.",
+	"mobile.sidebar.pin_toast_unpinned": "Désépinglé.",
+	"mobile.sidebar.pin_error": "Impossible de mettre à jour l’épingle. Réessayez."
 }

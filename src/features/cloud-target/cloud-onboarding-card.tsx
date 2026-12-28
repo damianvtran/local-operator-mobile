@@ -1,17 +1,20 @@
 /**
  * Gentle, dismissible optional card on zero-computer Radient Cloud Home
- * (RFC §7.3 zero-device onboarding, copy 3h).
+ * (RFC §7.3 item 4 L455, copy 3h).
  *
  * Shown ONLY on zero-paired-computer Home when cloud is available and the user
  * has not dismissed it. Non-blocking: never hides `HomeSplash`, composer or
- * cloud Send. `[×]` and `Not now` both persist `cloud.connectComputerCard.dismissed`;
- * `[Connect a computer]` opens the `/tunnels` flow.
+ * cloud Send. `[×]` icon button and `Not now` both persist
+ * `cloud.connectComputerCard.dismissed`; `[Connect a computer]` opens `/tunnels`.
  */
 
 import { useRouter } from "expo-router";
+import { X } from "lucide-react-native";
 import { Text, View } from "react-native";
 import { t } from "@/i18n";
+import { CONTROL, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
+import { IconButton } from "@/ui/components/icon-button";
 
 export function CloudOnboardingCard({
 	visible,
@@ -24,28 +27,30 @@ export function CloudOnboardingCard({
 	if (!visible) return null;
 	return (
 		<View
-			className="mx-4 mb-3 gap-2 rounded-md border border-border-control bg-surface px-3 py-3"
-			testID="cloud-onboarding-card"
+			className="mx-4 mb-3 gap-3 rounded-md border border-border-control bg-surface px-3 py-3"
+			testID={SURFACE.cloudOnboardingCard}
 		>
-			<View className="flex-row items-start justify-between gap-2">
+			<View className="flex-row items-center justify-between gap-2">
 				<Text
 					accessibilityRole="header"
-					className="flex-1 text-body font-semibold text-ink"
+					className="min-w-0 flex-1 text-body font-semibold text-ink"
 				>
 					{t("mobile.cloud_session.onboarding.local_title")}
 				</Text>
-				<Button
-					size="sm"
-					variant="quiet"
-					label={t("mobile.cloud_session.onboarding.dismiss_label")}
+				<IconButton
+					size={20}
+					accessibilityLabel={t(
+						"mobile.cloud_session.onboarding.dismiss_label",
+					)}
+					icon={({ color, size }) => <X color={color} size={size} />}
 					onPress={onDismiss}
-					testID="cloud-onboarding-dismiss-x"
+					testID={CONTROL.cloudOnboardingDismissX}
 				/>
 			</View>
 			<Text className="text-body-sm text-ink-muted">
 				{t("mobile.cloud_session.onboarding.local_body")}
 			</Text>
-			<View className="flex-row flex-wrap items-center gap-2 pt-1">
+			<View className="flex-row flex-wrap items-center gap-3 pt-1">
 				<Button
 					size="sm"
 					variant="outline"
@@ -53,14 +58,14 @@ export function CloudOnboardingCard({
 					onPress={() => {
 						router.push("/tunnels");
 					}}
-					testID="cloud-onboarding-connect"
+					testID={CONTROL.cloudOnboardingConnect}
 				/>
 				<Button
 					size="sm"
 					variant="quiet"
 					label={t("mobile.cloud_session.onboarding.dismiss")}
 					onPress={onDismiss}
-					testID="cloud-onboarding-dismiss"
+					testID={CONTROL.cloudOnboardingDismiss}
 				/>
 			</View>
 		</View>

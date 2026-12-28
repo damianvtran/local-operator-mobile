@@ -3,19 +3,26 @@ import {
 	ArrowRightLeft,
 	CalendarClock,
 	ChevronRight,
+	CircleStop,
 	FolderKanban,
+	Gauge,
 	History,
 	Inbox,
 	Library,
 	type LucideIcon,
 	MessageSquare,
+	MessageSquarePlus,
+	Pencil,
 	Pin,
 	PinOff,
+	RotateCcw,
 	Search,
 	Settings,
 	SquarePen,
 	Tag,
+	Trash2,
 	X,
+	Zap,
 } from "lucide-react-native";
 import {
 	type ReactNode,
@@ -38,7 +45,6 @@ import {
 } from "react-native";
 import {
 	type CloudComputeMode,
-	type CloudSessionSummary,
 	createCloudClient,
 } from "@/connection/cloud-client";
 import type { SessionSummary } from "@/contracts";
@@ -57,14 +63,20 @@ import {
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
 import {
+	type CloudMenuActionKind,
+	type CloudMenuItem,
 	cloudMenuItems,
 	executeCloudMenuItem,
 } from "@/features/cloud-session/cloud-menu-model";
 import {
+	bareCloudSessionId,
 	cloudSummaryToSessionSummary,
 	isCloudListRow,
 } from "@/features/cloud-session/cloud-row-model";
-import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-list";
+import {
+	cloudSessionListStore,
+	selectFencedCloudSummaries,
+} from "@/features/cloud-session/cloud-session-list";
 import { selectCloudNewChatTarget } from "@/features/cloud-target/cloud-target-store";
 import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
 import { libraryEnabled } from "@/features/library/library-model";
@@ -128,10 +140,19 @@ import { t } from "@/i18n";
 import { drawerRows } from "@/state/drawer-reads";
 import { useUiStore } from "@/state/ui-store";
 import { TeamBridgeEntry } from "@/team-bridge/navigation";
-import { CONTROL, EMPTY, REGION, ROLE, STATE_MARKER, SURFACE } from "@/ui/a11y";
+import {
+	CONTROL,
+	cloudMenuItemId,
+	EMPTY,
+	REGION,
+	ROLE,
+	STATE_MARKER,
+	SURFACE,
+} from "@/ui/a11y";
 import { useKeyboardAppearance, useTokenColor } from "@/ui/appearance";
 import { Badge } from "@/ui/components/badge";
 import { Banner } from "@/ui/components/banner";
+import { Button } from "@/ui/components/button";
 import { ConnectionPill } from "@/ui/components/connection-pill";
 import { EmptyState } from "@/ui/components/empty-state";
 import { IconButton } from "@/ui/components/icon-button";
@@ -675,28 +696,61 @@ export const ConversationsPane = ({
 	);
 	const { radientAccountId, radientSignedIn, radientAccessToken } =
 		useConnection();
-	const cloudAccountId = radientAccountId ?? "radient-account";
+	// Never bucket into a shared "radient-account" sentinel (Reviewer M4).
+	const cloudAccountId =
+		radientSignedIn && radientAccountId !== null ? radientAccountId : null;
 	const cloudClient = useMemo(() => {
 		const access = radientAccessToken;
 		return createCloudClient({ accessToken: (opts) => access(opts) });
 	}, [radientAccessToken]);
 	const { cloudAvailable } = useCloudCapacity();
 	const cloudSummaries = cloudSessionListStore((state) =>
-		cloudAvailable ? state.sessions : EMPTY_CLOUD_SUMMARIES,
+		selectFencedCloudSummaries(state, {
+			cloudAvailable,
+			radientSignedIn,
+			cloudAccountId,
+		}),
 	);
 	/* Cloud rows belong to the Radient account, never to one tunnel's listStore.
 	 * Merging before `arrangeSidebar` draws them in canonical sections (Pinned,
-	 * Running, Today, Yesterday) alongside local and mesh rows. */
+	 * Running, Today, Yesterday) alongside local and mesh rows. Selector fence
+	 * above guarantees account B never renders account A rows on first commit.
+	 * Poll only while app is active (MINOR 5) and back off on persistent 401. */
 	useEffect(() => {
-		if (!cloudAvailable || !radientSignedIn) return;
+		if (!radientSignedIn) {
+			cloudSessionListStore.getState().reset();
+			return;
+		}
+	}, [radientSignedIn]);
+	useEffect(() => {
+		if (!cloudAvailable || !radientSignedIn || cloudAccountId === null) return;
 		cloudSessionListStore.getState().setAccount(cloudAccountId);
 		void cloudSessionListStore.getState().refresh(cloudClient, cloudAccountId);
+		const appSub = AppState.addEventListener("change", (nextState) => {
+			if (
+				nextState === "active" &&
+				!cloudSessionListStore.getState().authFailed
+			) {
+				void cloudSessionListStore
+					.getState()
+					.refresh(cloudClient, cloudAccountId);
+			}
+		});
 		const timer = setInterval(() => {
+			if (
+				AppState.currentState === "background" ||
+				cloudSessionListStore.getState().authFailed
+			) {
+				return;
+			}
 			void cloudSessionListStore
 				.getState()
 				.refresh(cloudClient, cloudAccountId);
 		}, 20_000);
-		return () => clearInterval(timer);
+		return () => {
+			appSub.remove();
+			clearInterval(timer);
+		};
 	}, [cloudAvailable, radientSignedIn, cloudAccountId, cloudClient]);
 	const sessions = useMemo(() => {
 		const local = localSessions.filter((row) => !isCloudListRow(row));
@@ -955,14 +1009,20 @@ export const ConversationsPane = ({
 
 	const togglePin = async (session: SessionSummary) => {
 		if (isCloudListRow(session)) {
+			if (cloudAccountId === null) return;
+			const sid = bareCloudSessionId(session.session_id);
 			try {
-				const result = await cloudClient.patchSession(session.session_id, {
+				const result = await cloudClient.patchSession(sid, {
 					pinned: !session.pinned,
 				});
 				cloudSessionListStore.getState().upsertRow(cloudAccountId, result);
-				showToast(result.pinned ? "Pinned." : "Unpinned.");
+				showToast(
+					result.pinned
+						? t("mobile.sidebar.pin_toast_pinned")
+						: t("mobile.sidebar.pin_toast_unpinned"),
+				);
 			} catch {
-				showToast("That did not stick. Try again.", "danger");
+				showToast(t("mobile.sidebar.pin_error"), "danger");
 			}
 			return;
 		}
@@ -972,18 +1032,25 @@ export const ConversationsPane = ({
 			/* The relay answers with the state it READ BACK, not the state asked
 			 * for, so the toast reports the relay's answer. */
 			const result = await client.pin(session.session_id, !session.pinned);
-			showToast(result.pinned ? "Pinned." : "Unpinned.");
+			showToast(
+				result.pinned
+					? t("mobile.sidebar.pin_toast_pinned")
+					: t("mobile.sidebar.pin_toast_unpinned"),
+			);
 			await refreshList();
 		} catch {
-			showToast("That did not stick. Try again.", "danger");
+			showToast(t("mobile.sidebar.pin_error"), "danger");
 		}
 	};
 
 	const openSession = (session: SessionSummary) => {
 		// Selecting the current chat is a dismissal, not a duplicate route that
 		// remounts its input. Other selections switch directly, without Home.
+		const rowRouteId = isCloudListRow(session)
+			? bareCloudSessionId(session.session_id)
+			: session.session_id;
 		const routeKey =
-			session.session_id === currentSessionId
+			rowRouteId === currentSessionId
 				? currentRouteKey(navigation)
 				: openTopLevel(sessionTargetOf(session));
 		if (!isCloudListRow(session)) {
@@ -1062,7 +1129,11 @@ export const ConversationsPane = ({
 				<SessionRow
 					session={item.session}
 					section={item.section}
-					selected={item.session.session_id === currentSessionId}
+					selected={
+						(isCloudListRow(item.session)
+							? bareCloudSessionId(item.session.session_id)
+							: item.session.session_id) === currentSessionId
+					}
 					now={now}
 					basis={sidebarView.basis}
 					reserveLeading={anyRowPictured}
@@ -1376,6 +1447,7 @@ export const ConversationsPane = ({
 				{menuTarget !== null && isCloudListRow(menuTarget) ? (
 					<CloudMenuBody
 						row={menuTarget}
+						accountId={cloudAccountId}
 						ink={destinationInk}
 						onClose={() => setMenuTarget(null)}
 						onOpen={() => openSession(menuTarget)}
@@ -1385,9 +1457,11 @@ export const ConversationsPane = ({
 						}}
 						onToast={(msg, kind) => showToast(msg, kind)}
 						onRefresh={() =>
-							cloudSessionListStore
-								.getState()
-								.refresh(cloudClient, cloudAccountId)
+							cloudAccountId === null
+								? Promise.resolve()
+								: cloudSessionListStore
+										.getState()
+										.refresh(cloudClient, cloudAccountId)
 						}
 						client={cloudClient}
 					/>
@@ -1791,11 +1865,42 @@ const PaneEmpty = ({
 	);
 };
 
-const EMPTY_CLOUD_SUMMARIES: readonly CloudSessionSummary[] = [];
+const cloudMenuIcon = (
+	item: CloudMenuItem,
+	row: SessionSummary,
+): LucideIcon => {
+	switch (item.key) {
+		case "pin":
+			return row.pinned === true ? PinOff : Pin;
+		case "try_again":
+			return RotateCcw;
+		case "switch_fast":
+			return Zap;
+		case "next_wake_cheap":
+		case "next_wake_fast":
+			return Gauge;
+		case "new_chat_cheap":
+		case "new_chat_fast":
+			return MessageSquarePlus;
+		case "rename":
+			return Pencil;
+		case "stop_turn":
+		case "cancel_start":
+			return CircleStop;
+		case "delete":
+			return Trash2;
+		case "open":
+			return MessageSquare;
+		default:
+			return SquarePen;
+	}
+};
 
-/** Long-press sheet body for a cloud row: no Move/Tags/Recall, exact cloud ops. */
+/** Long-press sheet body for a cloud row: no Move/Tags/Recall, exact cloud ops,
+ *  inline Rename + confirmed Delete, semantic icons, hairline before Open. */
 const CloudMenuBody = ({
 	row,
+	accountId,
 	ink,
 	onClose,
 	onOpen,
@@ -1805,6 +1910,7 @@ const CloudMenuBody = ({
 	client,
 }: {
 	row: SessionSummary;
+	accountId: string | null;
 	ink: string;
 	onClose: () => void;
 	onOpen: () => void;
@@ -1813,76 +1919,197 @@ const CloudMenuBody = ({
 	onRefresh: () => Promise<unknown>;
 	client: ReturnType<typeof createCloudClient>;
 }) => {
-	const { radientAccountId } = useConnection();
 	const items = cloudMenuItems(row);
-	let lastGroup: string | undefined;
+	const [busyKey, setBusyKey] = useState<string | null>(null);
+	const [renameOpen, setRenameOpen] = useState(false);
+	const [titleInput, setTitleInput] = useState(row.conversation_name);
+	const [confirmDelete, setConfirmDelete] = useState(false);
+	const placeholderColor = useTokenColor("ink-muted");
+	const sid = bareCloudSessionId(row.session_id);
+	const storeAccountId = accountId ?? "";
+
+	const runItem = async (
+		key: CloudMenuActionKind,
+		opts: { renameTitle?: string } = {},
+	) => {
+		if (busyKey !== null || accountId === "") return;
+		setBusyKey(key);
+		try {
+			const outcome = await executeCloudMenuItem(
+				sid,
+				row.pinned === true,
+				key,
+				{
+					client,
+					accountId: storeAccountId,
+					renameTitle: opts.renameTitle,
+					refreshList: onRefresh,
+					onSummaryChanged: () => {
+						void onRefresh();
+					},
+					onRefetchRow: async () => {
+						const summary = await client.getSession(sid);
+						if (accountId !== null) {
+							cloudSessionListStore.getState().upsertRow(accountId, summary);
+						}
+						return summary;
+					},
+				},
+			);
+			if (outcome.kind === "open_new_draft") {
+				onClose();
+				onNewDraft(outcome.computeMode);
+				return;
+			}
+			if (outcome.kind === "done") {
+				if (outcome.error === true) {
+					onToast(
+						outcome.toast ?? t("mobile.cloud_session.refusal.generic"),
+						"danger",
+					);
+					return;
+				}
+				if (outcome.toast) onToast(outcome.toast);
+				onClose();
+			}
+		} finally {
+			setBusyKey(null);
+		}
+	};
+
+	if (confirmDelete) {
+		return (
+			<View className="gap-3 px-3 py-3" testID={SURFACE.sessionMenuSheet}>
+				<Text className="text-body text-ink">
+					{t("mobile.cloud_session.delete_confirm.body")}
+				</Text>
+				<View className="flex-row flex-wrap gap-2">
+					<Button
+						size="sm"
+						variant="danger"
+						label={t("mobile.projects.detail.delete_confirm")}
+						loading={busyKey === "delete"}
+						disabled={busyKey !== null}
+						onPress={() => {
+							void runItem("delete");
+						}}
+						testID={cloudMenuItemId("delete")}
+					/>
+					<Button
+						size="sm"
+						variant="quiet"
+						label={t("mobile.common.cancel")}
+						disabled={busyKey !== null}
+						onPress={() => setConfirmDelete(false)}
+						testID={CONTROL.rowMenuCancel}
+					/>
+				</View>
+			</View>
+		);
+	}
+
+	if (renameOpen) {
+		return (
+			<View className="gap-3 px-3 py-3" testID={SURFACE.sessionMenuSheet}>
+				<TextInput
+					value={titleInput}
+					onChangeText={setTitleInput}
+					accessibilityLabel={t("mobile.projects.milestone.edit_title")}
+					placeholderTextColor={placeholderColor}
+					className="rounded-md border border-border-control bg-surface px-3 py-2 text-body text-ink"
+					style={{ minHeight: TOUCH_FLOOR }}
+					testID={CONTROL.cloudMenuRenameInput}
+				/>
+				<View className="flex-row flex-wrap gap-2">
+					<Button
+						size="sm"
+						variant="primary"
+						label={t("mobile.common.save")}
+						loading={busyKey === "rename"}
+						disabled={busyKey !== null || titleInput.trim() === ""}
+						onPress={() => {
+							void runItem("rename", {
+								renameTitle: titleInput.trim(),
+							});
+						}}
+						testID={cloudMenuItemId("rename")}
+					/>
+					<Button
+						size="sm"
+						variant="quiet"
+						label={t("mobile.common.cancel")}
+						disabled={busyKey !== null}
+						onPress={() => setRenameOpen(false)}
+						testID={CONTROL.rowMenuCancel}
+					/>
+				</View>
+			</View>
+		);
+	}
+
 	return (
 		<View className="pb-4">
-			{items.map((item) => {
+			{items.map((item, index) => {
+				const prev = index > 0 ? items[index - 1] : undefined;
 				const showGroup =
-					item.groupLabel !== undefined && item.groupLabel !== lastGroup;
-				lastGroup = item.groupLabel;
+					item.groupLabel !== undefined && item.groupLabel !== prev?.groupLabel;
+				const showDividerBeforeGroup =
+					item.groupLabel !== undefined &&
+					prev !== undefined &&
+					prev.groupLabel !== item.groupLabel &&
+					prev.groupLabel !== undefined;
+				const icon = cloudMenuIcon(item, row);
 				return (
 					<View key={item.key}>
+						{item.key === "open" || showDividerBeforeGroup ? (
+							<View className="mx-3 my-1 h-px bg-hairline" aria-hidden />
+						) : null}
 						{showGroup ? (
-							<View className="px-3 pt-2">
-								<Text className="text-meta text-ink-muted">
+							<View className="px-3 pt-2 pb-1">
+								<Text className="text-label font-medium text-ink-muted">
 									{item.groupLabel}
 								</Text>
 							</View>
 						) : null}
-						<RowMenuItem
-							label={item.label}
-							testID={`cloud-menu-${item.key}`}
-							Icon={
-								item.key === "pin" || item.key === "try_again"
-									? Pin
-									: item.key === "open"
-										? MessageSquare
-										: ArrowRightLeft
-							}
-							ink={ink}
-							onPress={() => {
-								const sid = row.session_id;
-								const pinned = row.pinned === true;
-								void (async () => {
+						{item.groupLabel !== undefined ? (
+							<View className="rounded-md">
+								<RowMenuItem
+									label={item.label}
+									testID={cloudMenuItemId(item.key)}
+									Icon={icon}
+									ink={ink}
+									onPress={() => {
+										if (busyKey !== null) return;
+										void runItem(item.key);
+									}}
+								/>
+							</View>
+						) : (
+							<RowMenuItem
+								label={item.label}
+								testID={cloudMenuItemId(item.key)}
+								Icon={icon}
+								ink={ink}
+								onPress={() => {
+									if (busyKey !== null) return;
 									if (item.key === "open") {
 										onClose();
 										onOpen();
 										return;
 									}
-									const outcome = await executeCloudMenuItem(
-										sid,
-										pinned,
-										item.key,
-										{
-											client,
-											accountId: radientAccountId ?? "radient-account",
-											refreshList: onRefresh,
-											onSummaryChanged: () => {
-												void onRefresh();
-											},
-											onRefetchRow: async () => {
-												const summary = await client.getSession(sid);
-												cloudSessionListStore
-													.getState()
-													.upsertRow(
-														radientAccountId ?? "radient-account",
-														summary,
-													);
-											},
-										},
-									);
-									onClose();
-									if (outcome.kind === "open_new_draft") {
-										onNewDraft(outcome.computeMode);
+									if (item.key === "rename") {
+										setTitleInput(row.conversation_name);
+										setRenameOpen(true);
+										return;
 									}
-									if (outcome.kind === "done" && outcome.toast) {
-										onToast(outcome.toast);
+									if (item.key === "delete") {
+										setConfirmDelete(true);
+										return;
 									}
-								})();
-							}}
-						/>
+									void runItem(item.key);
+								}}
+							/>
+						)}
 					</View>
 				);
 			})}

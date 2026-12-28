@@ -70,5 +70,11 @@
 	"mobile.cloud_session.workspace.download": "Tải tệp xuống",
 	"mobile.cloud_session.workspace.empty": "Không gian làm việc đám mây trống",
 	"mobile.cloud_session.workspace.label": "Không gian làm việc đám mây",
-	"mobile.cloud_session.workspace.upload": "Tải tệp lên"
+	"mobile.cloud_session.workspace.upload": "Tải tệp lên",
+	"mobile.cloud_session.sleeping.label": "Đang ngủ. Gửi tin nhắn sẽ đánh thức phiên trên Radient Cloud.",
+	"mobile.cloud_session.spot.fallback_prompt": "Hiện không có dung lượng spot. Chuyển sang Nhanh hơn với giá {rate} mỗi giờ để tiếp tục ngay.",
+	"mobile.cloud_session.spot.switch_fast": "Chuyển sang Nhanh hơn",
+	"mobile.cloud_session.refusal.unreachable": "Không thể kết nối với Radient Cloud. Hãy kiểm tra kết nối rồi thử lại.",
+	"mobile.cloud_session.refusal.sign_in": "Đăng nhập bằng Radient để chạy trên Radient Cloud.",
+	"mobile.cloud_session.switcher.ready_subtitle": "Sẵn sàng · {speed}"
 }

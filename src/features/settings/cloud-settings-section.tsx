@@ -1,11 +1,16 @@
 /**
- * Settings `Radient Cloud` section (RFC §7.3 Settings, §7.4 L435–437, 3i/3j-settings).
+ * Settings `Radient Cloud` section (RFC §7.3 item 2 L435–437, §7.4 3i/3j-settings).
  *
  * Rendered above `AccountRoutingSection` ONLY when canonical `cloudAvailable`
- * is true (signed-in Radient + server `capacity.enabled !== false`); hidden
- * otherwise so a non-allowlisted user never sees a control that 403s.
- *
- * All strings use the verified 3j-settings / 3i keys — zero inline literals.
+ * is true. Every control writes the persisted `cloud-target` machine fields:
+ * - `computeDefault` (`Faster` default on mobile)
+ * - `idleTimeoutSeconds` → `idle_timeout_seconds` on `createSession`
+ * - `spotFallback` → `allow_on_demand_fallback` on `createSession` (server-side
+ *   spot→on-demand opt-in, D5 Option A)
+ * Free compute hours render ONLY when `capacity.free_hours.enabled === true`,
+ * beside the `Cheaper` rate line (never under the standalone `Faster` rate line,
+ * since D3 free hours apply only to spot segments), and never round a non-zero
+ * sub-hour remainder down to `0 free compute hours left`.
  */
 
 import { useRouter } from "expo-router";
@@ -20,6 +25,7 @@ import { useCloudTargetStore } from "@/features/cloud-target/cloud-target-store"
 import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
 import { SwitchRow } from "@/features/sessions/sidebar-view-controls";
 import { t } from "@/i18n";
+import { CONTROL, cloudSettingsIdleId, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
 import { SectionHeader } from "@/ui/components/section-header";
 import { Segmented } from "@/ui/components/segmented";
@@ -54,22 +60,51 @@ export function CloudSettingsSection() {
 		mode === "cheap"
 			? t("mobile.cloud_session.tier.cheaper_desc")
 			: t("mobile.cloud_session.tier.faster_desc");
-	const rateParams = rateLineParams(capacity, mode);
+	const cheapRate = rateLineParams(capacity, "cheap");
+	const fastRate = rateLineParams(capacity, "fast");
+	const selectedRate = mode === "cheap" ? cheapRate : fastRate;
 	const rateLine =
-		rateParams === null
+		selectedRate === null
 			? null
 			: mode === "cheap"
-				? t("mobile.cloud_session.tier.cheaper_rate", { rate: rateParams.rate })
-				: t("mobile.cloud_session.tier.faster_rate", { rate: rateParams.rate });
+				? t("mobile.cloud_session.tier.cheaper_rate", {
+						rate: selectedRate.rate,
+					})
+				: t("mobile.cloud_session.tier.faster_rate", {
+						rate: selectedRate.rate,
+					});
 
 	const selectedIdleMinutes =
 		IDLE_MINUTES.find((row) => row.seconds === machine.idleTimeoutSeconds)
-			?.minutes ?? 30;
+			?.minutes ?? Math.max(1, Math.round(machine.idleTimeoutSeconds / 60));
 	const freeHours = capacity?.free_hours;
 	const freeSeconds = Math.max(0, freeHours?.remaining_seconds ?? 0);
 
+	const allowanceText = (() => {
+		if (freeSeconds === 0) {
+			return cheapRate === null
+				? null
+				: t("mobile.cloud_session.allowance.exhausted", {
+						rate: cheapRate.rate,
+					});
+		}
+		if (freeSeconds < 3600) {
+			// Sub-hour remainder: never claim `0 free compute hours left` while free
+			// compute seconds still remain. `allowance.mixed` names what follows.
+			return cheapRate !== null
+				? t("mobile.cloud_session.allowance.mixed", {
+						hours: 1,
+						rate: cheapRate.rate,
+					})
+				: t("mobile.cloud_session.allowance.remaining", { hours: 1 });
+		}
+		return t("mobile.cloud_session.allowance.remaining", {
+			hours: Math.floor(freeSeconds / 3600),
+		});
+	})();
+
 	return (
-		<View className="gap-4" testID="settings-cloud-section">
+		<View className="gap-4" testID={SURFACE.settingsCloudSection}>
 			<SectionHeader label={t("mobile.cloud_session.name")} />
 
 			{/* Compute speed */}
@@ -78,7 +113,7 @@ export function CloudSettingsSection() {
 					{t("mobile.cloud_session.settings.compute_label")}
 				</Text>
 				<Segmented<CloudComputeMode>
-					testID="settings-cloud-compute-group"
+					testID={CONTROL.settingsCloudComputeGroup}
 					label={t("mobile.cloud_session.settings.compute_label")}
 					value={mode}
 					onChange={setPreferredComputeMode}
@@ -86,33 +121,40 @@ export function CloudSettingsSection() {
 						{
 							value: "cheap",
 							label: t("mobile.cloud_session.tier.cheaper_title"),
-							testID: "settings-cloud-cheap",
+							testID: CONTROL.settingsCloudCheap,
 						},
 						{
 							value: "fast",
 							label: t("mobile.cloud_session.tier.faster_title"),
-							testID: "settings-cloud-fast",
+							testID: CONTROL.settingsCloudFast,
 						},
 					]}
 				/>
 				<Text className="text-body-sm text-ink-muted">{modeDesc}</Text>
 				{rateLine !== null ? (
-					<Text className="text-meta text-ink-dim">{rateLine}</Text>
+					<Text className="text-body-sm text-ink">{rateLine}</Text>
 				) : null}
-				<Text className="text-meta text-ink-dim">
+				<Text className="text-body-sm text-ink-muted">
 					{t("mobile.cloud_session.tier.billing_note")}
 				</Text>
 			</View>
 
-			{/* Free compute hours — ONLY when server free_hours.enabled === true */}
+			{/* Free compute hours — ONLY when server free_hours.enabled === true,
+			    grouped with the Cheaper (spot) rate line so it never implies Faster
+			    on-demand hours are free (RFC D3). */}
 			{freeHours?.enabled === true ? (
-				<View className="gap-1" testID="settings-cloud-free-hours">
-					<Text className="text-body-sm text-ink">
-						{t("mobile.cloud_session.allowance.remaining", {
-							hours: Math.floor(freeSeconds / 3600),
-						})}
-					</Text>
-					<Text className="text-meta text-ink-dim">
+				<View className="gap-1" testID={SURFACE.settingsCloudFreeHours}>
+					{cheapRate !== null ? (
+						<Text className="text-body-sm font-medium text-ink">
+							{t("mobile.cloud_session.tier.cheaper_rate", {
+								rate: cheapRate.rate,
+							})}
+						</Text>
+					) : null}
+					{allowanceText !== null ? (
+						<Text className="text-body-sm text-ink">{allowanceText}</Text>
+					) : null}
+					<Text className="text-body-sm text-ink-muted">
 						{t("mobile.cloud_session.allowance.model_note")}
 					</Text>
 				</View>
@@ -124,7 +166,7 @@ export function CloudSettingsSection() {
 					{t("mobile.cloud_session.settings.idle_label")}
 				</Text>
 				<Segmented<string>
-					testID="settings-cloud-idle-group"
+					testID={CONTROL.settingsCloudIdleGroup}
 					label={t("mobile.cloud_session.settings.idle_label")}
 					value={String(machine.idleTimeoutSeconds)}
 					onChange={(v) => {
@@ -136,7 +178,7 @@ export function CloudSettingsSection() {
 						label: t("mobile.cloud_session.settings.idle_option", {
 							minutes: row.minutes,
 						}),
-						testID: `settings-cloud-idle-${row.minutes}`,
+						testID: cloudSettingsIdleId(row.minutes),
 					}))}
 				/>
 				<Text className="text-body-sm text-ink-muted">
@@ -152,7 +194,7 @@ export function CloudSettingsSection() {
 					{t("mobile.cloud_session.settings.unreachable_label")}
 				</Text>
 				<Segmented<FallbackPolicy>
-					testID="settings-cloud-unreachable-group"
+					testID={CONTROL.settingsCloudUnreachableGroup}
 					label={t("mobile.cloud_session.settings.unreachable_label")}
 					value={machine.policy}
 					onChange={setPolicy}
@@ -160,17 +202,17 @@ export function CloudSettingsSection() {
 						{
 							value: "auto",
 							label: t("mobile.cloud_session.settings.policy_auto"),
-							testID: "settings-cloud-policy-auto",
+							testID: CONTROL.settingsCloudPolicyAuto,
 						},
 						{
 							value: "ask",
 							label: t("mobile.cloud_session.settings.policy_ask"),
-							testID: "settings-cloud-policy-ask",
+							testID: CONTROL.settingsCloudPolicyAsk,
 						},
 						{
 							value: "wait",
 							label: t("mobile.cloud_session.fallback.wait_local"),
-							testID: "settings-cloud-policy-wait",
+							testID: CONTROL.settingsCloudPolicyWait,
 						},
 					]}
 				/>
@@ -182,7 +224,7 @@ export function CloudSettingsSection() {
 				hint={t("mobile.cloud_session.settings.spot_fallback_help")}
 				value={machine.spotFallback}
 				onChange={setSpotFallback}
-				testID="settings-cloud-spot-fallback"
+				testID={CONTROL.settingsCloudSpotFallback}
 			/>
 
 			{/* Permanent link to connect a local computer (RFC §7.3 L455) */}
@@ -195,7 +237,7 @@ export function CloudSettingsSection() {
 					variant="outline"
 					label={t("mobile.cloud_session.onboarding.connect_cta")}
 					onPress={() => router.push("/tunnels")}
-					testID="settings-cloud-connect-computer"
+					testID={CONTROL.settingsCloudConnectComputer}
 				/>
 			</View>
 		</View>

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronsUpDown } from "lucide-react-native";
+import { ChevronDown, ChevronsUpDown, Cloud } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Path, Svg } from "react-native-svg";
@@ -268,8 +268,12 @@ export function HeaderComputerChip({
 	 *  caller owns the yield rule (narrow phones, large text). */
 	brandMark?: boolean;
 }) {
+	// Per-draft target wins over preferred default: on auto-fallback the draft
+	// chip MUST say Radient Cloud before Send (RFC §7.3 L446 "never local Mac").
 	const preferredCloud = useCloudTargetStore(
-		(s) => s.machine.preferredNewChatTarget.kind === "cloud",
+		(s) =>
+			(s.machine.draftTarget ?? s.machine.preferredNewChatTarget).kind ===
+			"cloud",
 	);
 	const { cloudAvailable } = useCloudCapacity();
 	const entry = useComputerEntry(preferredCloud && cloudAvailable);
@@ -311,7 +315,11 @@ export function HeaderComputerChip({
 					<NavigationMark size={CONTROL_HEIGHTS.icon.icon} />
 				</View>
 			) : null}
-			<HealthMark entry={entry} {...geometry} />
+			{entry.kind === "cloud" ? (
+				<Cloud size={16} color={ink} aria-hidden />
+			) : (
+				<HealthMark entry={entry} {...geometry} />
+			)}
 			{/* The slot must stretch independently of its painted string: measuring
 			 * the Text feeds its ellipsis back into the next layout and shrinks it. */}
 			<View

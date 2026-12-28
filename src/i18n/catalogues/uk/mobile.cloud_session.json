@@ -70,5 +70,11 @@
 	"mobile.cloud_session.workspace.download": "Завантажити файли (експорт)",
 	"mobile.cloud_session.workspace.empty": "Порожній хмарний робочий простір",
 	"mobile.cloud_session.workspace.label": "Хмарний робочий простір",
-	"mobile.cloud_session.workspace.upload": "Завантажити файли"
+	"mobile.cloud_session.workspace.upload": "Завантажити файли",
+	"mobile.cloud_session.sleeping.label": "У сні. Надсилання повідомлення розбудить його на Radient Cloud.",
+	"mobile.cloud_session.spot.fallback_prompt": "Ресурси spot зараз недоступні. Оберіть Швидше за {rate} на годину, щоб продовжити зараз.",
+	"mobile.cloud_session.spot.switch_fast": "Обрати Швидше",
+	"mobile.cloud_session.refusal.unreachable": "Не вдалося підключитися до Radient Cloud. Перевірте з’єднання та повторіть спробу.",
+	"mobile.cloud_session.refusal.sign_in": "Увійдіть через Radient, щоб працювати на Radient Cloud.",
+	"mobile.cloud_session.switcher.ready_subtitle": "Готово · {speed}"
 }
