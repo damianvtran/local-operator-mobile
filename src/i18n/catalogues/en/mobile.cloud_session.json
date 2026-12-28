@@ -76,5 +76,8 @@
 	"mobile.cloud_session.spot.switch_fast": "Switch to Faster",
 	"mobile.cloud_session.refusal.unreachable": "Radient Cloud could not be reached. Check your connection, then try again.",
 	"mobile.cloud_session.refusal.sign_in": "Sign in with Radient to run on Radient Cloud.",
-	"mobile.cloud_session.switcher.ready_subtitle": "Ready · {speed}"
+	"mobile.cloud_session.switcher.ready_subtitle": "Ready · {speed}",
+	"mobile.cloud_session.spot.switched_notice": "Switched to Faster at {rate} per hour because spot capacity is full.",
+	"mobile.cloud_session.menu.rename": "Rename chat",
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
 }

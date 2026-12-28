@@ -17,6 +17,7 @@ import { computerDisplayName, RADIENT_CONSOLE_TUNNELS_URL } from "@/connection";
 import type { SavedComputer } from "@/connection/saved-computers";
 import {
 	addComputerTarget,
+	cloudSwitcherReadySubtitle,
 	healthLabel,
 	type ProbeState,
 	pendingKeyFor,
@@ -678,7 +679,7 @@ export function ComputerSwitcherSheet({
 
 	/* "No computers" is an answer, so it waits for the read (m1: the cleared
 	 *  snapshot would otherwise say it for a frame on every open). */
-	const { cloudAvailable, capacity: cloudCapacity } = useCloudCapacity();
+	const { cloudAvailable } = useCloudCapacity();
 	const cloudGlyphInk = useTokenColor("ink");
 	const preferredTargetKind = useCloudTargetStore(
 		(s) => s.machine.preferredNewChatTarget.kind,
@@ -693,12 +694,7 @@ export function ComputerSwitcherSheet({
 		computeDefault === "cheap"
 			? t("mobile.cloud_session.tier.cheaper_title")
 			: t("mobile.cloud_session.tier.faster_title");
-	const cloudSubtitle =
-		cloudCapacity?.funded === false
-			? t("mobile.refusal.balance_out.title")
-			: t("mobile.cloud_session.switcher.ready_subtitle", {
-					speed: cloudSpeedLabel,
-				});
+	const cloudSubtitle = cloudSwitcherReadySubtitle(cloudSpeedLabel);
 	const cloudLabelWithStatus = t("mobile.sidebar.row_label.join", {
 		first: t("mobile.cloud_session.name"),
 		second: cloudSubtitle,

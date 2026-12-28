@@ -1,6 +1,6 @@
 {
 	"mobile.cloud_session.allowance.exhausted": "Vos heures de calcul gratuites sont épuisées pour ce mois-ci. Le calcul est maintenant facturé à {rate} par heure.",
-	"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# heure de calcul gratuite} other {# heures de calcul gratuites}} ce mois-ci, puis {rate} par heure.",
+	"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# heure de calcul gratuite restante} other {# heures de calcul gratuites restantes}} ce mois-ci, puis {rate} par heure.",
 	"mobile.cloud_session.allowance.model_note": "L'utilisation du modèle est facturée séparément sur votre solde Radient.",
 	"mobile.cloud_session.allowance.remaining": "{hours, plural, one {# heure de calcul gratuite restante} other {# heures de calcul gratuites restantes}}",
 	"mobile.cloud_session.allowance.reset": "Les heures de calcul gratuites se réinitialisent le {date}.",
@@ -76,5 +76,8 @@
 	"mobile.cloud_session.spot.switch_fast": "Passer à Plus rapide",
 	"mobile.cloud_session.refusal.unreachable": "Impossible de joindre Radient Cloud. Vérifiez votre connexion, puis réessayez.",
 	"mobile.cloud_session.refusal.sign_in": "Connectez-vous avec Radient pour utiliser Radient Cloud.",
-	"mobile.cloud_session.switcher.ready_subtitle": "Prêt · {speed}"
+	"mobile.cloud_session.switcher.ready_subtitle": "Prêt · {speed}",
+	"mobile.cloud_session.spot.switched_notice": "Bascule sur Plus rapide à {rate} par heure, car la capacité spot est complète.",
+	"mobile.cloud_session.menu.rename": "Renommer la conversation",
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
 }

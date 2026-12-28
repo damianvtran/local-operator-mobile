@@ -1,6 +1,6 @@
 {
 	"mobile.cloud_session.allowance.exhausted": "本月免费计算时长已用完。现在计算按每小时 {rate} 计费。",
-	"mobile.cloud_session.allowance.mixed": "本月剩余 {hours, plural, one {# 小时免费时长} other {# 小时免费时长}}，之后每小时 {rate}。",
+	"mobile.cloud_session.allowance.mixed": "本月剩余 {hours, plural, one {# 小时免费计算时长} other {# 小时免费计算时长}}，之后每小时 {rate}。",
 	"mobile.cloud_session.allowance.model_note": "模型使用费另行从你的 Radient 余额中扣除。",
 	"mobile.cloud_session.allowance.remaining": "{hours, plural, one {剩余 # 小时免费计算时长} other {剩余 # 小时免费计算时长}}",
 	"mobile.cloud_session.allowance.reset": "免费计算时长将于 {date} 重置。",
@@ -72,9 +72,12 @@
 	"mobile.cloud_session.workspace.label": "云端工作空间",
 	"mobile.cloud_session.workspace.upload": "上传文件",
 	"mobile.cloud_session.sleeping.label": "已休眠。发送消息即可在 Radient Cloud 上唤醒它。",
-	"mobile.cloud_session.spot.fallback_prompt": "当前没有可用的 spot 算力。立即切换到 更快（每小时 {rate}）即可继续。",
-	"mobile.cloud_session.spot.switch_fast": "切换到 更快",
+	"mobile.cloud_session.spot.fallback_prompt": "当前没有可用的 spot 算力。立即切换到更快（每小时 {rate}）即可继续。",
+	"mobile.cloud_session.spot.switch_fast": "切换到更快",
 	"mobile.cloud_session.refusal.unreachable": "无法连接 Radient Cloud。请检查网络连接后重试。",
 	"mobile.cloud_session.refusal.sign_in": "使用 Radient 登录即可在 Radient Cloud 上运行。",
-	"mobile.cloud_session.switcher.ready_subtitle": "就绪 · {speed}"
+	"mobile.cloud_session.switcher.ready_subtitle": "就绪 · {speed}",
+	"mobile.cloud_session.spot.switched_notice": "由于 spot 算力已满，已切换到更快（每小时 {rate}）。",
+	"mobile.cloud_session.menu.rename": "重命名对话",
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
 }

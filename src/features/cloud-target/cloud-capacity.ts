@@ -1,3 +1,5 @@
+import { t } from "@/i18n";
+
 /**
  * Canonical Radient Cloud availability & funding gates (RFC §7.3 item 4).
  *
@@ -127,4 +129,30 @@ export function normalizeCloudRepoUrl(raw: string): string | null {
 	} catch {
 		return null;
 	}
+}
+
+/** Allowance display string for free hours (W2-m1): sub-hour never shows 0 and
+ * never hides remaining free time when the spot rate is null. */
+export function cloudFreeHoursAllowanceText(
+	capacity: CloudCapacityFacts | null,
+): string | null {
+	const freeSeconds = Math.max(0, capacity?.free_hours?.remaining_seconds ?? 0);
+	const cheapRate = rateLineParams(capacity, "cheap");
+	if (freeSeconds === 0) {
+		return cheapRate === null
+			? null
+			: t("mobile.cloud_session.allowance.exhausted", { rate: cheapRate.rate });
+	}
+	if (freeSeconds < 3600) {
+		const hours = Math.max(1, Math.ceil(freeSeconds / 3600));
+		return cheapRate !== null
+			? t("mobile.cloud_session.allowance.mixed", {
+					hours,
+					rate: cheapRate.rate,
+				})
+			: t("mobile.cloud_session.allowance.remaining", { hours });
+	}
+	return t("mobile.cloud_session.allowance.remaining", {
+		hours: Math.floor(freeSeconds / 3600),
+	});
 }

@@ -222,6 +222,7 @@ export type CatalogueKey =
 	| "mobile.cloud_session.fallback.wait_local"
 	| "mobile.cloud_session.fallback.your_computer"
 	| "mobile.cloud_session.images.unsupported"
+	| "mobile.cloud_session.menu.rename"
 	| "mobile.cloud_session.name"
 	| "mobile.cloud_session.onboarding.card_body"
 	| "mobile.cloud_session.onboarding.connect_cta"
@@ -260,6 +261,7 @@ export type CatalogueKey =
 	| "mobile.cloud_session.sleeping.label"
 	| "mobile.cloud_session.spot.fallback_prompt"
 	| "mobile.cloud_session.spot.switch_fast"
+	| "mobile.cloud_session.spot.switched_notice"
 	| "mobile.cloud_session.starting.body"
 	| "mobile.cloud_session.starting.cancel"
 	| "mobile.cloud_session.starting.estimate"
@@ -278,6 +280,7 @@ export type CatalogueKey =
 	| "mobile.cloud_session.workspace.download"
 	| "mobile.cloud_session.workspace.empty"
 	| "mobile.cloud_session.workspace.label"
+	| "mobile.cloud_session.workspace.repo_placeholder"
 	| "mobile.cloud_session.workspace.upload"
 	| "mobile.common.back"
 	| "mobile.common.cancel"
@@ -1784,6 +1787,7 @@ export type CatalogueKey =
 	| "mobile.sidebar.row.asks_not_blocker"
 	| "mobile.sidebar.row.new"
 	| "mobile.sidebar.row.on_device"
+	| "mobile.sidebar.row.status_on_device"
 	| "mobile.sidebar.row.todos"
 	| "mobile.sidebar.row_label.error"
 	| "mobile.sidebar.row_label.join"
@@ -2467,6 +2471,7 @@ export type NoParamKey =
 	| "mobile.cloud_session.fallback.wait_local"
 	| "mobile.cloud_session.fallback.your_computer"
 	| "mobile.cloud_session.images.unsupported"
+	| "mobile.cloud_session.menu.rename"
 	| "mobile.cloud_session.name"
 	| "mobile.cloud_session.onboarding.card_body"
 	| "mobile.cloud_session.onboarding.connect_cta"
@@ -2514,6 +2519,7 @@ export type NoParamKey =
 	| "mobile.cloud_session.workspace.download"
 	| "mobile.cloud_session.workspace.empty"
 	| "mobile.cloud_session.workspace.label"
+	| "mobile.cloud_session.workspace.repo_placeholder"
 	| "mobile.cloud_session.workspace.upload"
 	| "mobile.common.back"
 	| "mobile.common.cancel"
@@ -4361,6 +4367,7 @@ export type MessageParams = {
 	"mobile.cloud_session.fallback.wait_local": NoParams;
 	"mobile.cloud_session.fallback.your_computer": NoParams;
 	"mobile.cloud_session.images.unsupported": NoParams;
+	"mobile.cloud_session.menu.rename": NoParams;
 	"mobile.cloud_session.name": NoParams;
 	"mobile.cloud_session.onboarding.card_body": NoParams;
 	"mobile.cloud_session.onboarding.connect_cta": NoParams;
@@ -4399,6 +4406,7 @@ export type MessageParams = {
 	"mobile.cloud_session.sleeping.label": NoParams;
 	"mobile.cloud_session.spot.fallback_prompt": { rate: string | number };
 	"mobile.cloud_session.spot.switch_fast": NoParams;
+	"mobile.cloud_session.spot.switched_notice": { rate: string | number };
 	"mobile.cloud_session.starting.body": NoParams;
 	"mobile.cloud_session.starting.cancel": NoParams;
 	"mobile.cloud_session.starting.estimate": { seconds: string | number };
@@ -4417,6 +4425,7 @@ export type MessageParams = {
 	"mobile.cloud_session.workspace.download": NoParams;
 	"mobile.cloud_session.workspace.empty": NoParams;
 	"mobile.cloud_session.workspace.label": NoParams;
+	"mobile.cloud_session.workspace.repo_placeholder": NoParams;
 	"mobile.cloud_session.workspace.upload": NoParams;
 	"mobile.common.back": NoParams;
 	"mobile.common.cancel": NoParams;
@@ -5923,6 +5932,7 @@ export type MessageParams = {
 	"mobile.sidebar.row.asks_not_blocker": { asks: string | number };
 	"mobile.sidebar.row.new": NoParams;
 	"mobile.sidebar.row.on_device": { device: string | number };
+	"mobile.sidebar.row.status_on_device": { location: string | number; status: string | number };
 	"mobile.sidebar.row.todos": { count: number };
 	"mobile.sidebar.row_label.error": NoParams;
 	"mobile.sidebar.row_label.join": { first: string | number; second: string | number };
@@ -6669,6 +6679,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.cloud_session.fallback.wait_local": "Keep waiting",
 	"mobile.cloud_session.fallback.your_computer": "Your computer",
 	"mobile.cloud_session.images.unsupported": "Images can't be sent to Radient Cloud yet. Remove the image to send your message.",
+	"mobile.cloud_session.menu.rename": "Rename chat",
 	"mobile.cloud_session.name": "Radient Cloud",
 	"mobile.cloud_session.onboarding.card_body": "Have a computer you use Local Operator on? Connect it for its files and tools too.",
 	"mobile.cloud_session.onboarding.connect_cta": "Connect a computer",
@@ -6707,6 +6718,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.cloud_session.sleeping.label": "Asleep. Sending a message wakes it on Radient Cloud.",
 	"mobile.cloud_session.spot.fallback_prompt": "Spot capacity is unavailable right now. Switch to Faster at {rate} per hour to continue now.",
 	"mobile.cloud_session.spot.switch_fast": "Switch to Faster",
+	"mobile.cloud_session.spot.switched_notice": "Switched to Faster at {rate} per hour because spot capacity is full.",
 	"mobile.cloud_session.starting.body": "Setting up a private workspace for this conversation. This usually takes under a minute.",
 	"mobile.cloud_session.starting.cancel": "Cancel start",
 	"mobile.cloud_session.starting.estimate": "Ready in about {seconds} s",
@@ -6725,6 +6737,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.cloud_session.workspace.download": "Download files",
 	"mobile.cloud_session.workspace.empty": "Empty cloud workspace",
 	"mobile.cloud_session.workspace.label": "Cloud workspace",
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 	"mobile.cloud_session.workspace.upload": "Upload files",
 	"mobile.common.back": "Back",
 	"mobile.common.cancel": "Cancel",
@@ -8231,6 +8244,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.sidebar.row.asks_not_blocker": "{asks}, not a blocker",
 	"mobile.sidebar.row.new": "new",
 	"mobile.sidebar.row.on_device": "On {device}",
+	"mobile.sidebar.row.status_on_device": "{status} · {location}",
 	"mobile.sidebar.row.todos": "{count, plural, one {# todo} other {# todos}}",
 	"mobile.sidebar.row_label.error": "stopped with an error",
 	"mobile.sidebar.row_label.join": "{first}, {second}",
@@ -8962,6 +8976,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.cloud_session.fallback.wait_local": { role: "button", note: "Unsent Home draft fallback banner explaining whether the local computer is unreachable and whether chat runs on Radient Cloud." },
 	"mobile.cloud_session.fallback.your_computer": { role: "meta", note: "Unsent Home draft fallback banner explaining whether the local computer is unreachable and whether chat runs on Radient Cloud." },
 	"mobile.cloud_session.images.unsupported": { role: "status", note: "Radient Cloud mobile label or status text." },
+	"mobile.cloud_session.menu.rename": { role: "button", note: "Cloud conversation overflow menu rename action and inline rename text field accessibility label; no chat title is interpolated." },
 	"mobile.cloud_session.name": { role: "meta", note: "Computer switcher Radient Cloud row title or readiness subtitle." },
 	"mobile.cloud_session.onboarding.card_body": { role: "help", note: "Dismissible zero-computer Home onboarding card inviting optional local computer connection." },
 	"mobile.cloud_session.onboarding.connect_cta": { role: "button", note: "Dismissible zero-computer Home onboarding card inviting optional local computer connection." },
@@ -8980,26 +8995,27 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.cloud_session.refusal.not_configured": { role: "status", note: "Inline Radient Cloud refusal card message shown when cloud start, steer or capacity request is refused; never raw server error." },
 	"mobile.cloud_session.refusal.preview_not_enabled": { role: "status", note: "Inline Radient Cloud refusal card message shown when cloud start, steer or capacity request is refused; never raw server error." },
 	"mobile.cloud_session.refusal.run_limit": { role: "status", note: "Inline Radient Cloud refusal card message shown when cloud start, steer or capacity request is refused; never raw server error. Placeholders {limit} are filled by the app; do not translate placeholder names." },
-	"mobile.cloud_session.refusal.sign_in": { role: "status", note: "Inline Radient Cloud refusal card message shown when cloud start, steer or capacity request is refused; never raw server error." },
+	"mobile.cloud_session.refusal.sign_in": { role: "status", note: "Refusal card body when Radient sign-in is missing or expired (401); paired with Sign in with Radient button that opens welcome sign-in." },
 	"mobile.cloud_session.refusal.try_again_later": { role: "status", note: "Inline Radient Cloud refusal card message shown when cloud start, steer or capacity request is refused; never raw server error." },
-	"mobile.cloud_session.refusal.unreachable": { role: "status", note: "Inline Radient Cloud refusal card message shown when cloud start, steer or capacity request is refused; never raw server error." },
+	"mobile.cloud_session.refusal.unreachable": { role: "status", note: "Refusal card body when api.radienthq.com cannot be reached (network failure or request timeout); paired with Try again button." },
 	"mobile.cloud_session.remedy.add_credits": { role: "button", note: "Action button label on a cloud refusal or billing banner." },
 	"mobile.cloud_session.remedy.try_again": { role: "button", note: "Action button label on a cloud refusal or billing banner." },
 	"mobile.cloud_session.row.new_chat_subtitle": { role: "meta", note: "Cloud sidebar row subtitle or hibernated session status line." },
 	"mobile.cloud_session.row.on": { role: "meta", note: "Cloud sidebar row subtitle or hibernated session status line." },
 	"mobile.cloud_session.row.starting": { role: "status", note: "Cloud sidebar row subtitle or hibernated session status line." },
-	"mobile.cloud_session.settings.compute_label": { role: "meta", note: "Settings → Radient Cloud section row label, option or billing explanation." },
-	"mobile.cloud_session.settings.idle_label": { role: "meta", note: "Settings → Radient Cloud section row label, option or billing explanation." },
+	"mobile.cloud_session.settings.compute_label": { role: "meta", note: "Settings Radient Cloud: label above the Cheaper/Faster compute speed segmented control." },
+	"mobile.cloud_session.settings.idle_label": { role: "meta", note: "Settings Radient Cloud: label above the idle sleep timeout segmented control." },
 	"mobile.cloud_session.settings.idle_option": { role: "button", note: "Settings → Radient Cloud section row label, option or billing explanation. Placeholders {minutes} are filled by the app; do not translate placeholder names." },
 	"mobile.cloud_session.settings.idle_template": { role: "meta", note: "Settings → Radient Cloud section row label, option or billing explanation. Placeholders {minutes} are filled by the app; do not translate placeholder names." },
-	"mobile.cloud_session.settings.policy_ask": { role: "button", note: "Settings → Radient Cloud section row label, option or billing explanation." },
-	"mobile.cloud_session.settings.policy_auto": { role: "button", note: "Settings → Radient Cloud section row label, option or billing explanation." },
-	"mobile.cloud_session.settings.spot_fallback_help": { role: "help", note: "Settings → Radient Cloud section row label, option or billing explanation." },
-	"mobile.cloud_session.settings.spot_fallback_label": { role: "meta", note: "Settings → Radient Cloud section row label, option or billing explanation." },
-	"mobile.cloud_session.settings.unreachable_label": { role: "meta", note: "Settings → Radient Cloud section row label, option or billing explanation." },
+	"mobile.cloud_session.settings.policy_ask": { role: "button", note: "Settings Radient Cloud row (settings.policy_ask): names or explains the settings.policy_ask setting on the Radient Cloud section." },
+	"mobile.cloud_session.settings.policy_auto": { role: "button", note: "Settings → Radient Cloud: \"When my computer is unreachable\" first option; this is the default option (default) on mobile. Label never includes the word default." },
+	"mobile.cloud_session.settings.spot_fallback_help": { role: "help", note: "Settings Radient Cloud: billing-rate explanation directly beneath the Faster fallback switch." },
+	"mobile.cloud_session.settings.spot_fallback_label": { role: "meta", note: "Settings Radient Cloud: opt-in switch label for using Faster capacity when spot is full." },
+	"mobile.cloud_session.settings.unreachable_label": { role: "meta", note: "Settings Radient Cloud row (settings.unreachable_label): names or explains the settings.unreachable_label setting on the Radient Cloud section." },
 	"mobile.cloud_session.sleeping.label": { role: "status", note: "Cloud sidebar row subtitle or hibernated session status line." },
 	"mobile.cloud_session.spot.fallback_prompt": { role: "status", note: "Spot capacity unavailable card prompt and consent action before switching compute to Faster on-demand. Placeholders {rate} are filled by the app; do not translate placeholder names." },
 	"mobile.cloud_session.spot.switch_fast": { role: "button", note: "Spot capacity unavailable card prompt and consent action before switching compute to Faster on-demand." },
+	"mobile.cloud_session.spot.switched_notice": { role: "status", note: "Persistent info notice on the live session screen after an opted-in spot-to-Faster fallback actually started paid compute; {rate} is the server Faster hourly rate formatted to 2 decimals." },
 	"mobile.cloud_session.starting.body": { role: "help", note: "Open cloud conversation starting card while a new cloud workspace is provisioning." },
 	"mobile.cloud_session.starting.cancel": { role: "button", note: "Open cloud conversation starting card while a new cloud workspace is provisioning." },
 	"mobile.cloud_session.starting.estimate": { role: "status", note: "Open cloud conversation starting card while a new cloud workspace is provisioning. Placeholders {seconds} are filled by the app; do not translate placeholder names." },
@@ -9018,6 +9034,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.cloud_session.workspace.download": { role: "button", note: "Cloud workspace picker option or label (cloud workspace only, never local device folder)." },
 	"mobile.cloud_session.workspace.empty": { role: "button", note: "Cloud workspace picker option or label (cloud workspace only, never local device folder)." },
 	"mobile.cloud_session.workspace.label": { role: "button", note: "Cloud workspace picker option or label (cloud workspace only, never local device folder)." },
+	"mobile.cloud_session.workspace.repo_placeholder": { role: "meta", note: "Format example only, do not translate: owner/repo GitHub repository slug placeholder inside the clone repository URL input." },
 	"mobile.cloud_session.workspace.upload": { role: "button", note: "Cloud workspace picker option or label (cloud workspace only, never local device folder)." },
 	"mobile.common.back": { role: "button", note: "Affordance label of a text button that returns to the previous screen. A verb used as a label, no final full stop. LIMIT: navigation only; never 'undo', never a step back inside a form, and never used where the destination is named (a button saying 'Back to the library' is its own string)." },
 	"mobile.common.cancel": { role: "button", note: "Aborts the current sheet or form without saving; a verb used as a label, no final full stop. LIMIT: never the confirm action of a destructive dialog and never a dialog's 'keep it' choice that needs its own wording; screens with different intent use their own key." },
@@ -10524,6 +10541,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.sidebar.row.asks_not_blocker": { role: "meta", note: "Screen-reader name of the asks chip. {asks} is the already-formatted count (mobile.sidebar.row.asks, e.g. \"2 asks\"); \"not a blocker\" says the agent keeps working, it is NOT waiting. Keep the placeholder." },
 	"mobile.sidebar.row.new": { role: "status", note: "Accent marker on a conversation row with unread activity. One lowercase word, keep under ~8 characters (sits in a crowded meta strip). No placeholders." },
 	"mobile.sidebar.row.on_device": { role: "meta", note: "Second line of a conversation row for a conversation running on ANOTHER of the reader's devices (paired over the mesh), in place of the folder/model line local rows show: it names the device the conversation lives on, e.g. \"On Studio Mac\". Plain, neutral statement of location in the muted row style, sentence case, no final full stop. Width: one line on narrow phone rows (as little as ~200 dp of text at default size), ellipsized at the tail, so keep the words around the name as short as your language allows; the name is what must stay visible. {device} is the device's NAME as the reader chose it (any script, often Latin even in RTL locales): never translate, transliterate, abbreviate or reorder anything inside it; you may move the placeholder within the sentence to suit your grammar (e.g. postposition languages put it first). Urdu (RTL): a Latin device name inside RTL text is bidirectional, so write no bidi control characters; the app lays out direction. Plain text, no ICU arms." },
+	"mobile.sidebar.row.status_on_device": { role: "meta", note: "Conversation row second line when a lifecycle status is shown: localized status phrase followed by localized On {device} location phrase." },
 	"mobile.sidebar.row.todos": { role: "meta", note: "Count chip on a conversation row: open todo items in the conversation's task list. Monospace meta strip that yields at large text; keep each arm under ~10 characters. ICU plural with `#` for the number; keep the `one` and `other` arms and add the locale's own CLDR arms (few/many) where it has them." },
 	"mobile.sidebar.row_label.error": { role: "status", note: "Fragment of a conversation row's screen-reader name when the conversation has an unread error. Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Lowercase, short, no placeholders." },
 	"mobile.sidebar.row_label.join": { role: "meta", note: "Separator between two fragments of a conversation row's screen-reader name (never shown on screen; a screen reader speaks it as a pause). {first} is the title or the already-joined fragments so far, {second} is the next fragment, e.g. \"Payments, approval waiting, on Studio, open\" is built by joining one fragment at a time. A bare list separator: use your locale's enumeration comma and spacing (e.g. full-width or ideographic comma, Arabic-script comma), never a word for \"and\", no final full stop. Keep both placeholders, {first} before {second}." },
@@ -11249,7 +11267,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "تسجيل الدخول لإعادة الاتصال",
 		"mobile.chrome.new_chat": "محادثة جديدة",
 		"mobile.cloud_session.allowance.exhausted": "استنفدت ساعات الحوسبة المجانية لهذا الشهر. تُحتسب الحوسبة الآن بسعر {rate} في الساعة.",
-		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# ساعة مجانية} other {# ساعة مجانية}} هذا الشهر، ثم {rate} في الساعة.",
+		"mobile.cloud_session.allowance.mixed": "{hours, plural, zero {لا ساعات حوسبة مجانية متبقية} one {# ساعة حوسبة مجانية متبقية} two {ساعتان حوسبتان مجانيتان متبقيتان} few {# ساعات حوسبة مجانية متبقية} many {# ساعة حوسبة مجانية متبقية} other {# ساعة حوسبة مجانية متبقية}} هذا الشهر، ثم {rate} في الساعة.",
 		"mobile.cloud_session.allowance.model_note": "تُحتسب تكلفة استخدام النموذج بشكل منفصل من رصيدك في Radient.",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {ساعة حوسبة مجانية واحدة متبقية} other {# ساعة حوسبة مجانية متبقية}}",
 		"mobile.cloud_session.allowance.reset": "تُعاد ساعات الحوسبة المجانية في {date}.",
@@ -11269,6 +11287,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "مواصلة الانتظار",
 		"mobile.cloud_session.fallback.your_computer": "جهاز الكمبيوتر الخاص بك",
 		"mobile.cloud_session.images.unsupported": "لا يمكن إرسال الصور إلى Radient Cloud بعد. أزِل الصورة لإرسال رسالتك.",
+		"mobile.cloud_session.menu.rename": "إعادة تسمية المحادثة",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "هل لديك جهاز كمبيوتر تستخدم عليه Local Operator؟ صلْه أيضًا لاستخدام ملفاته وأدواته.",
 		"mobile.cloud_session.onboarding.connect_cta": "توصيل جهاز كمبيوتر",
@@ -11307,6 +11326,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.sleeping.label": "في وضع السكون. إرسال رسالة يوقظها على Radient Cloud.",
 		"mobile.cloud_session.spot.fallback_prompt": "سعة spot غير متاحة الآن. اختر الأسرع بسعر {rate} في الساعة للمتابعة الآن.",
 		"mobile.cloud_session.spot.switch_fast": "التبديل إلى الأسرع",
+		"mobile.cloud_session.spot.switched_notice": "تم التبديل إلى الأسرع بسعر {rate} في الساعة لأن سعة spot ممتلئة.",
 		"mobile.cloud_session.starting.body": "جارٍ تجهيز مساحة عمل خاصة لهذه المحادثة. يستغرق ذلك عادةً أقل من دقيقة.",
 		"mobile.cloud_session.starting.cancel": "إلغاء البدء",
 		"mobile.cloud_session.starting.estimate": "سيكون جاهزًا خلال نحو {seconds} ث",
@@ -11325,6 +11345,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "تنزيل الملفات",
 		"mobile.cloud_session.workspace.empty": "مساحة عمل سحابية فارغة",
 		"mobile.cloud_session.workspace.label": "مساحة العمل السحابية",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "رفع ملفات",
 		"mobile.common.back": "رجوع",
 		"mobile.common.cancel": "إلغاء",
@@ -12831,6 +12852,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}، لا تعيق العمل",
 		"mobile.sidebar.row.new": "جديد",
 		"mobile.sidebar.row.on_device": "على {device}",
+		"mobile.sidebar.row.status_on_device": "{status}، {location}",
 		"mobile.sidebar.row.todos": "{count, plural, zero {مهام: #} one {مهام: #} two {مهام: #} few {مهام: #} many {مهام: #} other {مهام: #}}",
 		"mobile.sidebar.row_label.error": "توقفت بسبب خطأ",
 		"mobile.sidebar.row_label.join": "{first}، {second}",
@@ -13540,7 +13562,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "Inicia sesión para reconectar",
 		"mobile.chrome.new_chat": "Nuevo chat",
 		"mobile.cloud_session.allowance.exhausted": "Usaste las horas de cómputo gratis de este mes. Ahora el cómputo cuesta {rate} por hora.",
-		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# hora de cómputo gratis} other {# horas de cómputo gratis}} este mes, luego {rate} por hora.",
+		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# hora de cómputo gratis restante} other {# horas de cómputo gratis restantes}} este mes, luego {rate} por hora.",
 		"mobile.cloud_session.allowance.model_note": "El uso del modelo se factura aparte a tu saldo de Radient.",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {# hora de cómputo gratis restante} other {# horas de cómputo gratis restantes}}",
 		"mobile.cloud_session.allowance.reset": "Las horas de cómputo gratis se restablecen el {date}.",
@@ -13560,6 +13582,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "Seguir esperando",
 		"mobile.cloud_session.fallback.your_computer": "Tu computadora",
 		"mobile.cloud_session.images.unsupported": "Aún no se pueden enviar imágenes a Radient Cloud. Quita la imagen para enviar tu mensaje.",
+		"mobile.cloud_session.menu.rename": "Renombrar chat",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "¿Tienes una computadora donde usas Local Operator? Conéctala para usar también sus archivos y herramientas.",
 		"mobile.cloud_session.onboarding.connect_cta": "Conectar una computadora",
@@ -13598,6 +13621,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.sleeping.label": "En reposo. Enviar un mensaje la despierta en Radient Cloud.",
 		"mobile.cloud_session.spot.fallback_prompt": "La capacidad spot no está disponible ahora. Cambia a Más rápido a {rate} por hora para continuar ahora.",
 		"mobile.cloud_session.spot.switch_fast": "Cambiar a Más rápido",
+		"mobile.cloud_session.spot.switched_notice": "Cambiado a Más rápido a {rate} por hora porque la capacidad spot está llena.",
 		"mobile.cloud_session.starting.body": "Configurando un espacio de trabajo privado para esta conversación. Suele tardar menos de un minuto.",
 		"mobile.cloud_session.starting.cancel": "Cancelar inicio",
 		"mobile.cloud_session.starting.estimate": "Listo en unos {seconds} s",
@@ -13616,6 +13640,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "Descargar archivos",
 		"mobile.cloud_session.workspace.empty": "Espacio de trabajo en la nube vacío",
 		"mobile.cloud_session.workspace.label": "Espacio de trabajo en la nube",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "Subir archivos",
 		"mobile.common.back": "Atrás",
 		"mobile.common.cancel": "Cancelar",
@@ -15122,6 +15147,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}, sin bloqueo",
 		"mobile.sidebar.row.new": "nueva",
 		"mobile.sidebar.row.on_device": "En {device}",
+		"mobile.sidebar.row.status_on_device": "{status} · {location}",
 		"mobile.sidebar.row.todos": "{count, plural, one {# tarea} many {# de tareas} other {# tareas}}",
 		"mobile.sidebar.row_label.error": "detenida por un error",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
@@ -15831,7 +15857,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "Se connecter pour rétablir la connexion",
 		"mobile.chrome.new_chat": "Nouveau chat",
 		"mobile.cloud_session.allowance.exhausted": "Vos heures de calcul gratuites sont épuisées pour ce mois-ci. Le calcul est maintenant facturé à {rate} par heure.",
-		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# heure de calcul gratuite} other {# heures de calcul gratuites}} ce mois-ci, puis {rate} par heure.",
+		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# heure de calcul gratuite restante} other {# heures de calcul gratuites restantes}} ce mois-ci, puis {rate} par heure.",
 		"mobile.cloud_session.allowance.model_note": "L'utilisation du modèle est facturée séparément sur votre solde Radient.",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {# heure de calcul gratuite restante} other {# heures de calcul gratuites restantes}}",
 		"mobile.cloud_session.allowance.reset": "Les heures de calcul gratuites se réinitialisent le {date}.",
@@ -15851,6 +15877,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "Continuer d'attendre",
 		"mobile.cloud_session.fallback.your_computer": "Votre ordinateur",
 		"mobile.cloud_session.images.unsupported": "Les images ne peuvent pas encore être envoyées à Radient Cloud. Retirez l'image pour envoyer votre message.",
+		"mobile.cloud_session.menu.rename": "Renommer la conversation",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "Vous avez un ordinateur sur lequel vous utilisez Local Operator ? Connectez-le pour profiter aussi de ses fichiers et outils.",
 		"mobile.cloud_session.onboarding.connect_cta": "Connecter un ordinateur",
@@ -15889,6 +15916,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.sleeping.label": "En veille. Envoyer un message la réveille sur Radient Cloud.",
 		"mobile.cloud_session.spot.fallback_prompt": "La capacité spot est indisponible pour le moment. Passez à Plus rapide à {rate} par heure pour continuer maintenant.",
 		"mobile.cloud_session.spot.switch_fast": "Passer à Plus rapide",
+		"mobile.cloud_session.spot.switched_notice": "Bascule sur Plus rapide à {rate} par heure, car la capacité spot est complète.",
 		"mobile.cloud_session.starting.body": "Préparation d'un espace de travail privé pour cette conversation. Cela prend généralement moins d'une minute.",
 		"mobile.cloud_session.starting.cancel": "Annuler le démarrage",
 		"mobile.cloud_session.starting.estimate": "Prêt dans environ {seconds} s",
@@ -15907,6 +15935,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "Télécharger les fichiers",
 		"mobile.cloud_session.workspace.empty": "Espace de travail cloud vide",
 		"mobile.cloud_session.workspace.label": "Espace de travail cloud",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "Importer des fichiers",
 		"mobile.common.back": "Retour",
 		"mobile.common.cancel": "Annuler",
@@ -17413,6 +17442,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}, sans blocage",
 		"mobile.sidebar.row.new": "nouvelle",
 		"mobile.sidebar.row.on_device": "Sur {device}",
+		"mobile.sidebar.row.status_on_device": "{status} · {location}",
 		"mobile.sidebar.row.todos": "{count, plural, one {# tâche} many {# de tâches} other {# tâches}}",
 		"mobile.sidebar.row_label.error": "interrompue par une erreur",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
@@ -18122,7 +18152,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "फिर से कनेक्ट करने के लिए साइन इन करें",
 		"mobile.chrome.new_chat": "नई चैट",
 		"mobile.cloud_session.allowance.exhausted": "इस महीने के आपके मुफ़्त कंप्यूट घंटे समाप्त हो गए हैं। अब कंप्यूट {rate} प्रति घंटा के हिसाब से बिल होगा।",
-		"mobile.cloud_session.allowance.mixed": "इस महीने {hours, plural, one {# मुफ़्त कंप्यूट घंटा} other {# मुफ़्त कंप्यूट घंटे}}, फिर {rate} प्रति घंटा।",
+		"mobile.cloud_session.allowance.mixed": "इस महीने बचे मुफ़्त कंप्यूट घंटे: {hours, plural, one {#} other {#}}. इसके बाद {rate} प्रति घंटा।",
 		"mobile.cloud_session.allowance.model_note": "मॉडल इस्तेमाल का बिल आपके Radient बैलेंस से अलग से होता है।",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {# मुफ़्त कंप्यूट घंटा बचा} other {# मुफ़्त कंप्यूट घंटे बचे}}",
 		"mobile.cloud_session.allowance.reset": "मुफ़्त कंप्यूट घंटे {date} को रीसेट होंगे।",
@@ -18142,6 +18172,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "इंतज़ार जारी रखें",
 		"mobile.cloud_session.fallback.your_computer": "आपका कंप्यूटर",
 		"mobile.cloud_session.images.unsupported": "अभी Radient Cloud पर तस्वीरें नहीं भेजी जा सकतीं। संदेश भेजने के लिए तस्वीर हटाएँ।",
+		"mobile.cloud_session.menu.rename": "चैट का नाम बदलें",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "क्या आपके पास Local Operator चलाने वाला कंप्यूटर है? उसकी फ़ाइलों और टूल्स के लिए उसे भी कनेक्ट करें।",
 		"mobile.cloud_session.onboarding.connect_cta": "कंप्यूटर कनेक्ट करें",
@@ -18180,6 +18211,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.sleeping.label": "निद्रा में है। संदेश भेजने पर Radient Cloud पर यह जाग जाएगा।",
 		"mobile.cloud_session.spot.fallback_prompt": "अभी spot क्षमता उपलब्ध नहीं है। अभी जारी रखने के लिए {rate} प्रति घंटे पर तेज़ पर स्विच करें।",
 		"mobile.cloud_session.spot.switch_fast": "तेज़ पर स्विच करें",
+		"mobile.cloud_session.spot.switched_notice": "spot क्षमता भर जाने के कारण तेज़ पर स्विच किया गया है, प्रति घंटे {rate}।",
 		"mobile.cloud_session.starting.body": "इस बातचीत के लिए एक निजी वर्कस्पेस तैयार किया जा रहा है। इसमें आम तौर पर एक मिनट से कम समय लगता है।",
 		"mobile.cloud_session.starting.cancel": "शुरू करना रद्द करें",
 		"mobile.cloud_session.starting.estimate": "लगभग {seconds} सेकंड में तैयार",
@@ -18198,6 +18230,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "फ़ाइलें डाउनलोड करें",
 		"mobile.cloud_session.workspace.empty": "खाली क्लाउड वर्कस्पेस",
 		"mobile.cloud_session.workspace.label": "क्लाउड वर्कस्पेस",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "फ़ाइलें अपलोड करें",
 		"mobile.common.back": "वापस",
 		"mobile.common.cancel": "रद्द करें",
@@ -19704,6 +19737,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}, एजेंट रुका नहीं है",
 		"mobile.sidebar.row.new": "नई",
 		"mobile.sidebar.row.on_device": "{device} पर",
+		"mobile.sidebar.row.status_on_device": "{status} · {location}",
 		"mobile.sidebar.row.todos": "{count, plural, one {# कार्य} other {# कार्य}}",
 		"mobile.sidebar.row_label.error": "त्रुटि के कारण रुकी",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
@@ -20413,7 +20447,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "다시 연결하려면 로그인하세요",
 		"mobile.chrome.new_chat": "새 채팅",
 		"mobile.cloud_session.allowance.exhausted": "이번 달 묣료 컴퓨팅 시간을 모두 사용했습니다. 이제 시간당 {rate}가 청구됩니다.",
-		"mobile.cloud_session.allowance.mixed": "이번 달 묣료 컴퓨팅 {hours, plural, one {#시간} other {#시간}} 후 시간당 {rate}가 청구됩니다.",
+		"mobile.cloud_session.allowance.mixed": "이번 달 무료 컴퓨팅 {hours, plural, one {#시간} other {#시간}}이 남아 있습니다. 이후 시간당 {rate}가 청구됩니다.",
 		"mobile.cloud_session.allowance.model_note": "모델 사용량은 Radient 잔액과 별도로 청구됩니다.",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {묣료 컴퓨팅 시간 #시간 남음} other {묣료 컴퓨팅 시간 #시간 남음}}",
 		"mobile.cloud_session.allowance.reset": "묣료 컴퓨팅 시간은 {date}에 초기화됩니다.",
@@ -20433,6 +20467,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "계속 기다리기",
 		"mobile.cloud_session.fallback.your_computer": "내 컴퓨터",
 		"mobile.cloud_session.images.unsupported": "아직 Radient Cloud로 이미지를 볼낼 수 없습니다. 이미지를 제거한 뒤 메시지를 볼내세요.",
+		"mobile.cloud_session.menu.rename": "채팅 이름 변경",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "Local Operator를 사용하는 컴퓨터가 있으신가요? 연결하면 그 컴퓨터의 파일과 도구도 함께 사용할 수 있습니다.",
 		"mobile.cloud_session.onboarding.connect_cta": "컴퓨터 연결",
@@ -20471,6 +20506,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.sleeping.label": "휴식 중입니다. 메시지를 전송하면 Radient Cloud에서 깨어납니다.",
 		"mobile.cloud_session.spot.fallback_prompt": "지금은 spot 용량을 사용할 수 없습니다. 시간당 {rate}인 빠른 속도 모드로 바꾸면 바로 계속할 수 있습니다.",
 		"mobile.cloud_session.spot.switch_fast": "빠른 속도 모드 사용",
+		"mobile.cloud_session.spot.switched_notice": "spot 용량이 가득 차서 시간당 {rate} 빠른 속도로 전환했습니다.",
 		"mobile.cloud_session.starting.body": "이 대화를 위한 비공개 작업 공간을 준비하고 있습니다. 보통 1분 이내로 완료됩니다.",
 		"mobile.cloud_session.starting.cancel": "시작 취소",
 		"mobile.cloud_session.starting.estimate": "약 {seconds}초 후 준비 완료",
@@ -20489,6 +20525,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "파일 다운로드",
 		"mobile.cloud_session.workspace.empty": "빈 클우드 작업 공간",
 		"mobile.cloud_session.workspace.label": "클우드 작업 공간",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "파일 업로드",
 		"mobile.common.back": "뒤로",
 		"mobile.common.cancel": "취소",
@@ -21995,6 +22032,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}, 진행을 막지 않음",
 		"mobile.sidebar.row.new": "새 활동",
 		"mobile.sidebar.row.on_device": "기기: {device}",
+		"mobile.sidebar.row.status_on_device": "{status} · {location}",
 		"mobile.sidebar.row.todos": "{count, plural, other {할 일 #개}}",
 		"mobile.sidebar.row_label.error": "오류로 중지됨",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
@@ -22704,7 +22742,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "Entrar para reconectar",
 		"mobile.chrome.new_chat": "Criar chat",
 		"mobile.cloud_session.allowance.exhausted": "Usaste as horas de computação grátis deste mês. A computação passa a ser cobrada a {rate} por hora.",
-		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# hora de computação grátis} other {# horas de computação grátis}} este mês, depois {rate} por hora.",
+		"mobile.cloud_session.allowance.mixed": "Horas de computação grátis restantes este mês: {hours, plural, one {#} other {#}}, depois {rate} por hora.",
 		"mobile.cloud_session.allowance.model_note": "A utilização do modelo é faturada em separado no teu saldo Radient.",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {# hora de computação grátis restante} other {# horas de computação grátis restantes}}",
 		"mobile.cloud_session.allowance.reset": "As horas de computação grátis são repostas a {date}.",
@@ -22724,6 +22762,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "Continuar à espera",
 		"mobile.cloud_session.fallback.your_computer": "O teu computador",
 		"mobile.cloud_session.images.unsupported": "Ainda não é possível enviar imagens para o Radient Cloud. Remove a imagem para enviar a tua mensagem.",
+		"mobile.cloud_session.menu.rename": "Renomear conversa",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "Tens um computador onde usas Local Operator? Liga-o para usar também os ficheiros e ferramentas dele.",
 		"mobile.cloud_session.onboarding.connect_cta": "Ligar um computador",
@@ -22762,6 +22801,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.sleeping.label": "Em repouso. Enviar uma mensagem acorda-a no Radient Cloud.",
 		"mobile.cloud_session.spot.fallback_prompt": "A capacidade spot está indisponível de momento. Mude para Mais rápido a {rate} por hora para continuar agora.",
 		"mobile.cloud_session.spot.switch_fast": "Mudar para Mais rápido",
+		"mobile.cloud_session.spot.switched_notice": "Mudámos para Mais rápido a {rate} por hora porque a capacidade spot está cheia.",
 		"mobile.cloud_session.starting.body": "A preparar um espaço de trabalho privado para esta conversa. Normalmente demora menos de um minuto.",
 		"mobile.cloud_session.starting.cancel": "Cancelar início",
 		"mobile.cloud_session.starting.estimate": "Pronto em cerca de {seconds} s",
@@ -22780,6 +22820,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "Descarregar ficheiros",
 		"mobile.cloud_session.workspace.empty": "Espaço de trabalho na nuvem vazio",
 		"mobile.cloud_session.workspace.label": "Espaço de trabalho na nuvem",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "Carregar ficheiros",
 		"mobile.common.back": "Voltar",
 		"mobile.common.cancel": "Cancelar",
@@ -24286,6 +24327,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}, não bloqueia",
 		"mobile.sidebar.row.new": "nova",
 		"mobile.sidebar.row.on_device": "Em {device}",
+		"mobile.sidebar.row.status_on_device": "{status} · {location}",
 		"mobile.sidebar.row.todos": "{count, plural, one {# tarefa} many {# tarefas} other {# tarefas}}",
 		"mobile.sidebar.row_label.error": "parou com um erro",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
@@ -24995,7 +25037,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "Войдите для повторного подключения",
 		"mobile.chrome.new_chat": "Новый чат",
 		"mobile.cloud_session.allowance.exhausted": "Бесплатные часы вычислений на этот месяц закончились. Сейчас вычисления стоят {rate} в час.",
-		"mobile.cloud_session.allowance.mixed": "В этом месяце бесплатно: {hours, plural, one {# ч} other {ч — #}}, далее {rate} в час.",
+		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {Остался # бесплатный час вычислений} few {Осталось # бесплатных часа вычислений} many {Осталось # бесплатных часов вычислений} other {Осталось # бесплатных часов вычислений}} в этом месяце, далее {rate} в час.",
 		"mobile.cloud_session.allowance.model_note": "Использование модели оплачивается отдельно с вашего баланса Radient.",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {Остался # бесплатный час вычислений} other {Осталось бесплатных часов вычислений: #}}",
 		"mobile.cloud_session.allowance.reset": "Бесплатные часы вычислений обнуляются {date}.",
@@ -25015,6 +25057,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "Продолжить ожидание",
 		"mobile.cloud_session.fallback.your_computer": "Ваш компьютер",
 		"mobile.cloud_session.images.unsupported": "Пока нельзя отправлять изображения в Radient Cloud. Удалите изображение, чтобы отправить сообщение.",
+		"mobile.cloud_session.menu.rename": "Переименовать чат",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "Есть компьютер, на котором вы используете Local Operator? Подключите его, чтобы пользоваться и его файлами, и инструментами.",
 		"mobile.cloud_session.onboarding.connect_cta": "Подключить компьютер",
@@ -25053,6 +25096,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.sleeping.label": "Сессия спит. Отправка сообщения разбудит её на Radient Cloud.",
 		"mobile.cloud_session.spot.fallback_prompt": "Ресурсы spot сейчас недоступны. Выберите Быстрее за {rate} в час, чтобы продолжить сейчас.",
 		"mobile.cloud_session.spot.switch_fast": "Включить Быстрее",
+		"mobile.cloud_session.spot.switched_notice": "Выполнено переключение на Быстрее по цене {rate} в час, так как ресурсы spot заняты.",
 		"mobile.cloud_session.starting.body": "Настраиваем личное рабочее пространство для этого разговора. Обычно это занимает меньше минуты.",
 		"mobile.cloud_session.starting.cancel": "Отменить запуск",
 		"mobile.cloud_session.starting.estimate": "Будет готово примерно через {seconds} с",
@@ -25071,6 +25115,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "Скачать файлы",
 		"mobile.cloud_session.workspace.empty": "Пустое облачное рабочее пространство",
 		"mobile.cloud_session.workspace.label": "Облачное рабочее пространство",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "Загрузить файлы",
 		"mobile.common.back": "Назад",
 		"mobile.common.cancel": "Отмена",
@@ -26577,6 +26622,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}, агент продолжает работу",
 		"mobile.sidebar.row.new": "новая",
 		"mobile.sidebar.row.on_device": "На {device}",
+		"mobile.sidebar.row.status_on_device": "{status}, {location}",
 		"mobile.sidebar.row.todos": "{count, plural, one {# задача} few {# задачи} many {# задач} other {# задачи}}",
 		"mobile.sidebar.row_label.error": "остановлена с ошибкой",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
@@ -27286,7 +27332,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "Увійти, щоб підключитися знову",
 		"mobile.chrome.new_chat": "Новий чат",
 		"mobile.cloud_session.allowance.exhausted": "Ваші безкоштовні години обчислень на цей місяць вичерпані. Зараз обчислення коштують {rate} за годину.",
-		"mobile.cloud_session.allowance.mixed": "Цього місяця безкоштовно: {hours, plural, one {# год} other {год — #}}, далі {rate} за годину.",
+		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {Залишилася # безкоштовна година обчислень} few {Залишилося # безкоштовні години обчислень} many {Залишилося # безкоштовних годин обчислень} other {Залишилося # безкоштовних годин обчислень}} цього місяця, далі {rate} за годину.",
 		"mobile.cloud_session.allowance.model_note": "Використання моделі оплачується окремо з вашого балансу Radient.",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {Залишилася # безкоштовна година обчислень} other {Залишилося безкоштовних годин обчислень: #}}",
 		"mobile.cloud_session.allowance.reset": "Безкоштовні години обчислень оновлюються {date}.",
@@ -27306,6 +27352,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "Продовжити очікування",
 		"mobile.cloud_session.fallback.your_computer": "Ваш комп’ютер",
 		"mobile.cloud_session.images.unsupported": "Наразі неможливо надіслати зображення в Radient Cloud. Видаліть зображення, щоб надіслати повідомлення.",
+		"mobile.cloud_session.menu.rename": "Перейменувати чат",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "Маєте комп’ютер, на якому користуєтесь Local Operator? Підключіть його, щоб мати доступ і до його файлів, і до інструментів.",
 		"mobile.cloud_session.onboarding.connect_cta": "Підключити комп’ютер",
@@ -27344,6 +27391,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.sleeping.label": "У сні. Надсилання повідомлення розбудить його на Radient Cloud.",
 		"mobile.cloud_session.spot.fallback_prompt": "Ресурси spot зараз недоступні. Оберіть Швидше за {rate} на годину, щоб продовжити зараз.",
 		"mobile.cloud_session.spot.switch_fast": "Обрати Швидше",
+		"mobile.cloud_session.spot.switched_notice": "Виконано перемикання на Швидше за ціною {rate} на годину, оскільки ресурси spot зайняті.",
 		"mobile.cloud_session.starting.body": "Налаштовуємо особистий робочий простір для цієї розмови. Зазвичай це триває менше хвилини.",
 		"mobile.cloud_session.starting.cancel": "Скасувати запуск",
 		"mobile.cloud_session.starting.estimate": "Буде готово приблизно за {seconds} с",
@@ -27362,6 +27410,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "Завантажити файли (експорт)",
 		"mobile.cloud_session.workspace.empty": "Порожній хмарний робочий простір",
 		"mobile.cloud_session.workspace.label": "Хмарний робочий простір",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "Завантажити файли",
 		"mobile.common.back": "Назад",
 		"mobile.common.cancel": "Скасувати",
@@ -28868,6 +28917,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}, не блокує",
 		"mobile.sidebar.row.new": "нове",
 		"mobile.sidebar.row.on_device": "На {device}",
+		"mobile.sidebar.row.status_on_device": "{status}, {location}",
 		"mobile.sidebar.row.todos": "{count, plural, one {# завдання} few {# завдання} many {# завдань} other {# завдання}}",
 		"mobile.sidebar.row_label.error": "зупинено через помилку",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
@@ -29577,7 +29627,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "دوبارہ رابطے کے لیے سائن ان کریں",
 		"mobile.chrome.new_chat": "نئی چیٹ",
 		"mobile.cloud_session.allowance.exhausted": "اس مہینے کے آپ کے مفت کمپیوٹ گھنٹے ختم ہو گئے ہیں۔ اب کمپیوٹنگ {rate} فی گھنٹہ کے حساب سے بل ہوگی۔",
-		"mobile.cloud_session.allowance.mixed": "اس مہینے {hours, plural, one {# مفت گھنٹہ} other {# مفت گھنٹے}}، پھر {rate} فی گھنٹہ۔",
+		"mobile.cloud_session.allowance.mixed": "اس مہینے {hours, plural, one {# مفت کمپیوٹ گھنٹہ} other {# مفت کمپیوٹ گھنٹے}} باقی ہیں، پھر {rate} فی گھنٹہ۔",
 		"mobile.cloud_session.allowance.model_note": "ماڈل کے استعمال کا بل آپ کے Radient بیلنس سے الگ ہوتا ہے۔",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {# مفت کمپیوٹ گھنٹہ باقی} other {# مفت کمپیوٹ گھنٹے باقی}}",
 		"mobile.cloud_session.allowance.reset": "مفت کمپیوٹ گھنٹے {date} کو ری سیٹ ہوں گے۔",
@@ -29597,6 +29647,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "انتظار جاری رکھیں",
 		"mobile.cloud_session.fallback.your_computer": "آپ کا کمپیوٹر",
 		"mobile.cloud_session.images.unsupported": "فی الحال Radient Cloud پر تصاویر نہیں بھیجی جا سکتیں۔ پیغام بھیجنے کے لیے تصویر ہٹا دیں۔",
+		"mobile.cloud_session.menu.rename": "گفتگو کا نام تبدیل کریں",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "کیا آپ کے پاس Local Operator استعمال کرنے والا کمپیوٹر ہے؟ اس کی فائلیں اور ٹولز بھی استعمال کرنے کے لیے اسے منسلک کریں۔",
 		"mobile.cloud_session.onboarding.connect_cta": "کمپیوٹر منسلک کریں",
@@ -29635,6 +29686,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.sleeping.label": "نیند میں ہے۔ پیغام بھیجنے پر یہ Radient Cloud پر جاگ اٹھے گا۔",
 		"mobile.cloud_session.spot.fallback_prompt": "فی الحال spot گنجائش دستیاب نہیں ہے۔ اب جاری رکھنے کے لیے {rate} فی گھنٹہ پر تیز پر سوئچ کریں۔",
 		"mobile.cloud_session.spot.switch_fast": "تیز پر سوئچ کریں",
+		"mobile.cloud_session.spot.switched_notice": "spot گنجائش بھر جانے کی وجہ سے تیز پر سوئچ کیا گیا ہے، فی گھنٹہ {rate}۔",
 		"mobile.cloud_session.starting.body": "اس گفتگو کے لیے ایک نجی ورک اسپیس تیار کیا جا رہا ہے۔ عموماً اس میں ایک منٹ سے کم وقت لگتا ہے۔",
 		"mobile.cloud_session.starting.cancel": "شروع کرنا منسوخ کریں",
 		"mobile.cloud_session.starting.estimate": "تقریباً {seconds} سیکنڈ میں تیار ہو جائے گا",
@@ -29653,6 +29705,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "فائلیں ڈاؤن لوڈ کریں",
 		"mobile.cloud_session.workspace.empty": "خالی کلاؤڈ ورک اسپیس",
 		"mobile.cloud_session.workspace.label": "کلاؤڈ ورک اسپیس",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "فائلیں اپ لوڈ کریں",
 		"mobile.common.back": "واپس",
 		"mobile.common.cancel": "منسوخ کریں",
@@ -31159,6 +31212,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}، رکاوٹ نہیں — ایجنٹ کام جاری رکھے ہوئے ہے",
 		"mobile.sidebar.row.new": "نئی",
 		"mobile.sidebar.row.on_device": "{device} پر",
+		"mobile.sidebar.row.status_on_device": "{status}، {location}",
 		"mobile.sidebar.row.todos": "{count, plural, one {# کام} other {# کام}}",
 		"mobile.sidebar.row_label.error": "خرابی کے باعث رک گئی",
 		"mobile.sidebar.row_label.join": "{first}، {second}",
@@ -31868,7 +31922,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "Đăng nhập để kết nối lại",
 		"mobile.chrome.new_chat": "Cuộc trò chuyện mới",
 		"mobile.cloud_session.allowance.exhausted": "Bạn đã dùng hết giờ điện toán miễn phí trong tháng này. Giờ điện toán bây giờ tính phí {rate} mỗi giờ.",
-		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# giờ miễn phí} other {# giờ miễn phí}} trong tháng này, sau đó {rate} mỗi giờ.",
+		"mobile.cloud_session.allowance.mixed": "Tháng này còn {hours, plural, one {# giờ tính toán miễn phí} other {# giờ tính toán miễn phí}}, sau đó {rate} mỗi giờ.",
 		"mobile.cloud_session.allowance.model_note": "Chi phí dùng mô hình được tính riêng vào số dư Radient của bạn.",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {Còn # giờ điện toán miễn phí} other {Còn # giờ điện toán miễn phí}}",
 		"mobile.cloud_session.allowance.reset": "Giờ điện toán miễn phí được làm mới vào {date}.",
@@ -31888,6 +31942,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "Tiếp tục chờ",
 		"mobile.cloud_session.fallback.your_computer": "Máy tính của bạn",
 		"mobile.cloud_session.images.unsupported": "Chưa thể gửi hình ảnh tới Radient Cloud. Hãy gỡ hình ảnh để gửi tin nhắn.",
+		"mobile.cloud_session.menu.rename": "Đổi tên cuộc trò chuyện",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "Bạn có máy tính dùng Local Operator không? Kết nối máy đó để dùng thêm tệp và công cụ của nó.",
 		"mobile.cloud_session.onboarding.connect_cta": "Kết nối máy tính",
@@ -31926,6 +31981,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.sleeping.label": "Đang ngủ. Gửi tin nhắn sẽ đánh thức phiên trên Radient Cloud.",
 		"mobile.cloud_session.spot.fallback_prompt": "Hiện không có dung lượng spot. Chuyển sang Nhanh hơn với giá {rate} mỗi giờ để tiếp tục ngay.",
 		"mobile.cloud_session.spot.switch_fast": "Chuyển sang Nhanh hơn",
+		"mobile.cloud_session.spot.switched_notice": "Đã chuyển sang Nhanh hơn với giá {rate} mỗi giờ vì dung lượng spot đã đầy.",
 		"mobile.cloud_session.starting.body": "Đang thiết lập không gian làm việc riêng cho cuộc trò chuyện này. Thường mất chưa đầy một phút.",
 		"mobile.cloud_session.starting.cancel": "Hủy khởi động",
 		"mobile.cloud_session.starting.estimate": "Sẵn sàng sau khoảng {seconds} giây",
@@ -31944,6 +32000,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "Tải tệp xuống",
 		"mobile.cloud_session.workspace.empty": "Không gian làm việc đám mây trống",
 		"mobile.cloud_session.workspace.label": "Không gian làm việc đám mây",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "Tải tệp lên",
 		"mobile.common.back": "Quay lại",
 		"mobile.common.cancel": "Hủy",
@@ -33450,6 +33507,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}, tác nhân vẫn chạy tiếp",
 		"mobile.sidebar.row.new": "mới",
 		"mobile.sidebar.row.on_device": "Trên {device}",
+		"mobile.sidebar.row.status_on_device": "{status} · {location}",
 		"mobile.sidebar.row.todos": "{count, plural, other {# tác vụ}}",
 		"mobile.sidebar.row_label.error": "đã dừng do lỗi",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
@@ -34159,7 +34217,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.sign_in": "登录以重新连接",
 		"mobile.chrome.new_chat": "新聊天",
 		"mobile.cloud_session.allowance.exhausted": "本月免费计算时长已用完。现在计算按每小时 {rate} 计费。",
-		"mobile.cloud_session.allowance.mixed": "本月剩余 {hours, plural, one {# 小时免费时长} other {# 小时免费时长}}，之后每小时 {rate}。",
+		"mobile.cloud_session.allowance.mixed": "本月剩余 {hours, plural, one {# 小时免费计算时长} other {# 小时免费计算时长}}，之后每小时 {rate}。",
 		"mobile.cloud_session.allowance.model_note": "模型使用费另行从你的 Radient 余额中扣除。",
 		"mobile.cloud_session.allowance.remaining": "{hours, plural, one {剩余 # 小时免费计算时长} other {剩余 # 小时免费计算时长}}",
 		"mobile.cloud_session.allowance.reset": "免费计算时长将于 {date} 重置。",
@@ -34179,6 +34237,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.fallback.wait_local": "继续等待",
 		"mobile.cloud_session.fallback.your_computer": "你的电脑",
 		"mobile.cloud_session.images.unsupported": "暂时无法向 Radient Cloud 发送图片。请移除图片后再发送消息。",
+		"mobile.cloud_session.menu.rename": "重命名对话",
 		"mobile.cloud_session.name": "Radient Cloud",
 		"mobile.cloud_session.onboarding.card_body": "你有使用 Local Operator 的电脑吗？连接它也可以同时使用上面的文件和工具。",
 		"mobile.cloud_session.onboarding.connect_cta": "连接电脑",
@@ -34215,8 +34274,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.settings.spot_fallback_label": "竞价容量已满时使用更快容量",
 		"mobile.cloud_session.settings.unreachable_label": "当我的电脑无法连接时",
 		"mobile.cloud_session.sleeping.label": "已休眠。发送消息即可在 Radient Cloud 上唤醒它。",
-		"mobile.cloud_session.spot.fallback_prompt": "当前没有可用的 spot 算力。立即切换到 更快（每小时 {rate}）即可继续。",
-		"mobile.cloud_session.spot.switch_fast": "切换到 更快",
+		"mobile.cloud_session.spot.fallback_prompt": "当前没有可用的 spot 算力。立即切换到更快（每小时 {rate}）即可继续。",
+		"mobile.cloud_session.spot.switch_fast": "切换到更快",
+		"mobile.cloud_session.spot.switched_notice": "由于 spot 算力已满，已切换到更快（每小时 {rate}）。",
 		"mobile.cloud_session.starting.body": "正在为此对话准备专属工作空间。通常不到一分钟即可完成。",
 		"mobile.cloud_session.starting.cancel": "取消启动",
 		"mobile.cloud_session.starting.estimate": "预计约 {seconds} 秒后就绪",
@@ -34235,6 +34295,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.workspace.download": "下载文件",
 		"mobile.cloud_session.workspace.empty": "云端工作空间为空",
 		"mobile.cloud_session.workspace.label": "云端工作空间",
+		"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
 		"mobile.cloud_session.workspace.upload": "上传文件",
 		"mobile.common.back": "返回",
 		"mobile.common.cancel": "取消",
@@ -35741,6 +35802,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks_not_blocker": "{asks}，不阻塞智能体工作",
 		"mobile.sidebar.row.new": "新",
 		"mobile.sidebar.row.on_device": "在{device}上",
+		"mobile.sidebar.row.status_on_device": "{status}，{location}",
 		"mobile.sidebar.row.todos": "{count, plural, other {# 项任务}}",
 		"mobile.sidebar.row_label.error": "因出错而停止",
 		"mobile.sidebar.row_label.join": "{first}，{second}",

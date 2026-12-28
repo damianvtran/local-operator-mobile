@@ -82,5 +82,6 @@
 	"mobile.sidebar.empty.no_route_cloud_next": "아래에서 채팅을 시작하거나, 내 기기에서 실행하려면 컴퓨터를 연결하세요.",
 	"mobile.sidebar.pin_toast_pinned": "고정했습니다.",
 	"mobile.sidebar.pin_toast_unpinned": "고정을 해제했습니다.",
-	"mobile.sidebar.pin_error": "고정 상태를 업데이트하지 못했습니다. 다시 시도하세요."
+	"mobile.sidebar.pin_error": "고정 상태를 업데이트하지 못했습니다. 다시 시도하세요.",
+	"mobile.sidebar.row.status_on_device": "{status} · {location}"
 }

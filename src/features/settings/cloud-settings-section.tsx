@@ -19,7 +19,10 @@ import type {
 	CLOUD_IDLE_TIMEOUTS,
 	CloudComputeMode,
 } from "@/connection/cloud-client";
-import { rateLineParams } from "@/features/cloud-target/cloud-capacity";
+import {
+	cloudFreeHoursAllowanceText,
+	rateLineParams,
+} from "@/features/cloud-target/cloud-capacity";
 import type { FallbackPolicy } from "@/features/cloud-target/cloud-target";
 import { useCloudTargetStore } from "@/features/cloud-target/cloud-target-store";
 import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
@@ -78,31 +81,8 @@ export function CloudSettingsSection() {
 		IDLE_MINUTES.find((row) => row.seconds === machine.idleTimeoutSeconds)
 			?.minutes ?? Math.max(1, Math.round(machine.idleTimeoutSeconds / 60));
 	const freeHours = capacity?.free_hours;
-	const freeSeconds = Math.max(0, freeHours?.remaining_seconds ?? 0);
 
-	const allowanceText = (() => {
-		if (freeSeconds === 0) {
-			return cheapRate === null
-				? null
-				: t("mobile.cloud_session.allowance.exhausted", {
-						rate: cheapRate.rate,
-					});
-		}
-		if (freeSeconds < 3600) {
-			// Sub-hour remainder (C7): render `allowance.mixed` with the whole-hour
-			// floor and the exact spot rate so copy never claims an hour remains
-			// when only minutes do; when server pricing is null omit the rate line.
-			return cheapRate !== null
-				? t("mobile.cloud_session.allowance.mixed", {
-						hours: Math.floor(freeSeconds / 3600),
-						rate: cheapRate.rate,
-					})
-				: null;
-		}
-		return t("mobile.cloud_session.allowance.remaining", {
-			hours: Math.floor(freeSeconds / 3600),
-		});
-	})();
+	const allowanceText = cloudFreeHoursAllowanceText(capacity);
 
 	return (
 		<View className="gap-4" testID={SURFACE.settingsCloudSection}>

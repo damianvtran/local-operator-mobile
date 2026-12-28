@@ -334,5 +334,9 @@
 	"mobile.sidebar.pin_error": {
 		"role": "status",
 		"note": "Error toast when a pin/unpin request fails; offers to try again."
+	},
+	"mobile.sidebar.row.status_on_device": {
+		"role": "meta",
+		"note": "Conversation row second line when a lifecycle status is shown: localized status phrase followed by localized On {device} location phrase."
 	}
 }

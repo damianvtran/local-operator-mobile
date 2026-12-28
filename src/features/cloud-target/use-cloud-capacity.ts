@@ -63,7 +63,11 @@ function useCapacityLifecycle(
 	}, []);
 
 	useEffect(() => {
-		if (!radientSignedIn) {
+		if (
+			!radientSignedIn ||
+			radientAccountId === null ||
+			radientAccountId === ""
+		) {
 			if (useCloudCapacitySlice.getState().accountId !== null) {
 				useCloudCapacitySlice.setState({
 					accountId: null,
@@ -76,7 +80,8 @@ function useCapacityLifecycle(
 			return;
 		}
 		if (!coldStartSettled) return;
-		const account = radientAccountId ?? "radient-account";
+		// Never fetch under a shared sentinel when account id is unresolved.
+		const account = radientAccountId;
 		void fetchCloudCapacityNow(account, client, { force: false });
 		return subscribeForeground(() => {
 			void fetchCloudCapacityNow(account, client, { force: true });
@@ -115,13 +120,14 @@ export function useCloudAvailability(): boolean {
 	return useCloudCapacitySlice((s) =>
 		selectCloudAvailable(
 			radientSignedIn,
-			s.accountId === radientAccountId ||
-				radientAccountId === null ||
-				s.accountId === "radient-account"
+			radientAccountId !== null &&
+				radientAccountId !== "" &&
+				s.accountId === radientAccountId
 				? s.capacity
 				: null,
-			s.accountId !== null &&
-				(s.accountId === radientAccountId || radientAccountId === null)
+			radientAccountId !== null &&
+				radientAccountId !== "" &&
+				s.accountId === radientAccountId
 				? s.failed
 				: false,
 		),
@@ -148,13 +154,14 @@ export function useCloudCapacity() {
 		client,
 	);
 
-	const capacityForAccount =
+	const hasAccount = radientAccountId !== null && radientAccountId !== "";
+	const accountMatches =
+		hasAccount &&
 		slice.accountId !== null &&
-		(radientAccountId === null || slice.accountId === radientAccountId)
-			? slice.capacity
-			: null;
-	const pending = slice.accountId !== null && slice.pending;
-	const failed = slice.failed;
+		slice.accountId === radientAccountId;
+	const capacityForAccount = accountMatches ? slice.capacity : null;
+	const pending = accountMatches && slice.pending;
+	const failed = accountMatches && slice.failed;
 
 	const cloudAvailable = selectCloudAvailable(
 		radientSignedIn,

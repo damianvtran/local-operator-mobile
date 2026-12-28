@@ -23,6 +23,7 @@
 
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
+import { X } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Text, View } from "react-native";
 import {
@@ -38,8 +39,49 @@ import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
 import { t } from "@/i18n";
 import { CONTROL, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
+import { IconButton } from "@/ui/components/icon-button";
 import { cloudRefusalCopy } from "./cloud-refusal";
-import { cloudSessionListStore } from "./cloud-session-list";
+import {
+	cloudSessionListStore,
+	selectFencedCloudActionError,
+} from "./cloud-session-list";
+import {
+	markExplicitFasterSwitch,
+	spotCapacityUnavailablePrompt,
+} from "./cloud-spot-notice";
+
+export {
+	markExplicitFasterSwitch,
+	resolveSpotSwitchedNoticeRate,
+} from "./cloud-spot-notice";
+
+export function CloudSpotSwitchNotice({
+	rate,
+	onDismiss,
+}: {
+	rate: string | null;
+	onDismiss: () => void;
+}) {
+	if (rate === null) return null;
+	return (
+		<View
+			accessibilityLiveRegion="polite"
+			className="flex-row items-center justify-between gap-2 rounded-md border border-border-control bg-surface px-3 py-2"
+			testID={SURFACE.cloudSpotSwitchedNotice}
+		>
+			<Text className="min-w-0 flex-1 text-body-sm text-ink">
+				{t("mobile.cloud_session.spot.switched_notice", { rate })}
+			</Text>
+			<IconButton
+				size={20}
+				accessibilityLabel={t("mobile.common.close")}
+				icon={({ color, size }) => <X color={color} size={size} />}
+				onPress={onDismiss}
+				testID={CONTROL.cloudSessionSpotSwitchedDismiss}
+			/>
+		</View>
+	);
+}
 
 const epochMs = (raw: unknown, fallback: number): number => {
 	if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
@@ -55,9 +97,11 @@ const epochMs = (raw: unknown, fallback: number): number => {
 export function CloudSessionBanner({
 	sessionId,
 	visible,
+	onSpotFallbackTap,
 }: {
 	sessionId: string;
 	visible: boolean;
+	onSpotFallbackTap?: () => void;
 }) {
 	const router = useRouter();
 	const { radientAccessToken, radientAccountId, radientSignedIn } =
@@ -69,18 +113,19 @@ export function CloudSessionBanner({
 			createCloudClient({ accessToken: (opts) => accessFnRef.current(opts) }),
 		[],
 	);
-	const accountId = radientAccountId ?? "radient-account";
+	const accountId = radientAccountId;
 	const { capacity, refresh: refreshCloudCapacity } = useCloudCapacity();
 
 	const cloudRow = cloudSessionListStore((s) =>
-		s.accountId === accountId || s.accountId === null
+		accountId !== null &&
+		accountId !== "" &&
+		s.accountId !== null &&
+		s.accountId === accountId
 			? s.sessions.find((r) => r.session_id === sessionId)
 			: undefined,
 	);
 	const actionError = cloudSessionListStore((s) =>
-		s.actionError !== null && s.actionError.sessionId === sessionId
-			? s.actionError
-			: undefined,
+		selectFencedCloudActionError(s, accountId, sessionId),
 	);
 
 	const [busyAction, setBusyAction] = useState<
@@ -122,26 +167,31 @@ export function CloudSessionBanner({
 
 	const clearBannerRefusal = useCallback(() => {
 		setLocalRefusal(undefined);
-		cloudSessionListStore.getState().clearActionError(sessionId);
+		cloudSessionListStore.getState().clearActionError(sessionId, accountId);
 		setRetryAt(0);
-	}, [sessionId]);
+	}, [sessionId, accountId]);
 
 	const refreshSummary = useCallback(async () => {
 		const summary = await client.getSession(sessionId);
-		cloudSessionListStore.getState().upsertRow(accountId, summary);
+		if (accountId !== null && accountId !== "") {
+			cloudSessionListStore.getState().upsertRow(accountId, summary);
+		}
 		return summary;
 	}, [client, accountId, sessionId]);
 
 	// Hydrate on cold deep-link mount so sidebar and banner agree.
 	useEffect(() => {
-		if (!visible || !radientSignedIn) return;
+		if (!visible || !radientSignedIn || accountId === null || accountId === "")
+			return;
 		let cancelled = false;
 		cloudSessionListStore.getState().setAccount(accountId);
 		void client
 			.getSession(sessionId)
 			.then((summary) => {
 				if (cancelled) return;
-				cloudSessionListStore.getState().upsertRow(accountId, summary);
+				if (cloudSessionListStore.getState().accountId === accountId) {
+					cloudSessionListStore.getState().upsertRow(accountId, summary);
+				}
 			})
 			.catch((cause: unknown) => {
 				if (cancelled) return;
@@ -207,6 +257,8 @@ export function CloudSessionBanner({
 
 	const switchFast = async () => {
 		if (busyAction !== undefined || retryBlocked) return;
+		markExplicitFasterSwitch(sessionId);
+		onSpotFallbackTap?.();
 		setBusyAction("fast");
 		try {
 			await client.switchToFasterAndWake(sessionId);
@@ -254,7 +306,8 @@ export function CloudSessionBanner({
 		}
 	};
 
-	if (!visible || !radientSignedIn) return null;
+	if (!visible || !radientSignedIn || accountId === null || accountId === "")
+		return null;
 
 	const activeRefusal =
 		localRefusal !== undefined && !localRefusal.silent
@@ -335,12 +388,10 @@ export function CloudSessionBanner({
 				activeRefusal.message ===
 				t("mobile.cloud_session.refusal.capacity_unavailable");
 			const fastRate = rateLineParams(capacity, "fast");
-			const body =
-				isSpotFull && fastRate !== null
-					? t("mobile.cloud_session.spot.fallback_prompt", {
-							rate: fastRate.rate,
-						})
-					: activeRefusal.message;
+			const prompt = isSpotFull
+				? spotCapacityUnavailablePrompt(fastRate, activeRefusal.message)
+				: { body: activeRefusal.message, showSwitchFast: false };
+			const body = prompt.body;
 			return (
 				<View
 					accessibilityRole="alert"
@@ -350,7 +401,7 @@ export function CloudSessionBanner({
 				>
 					<Text className="text-body-sm text-ink">{body}</Text>
 					<View className="flex-row flex-wrap gap-2">
-						{isSpotFull ? (
+						{isSpotFull && prompt.showSwitchFast ? (
 							<Button
 								size="sm"
 								variant="primary"
@@ -365,7 +416,7 @@ export function CloudSessionBanner({
 						) : null}
 						<Button
 							size="sm"
-							variant={isSpotFull ? "outline" : "primary"}
+							variant={prompt.showSwitchFast ? "outline" : "primary"}
 							label={t("mobile.cloud_session.remedy.try_again")}
 							loading={busyAction === "wake"}
 							disabled={busyAction !== undefined || retryBlocked}
@@ -402,27 +453,30 @@ export function CloudSessionBanner({
 				testID={SURFACE.cloudSessionBanner}
 			>
 				<Text className="text-body-sm text-ink">
-					{fastRate !== null
-						? t("mobile.cloud_session.spot.fallback_prompt", {
-								rate: fastRate.rate,
-							})
-						: t("mobile.cloud_session.refusal.capacity_unavailable")}
+					{
+						spotCapacityUnavailablePrompt(
+							fastRate,
+							t("mobile.cloud_session.refusal.capacity_unavailable"),
+						).body
+					}
 				</Text>
 				<View className="flex-row flex-wrap gap-2">
+					{fastRate !== null ? (
+						<Button
+							size="sm"
+							variant="primary"
+							label={t("mobile.cloud_session.spot.switch_fast")}
+							loading={busyAction === "fast"}
+							disabled={busyAction !== undefined || retryBlocked}
+							onPress={() => {
+								void switchFast();
+							}}
+							testID={CONTROL.cloudSessionSwitchFast}
+						/>
+					) : null}
 					<Button
 						size="sm"
-						variant="primary"
-						label={t("mobile.cloud_session.spot.switch_fast")}
-						loading={busyAction === "fast"}
-						disabled={busyAction !== undefined || retryBlocked}
-						onPress={() => {
-							void switchFast();
-						}}
-						testID={CONTROL.cloudSessionSwitchFast}
-					/>
-					<Button
-						size="sm"
-						variant="outline"
+						variant={fastRate !== null ? "outline" : "primary"}
 						label={t("mobile.cloud_session.remedy.try_again")}
 						loading={busyAction === "wake"}
 						disabled={busyAction !== undefined || retryBlocked}
@@ -472,11 +526,20 @@ export function CloudSessionBanner({
 	}
 
 	if (status === "provisioning") {
+		const sessionMode = cloudRow?.compute_mode;
 		const estimateSec =
-			capacity?.compute_modes?.find(
-				(m) =>
-					typeof m.expected_start_seconds === "number" &&
-					m.expected_start_seconds > 0,
+			(
+				capacity?.compute_modes?.find(
+					(m) =>
+						m.id === sessionMode &&
+						typeof m.expected_start_seconds === "number" &&
+						m.expected_start_seconds > 0,
+				) ??
+				capacity?.compute_modes?.find(
+					(m) =>
+						typeof m.expected_start_seconds === "number" &&
+						m.expected_start_seconds > 0,
+				)
 			)?.expected_start_seconds ?? undefined;
 		const startedAt = epochMs(cloudRow?.created_at, mountedAtRef.current);
 		const elapsedSec = Math.max(0, Math.floor((now - startedAt) / 1000));

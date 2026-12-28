@@ -51,6 +51,7 @@ import {
 	cloudSessionListStore,
 	selectFencedCloudSummaries,
 } from "@/features/cloud-session/cloud-session-list";
+import { spotCapacityUnavailablePrompt } from "@/features/cloud-session/cloud-spot-notice";
 import { rateLineParams } from "@/features/cloud-target/cloud-capacity";
 import { CloudOnboardingCard } from "@/features/cloud-target/cloud-onboarding-card";
 import { CloudSpeedSheet } from "@/features/cloud-target/cloud-speed-sheet";
@@ -819,11 +820,15 @@ export default function Home({
 	const [cloudModels, setCloudModels] = useState<ModelEntry[]>([]);
 	const [cloudModelsRead, setCloudModelsRead] =
 		useState<CatalogueRead>("loading");
-	const [cloudSwitchNotice, setCloudSwitchNotice] = useState("");
 	const [cloudRefusalKind, setCloudRefusalKind] = useState("");
 	const [cloudRetryBusy, setCloudRetryBusy] = useState(false);
 	const [cloudRetryAt, setCloudRetryAt] = useState(0);
 	const [cloudRetryNow, setCloudRetryNow] = useState(() => Date.now());
+	const homeFastRate = rateLineParams(cloudCapacity, "fast");
+	const homeCapacityPrompt = spotCapacityUnavailablePrompt(
+		homeFastRate,
+		t("mobile.cloud_session.refusal.capacity_unavailable"),
+	);
 	const cloudChipInk = useTokenColor("ink");
 	const runCloudNowAction = cloudTarget.useCloudNow;
 	const cloudClientRef = useRef(cloudClient);
@@ -1460,12 +1465,12 @@ export default function Home({
 		setCloudStarting(true);
 		setCloudRefusal(null);
 		setCloudRefusalKind("");
-		setCloudSwitchNotice("");
 		setComposerError(null);
 		try {
 			const tryAttempt = async (
 				mode: CloudComputeMode,
 				allowSpotSwitch: boolean,
+				spotSwitchedByClient = false,
 			): Promise<void> => {
 				const prev = cloudAttemptRef.current;
 				const clientRequestId =
@@ -1503,7 +1508,7 @@ export default function Home({
 							session_id: created.sessionId,
 							title: text.trim().slice(0, 80) || t("mobile.cloud_session.name"),
 							status: created.status,
-							compute_mode: mode,
+							compute_mode: created.computeMode,
 							created_at: Math.floor(Date.now() / 1000),
 							updated_at: Math.floor(Date.now() / 1000),
 						} as never);
@@ -1512,9 +1517,32 @@ export default function Home({
 						fieldRef.current?.blur();
 						Keyboard.dismiss();
 					}
+					// D4 explicit billing notice travels to the destination session
+					// screen (`spot.switched_notice`), never a Home-only imperative
+					// prompt unmounted by navigation (C16). Only a verified server
+					// rate is forwarded — null rate never fabricates a price.
+					const switchedToFast =
+						spotSwitchedByClient ||
+						(mode === "cheap" && created.computeMode === "fast");
+					const verifiedFastRate = rateLineParams(
+						useCloudCapacitySlice.getState().capacity ?? cloudCapacity,
+						"fast",
+					)?.rate;
 					router.push({
 						pathname: "/session/[id]",
-						params: { id: created.sessionId, cloud: "1" },
+						params: {
+							id: created.sessionId,
+							cloud: "1",
+							requestedMode: computeMode,
+							...(switchedToFast
+								? {
+										spotSwitched: "1",
+										...(verifiedFastRate !== undefined
+											? { spotFallbackRate: verifiedFastRate }
+											: {}),
+									}
+								: {}),
+						},
 					});
 				} catch (cause) {
 					if (
@@ -1527,17 +1555,10 @@ export default function Home({
 							cause.code === "spot_unavailable")
 					) {
 						// Explicit Settings opt-in (`Use Faster capacity if spot is full`):
-						// visible notice + ONE bounded switch to Faster, never silent (C6 A).
+						// ONE bounded switch to Faster; destination session screen
+						// renders the past-tense `spot.switched_notice` once started.
 						cloudTarget.selectCloudForDraft("fast");
-						const fastRate = rateLineParams(cloudCapacity, "fast")?.rate;
-						if (fastRate !== undefined) {
-							setCloudSwitchNotice(
-								t("mobile.cloud_session.spot.fallback_prompt", {
-									rate: fastRate,
-								}),
-							);
-						}
-						await tryAttempt("fast", false);
+						await tryAttempt("fast", false, true);
 						return;
 					}
 					const refusalCopy = cloudRefusalCopy(cause);
@@ -1559,6 +1580,11 @@ export default function Home({
 	};
 	const executeCloudStartRef = useRef(executeCloudStart);
 	executeCloudStartRef.current = executeCloudStart;
+	const liveHomeSendStateRef = useRef({
+		localConnected: connected,
+		cloudAvailable,
+	});
+	liveHomeSendStateRef.current = { localConnected: connected, cloudAvailable };
 
 	// Effect-driven auto-fallback start ONLY when cloudAvailable is still true
 	// and the prompt actually advanced to fallback_active (guarded, never a loop).
@@ -1607,6 +1633,8 @@ export default function Home({
 						computerName: listLabel(computers, tunnelId, route),
 						localConnected: connected,
 						cloudAvailable,
+						isLocalConnected: () => liveHomeSendStateRef.current.localConnected,
+						isCloudAvailable: () => liveHomeSendStateRef.current.cloudAvailable,
 					});
 					if (decision.kind === "local") {
 						startup.send(() => onAccepted?.());
@@ -1935,7 +1963,6 @@ export default function Home({
 							}}
 							onSwitchToComputer={() => {
 								pendingFallbackRef.current = null;
-								setCloudSwitchNotice("");
 								cloudTarget.switchDraftToLocal();
 							}}
 							computerName={listLabel(computers, tunnelId, route)}
@@ -1943,16 +1970,6 @@ export default function Home({
 							suppressedByRefusal={cloudRefusal !== null}
 							startingInFlight={cloudStarting}
 						/>
-					</View>
-				) : null}
-				{cloudSwitchNotice !== "" && cloudRefusal === null ? (
-					<View className="px-4 pt-2">
-						<Text
-							accessibilityLiveRegion="polite"
-							className="text-body-sm text-ink"
-						>
-							{cloudSwitchNotice}
-						</Text>
 					</View>
 				) : null}
 				{cloudRefusal !== null &&
@@ -1964,7 +1981,12 @@ export default function Home({
 						testID={SURFACE.cloudHomeRefusal}
 					>
 						<Text className="text-body-sm text-ink">
-							{cloudRefusal.message}
+							{cloudRefusalKind === "capacity_unavailable"
+								? spotCapacityUnavailablePrompt(
+										homeFastRate,
+										cloudRefusal.message,
+									).body
+								: cloudRefusal.message}
 						</Text>
 						<View className="flex-row flex-wrap items-center gap-2">
 							{cloudRefusal.remedy === "add_credits" ||
@@ -2002,7 +2024,6 @@ export default function Home({
 													// and card until capacity says funded (M10, MINOR 4).
 													if (freshCap?.funded === true) {
 														setCloudRefusal(null);
-														setCloudSwitchNotice("");
 													}
 												} finally {
 													setCloudRetryBusy(false);
@@ -2026,7 +2047,12 @@ export default function Home({
 							) : cloudRefusal.remedy === "try_again" ? (
 								<Button
 									size="sm"
-									variant="outline"
+									variant={
+										cloudRefusalKind === "capacity_unavailable" &&
+										homeFastRate === null
+											? "primary"
+											: "outline"
+									}
 									label={
 										cloudRefusal.remedyLabel ??
 										t("mobile.cloud_session.remedy.try_again")
@@ -2054,7 +2080,8 @@ export default function Home({
 									testID={CONTROL.cloudHomeRefusalCheckAgain}
 								/>
 							) : null}
-							{cloudRefusalKind === "capacity_unavailable" ? (
+							{cloudRefusalKind === "capacity_unavailable" &&
+							homeFastRate !== null ? (
 								<Button
 									size="sm"
 									variant="primary"

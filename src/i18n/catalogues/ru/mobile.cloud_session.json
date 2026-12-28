@@ -1,6 +1,6 @@
 {
 	"mobile.cloud_session.allowance.exhausted": "Бесплатные часы вычислений на этот месяц закончились. Сейчас вычисления стоят {rate} в час.",
-	"mobile.cloud_session.allowance.mixed": "В этом месяце бесплатно: {hours, plural, one {# ч} other {ч — #}}, далее {rate} в час.",
+	"mobile.cloud_session.allowance.mixed": "{hours, plural, one {Остался # бесплатный час вычислений} few {Осталось # бесплатных часа вычислений} many {Осталось # бесплатных часов вычислений} other {Осталось # бесплатных часов вычислений}} в этом месяце, далее {rate} в час.",
 	"mobile.cloud_session.allowance.model_note": "Использование модели оплачивается отдельно с вашего баланса Radient.",
 	"mobile.cloud_session.allowance.remaining": "{hours, plural, one {Остался # бесплатный час вычислений} other {Осталось бесплатных часов вычислений: #}}",
 	"mobile.cloud_session.allowance.reset": "Бесплатные часы вычислений обнуляются {date}.",
@@ -76,5 +76,8 @@
 	"mobile.cloud_session.spot.switch_fast": "Включить Быстрее",
 	"mobile.cloud_session.refusal.unreachable": "Не удалось подключиться к Radient Cloud. Проверьте соединение и повторите попытку.",
 	"mobile.cloud_session.refusal.sign_in": "Войдите через Radient, чтобы работать на Radient Cloud.",
-	"mobile.cloud_session.switcher.ready_subtitle": "Готово · {speed}"
+	"mobile.cloud_session.switcher.ready_subtitle": "Готово · {speed}",
+	"mobile.cloud_session.spot.switched_notice": "Выполнено переключение на Быстрее по цене {rate} в час, так как ресурсы spot заняты.",
+	"mobile.cloud_session.menu.rename": "Переименовать чат",
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
 }

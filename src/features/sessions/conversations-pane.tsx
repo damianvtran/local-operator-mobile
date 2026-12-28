@@ -1929,7 +1929,7 @@ const CloudMenuBody = ({
 		key: CloudMenuActionKind,
 		opts: { renameTitle?: string } = {},
 	) => {
-		if (busyKey !== null || accountId === "") return;
+		if (busyKey !== null || accountId === null || accountId === "") return;
 		setBusyKey(key);
 		try {
 			const outcome = await executeCloudMenuItem(
@@ -2011,7 +2011,7 @@ const CloudMenuBody = ({
 				<TextInput
 					value={titleInput}
 					onChangeText={setTitleInput}
-					accessibilityLabel={t("mobile.projects.milestone.edit_title")}
+					accessibilityLabel={t("mobile.cloud_session.menu.rename")}
 					placeholderTextColor={placeholderColor}
 					className="rounded-md border border-border-control bg-surface px-3 py-2 text-body text-ink"
 					style={{ minHeight: TOUCH_FLOOR }}

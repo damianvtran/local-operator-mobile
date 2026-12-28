@@ -130,9 +130,33 @@ export function cloudErrorToRelayError(cause: unknown): RelayError {
 				code: err.code ?? err.kind,
 				detail: message,
 				envelope: "clear",
-				surface: "retry",
+				surface: "console",
 				retry: "never",
 				retryable: false,
+			});
+		}
+		if (
+			err.kind === "preview_not_enabled" ||
+			err.kind === "not_found" ||
+			err.kind === "not_configured" ||
+			(status !== undefined &&
+				status >= 400 &&
+				status < 500 &&
+				status !== 408 &&
+				status !== 409 &&
+				status !== 429)
+		) {
+			// Non-retryable cloud refusals (kill-switch 403, unknown route/session
+			// 404, billing 402, invalid 400) must NEVER surface `surface:"retry"`,
+			// which `useSessionRuntime` would treat as a transient stream drop.
+			return new RelayError("rejected", message, {
+				status,
+				code: err.code ?? err.kind,
+				detail: message,
+				envelope: "clear",
+				retry: "never",
+				retryable: false,
+				surface: "none",
 			});
 		}
 		if (
@@ -164,13 +188,17 @@ export function cloudErrorToRelayError(cause: unknown): RelayError {
 				surface: "retry",
 			});
 		}
+		const retryDirective =
+			err.kind === "session_running" || refusal.remedy === "try_again"
+				? "after-backoff"
+				: "never";
 		return new RelayError("rejected", message, {
 			status,
 			code: err.code ?? err.kind,
 			detail: message,
 			envelope: "clear",
-			retry: err.kind === "session_running" ? "after-backoff" : "never",
-			surface: "retry",
+			retry: retryDirective,
+			surface: retryDirective === "never" ? "none" : "retry",
 		});
 	}
 	const fallback = cloudRefusalCopy(cause);
@@ -365,6 +393,9 @@ export function cloudProjectionFor(input: {
 	streamingOverride?: boolean;
 	activity?: string;
 	modelSelector?: string;
+	/** Known mirror pagination state; defaults to true so a live SSE seed never
+	 * tells `HistoryWindow.seedFromProjection` that history is exhausted. */
+	transcriptHasOlder?: boolean;
 }): Payload<"sessionProjection"> {
 	const summary = input.summary;
 	const status = summary ? normalizeCloudStatus(summary.status) : "running";
@@ -405,6 +436,7 @@ export function cloudProjectionFor(input: {
 		ended: false,
 		degraded: status === "failed",
 		transcript: [...input.entries],
+		transcript_has_older: input.transcriptHasOlder ?? true,
 		todos: [],
 		subagents: [],
 		pending: null,
@@ -442,6 +474,98 @@ export function createCloudEndpoints(
 		if (summary?.session_id) lastSummary.set(summary.session_id, summary);
 	};
 
+	/* P3 `ListEventsPage` pages `cloud_session_events` by event `_id` cursor
+	 * (strictly older than cursor `_id`), while `HistoryWindow` passes the oldest
+	 * visible transcript message `id` (`msg_…`, or fallback `ev_…:idx`) as `before`.
+	 * Keep a bounded per-session map from both event ids and message ids back to
+	 * an event `_id` (boundary row -> authoritative `res.next_cursor`) so `?cursor=`
+	 * always names a real event `_id` and never skips or repeats a page. Bounded
+	 * FIFO caps prevent unbounded growth without dropping active pagination on
+	 * stream stops/rotations. */
+	const CURSOR_MAP_MAX_SESSIONS = 64;
+	const CURSOR_MAP_MAX_ENTRIES = 4_096;
+	const cursorMaps = new Map<string, Map<string, string>>();
+	const touchCursorMap = (key: string): Map<string, string> => {
+		const existing = cursorMaps.get(key);
+		if (existing) {
+			cursorMaps.delete(key);
+			cursorMaps.set(key, existing);
+			return existing;
+		}
+		const created = new Map<string, string>();
+		cursorMaps.set(key, created);
+		while (cursorMaps.size > CURSOR_MAP_MAX_SESSIONS) {
+			const oldest = cursorMaps.keys().next().value;
+			if (oldest === undefined) break;
+			cursorMaps.delete(oldest);
+		}
+		return created;
+	};
+	const setBounded = (map: Map<string, string>, key: string, value: string) => {
+		if (map.has(key)) map.delete(key);
+		map.set(key, value);
+		while (map.size > CURSOR_MAP_MAX_ENTRIES) {
+			const oldest = map.keys().next().value;
+			if (oldest === undefined) break;
+			map.delete(oldest);
+		}
+	};
+
+	/** Mirror P3 `buildCloudHistoryMessages` item enumeration for fallback ids. */
+	const recordHistoryCursorPage = (
+		bareKey: string,
+		events: readonly Record<string, unknown>[],
+		nextCursor: string | null,
+		normalizedEntries: readonly TranscriptEntry[],
+	) => {
+		const map = touchCursorMap(bareKey);
+		let mappedAnyMessage = false;
+		for (const ev of events) {
+			const evId = typeof ev.id === "string" ? ev.id : "";
+			if (evId === "") continue;
+			setBounded(map, evId, evId);
+			const data = asRecord(ev.data);
+			if (ev.type === "mirror_delta" && data) {
+				const items: Record<string, unknown>[] = [];
+				if (Array.isArray(data.messages_tail)) {
+					for (const m of data.messages_tail) {
+						const rec = asRecord(m);
+						if (rec) items.push(rec);
+					}
+				}
+				if (Array.isArray(data.events)) {
+					for (const m of data.events) {
+						const rec = asRecord(m);
+						if (rec && ("role" in rec || "text" in rec || "content" in rec)) {
+							items.push(rec);
+						}
+					}
+				}
+				items.forEach((m, idx) => {
+					const rawId = m.id;
+					const msgId =
+						typeof rawId === "string" && rawId.trim() !== ""
+							? rawId
+							: `${evId}:${idx}`;
+					setBounded(map, msgId, evId);
+					mappedAnyMessage = true;
+				});
+			}
+		}
+		// Boundary anchor -> `res.next_cursor` (oldest event `_id` of this page).
+		if (nextCursor !== null && nextCursor !== "") {
+			const oldest = normalizedEntries[0]?.id;
+			if (oldest) setBounded(map, oldest, nextCursor);
+			// Fallback when server omitted `events`: authoritative next cursor
+			// (oldest event of this page) never overlaps or skips this page.
+			if (!mappedAnyMessage) {
+				for (const entry of normalizedEntries) {
+					setBounded(map, entry.id, nextCursor);
+				}
+			}
+		}
+	};
+
 	const unsupported = (): Promise<never> =>
 		Promise.reject(
 			new RelayError("rejected", t("mobile.cloud_session.refusal.generic"), {
@@ -452,17 +576,19 @@ export function createCloudEndpoints(
 			}),
 		);
 
-	const scheduleSidebarUpsert = (summary: CloudSessionSummary) => {
-		// Sidebar rows share lifecycle with live SSE; avoid a static import cycle
-		// (`cloud-session-list` -> `cloud-row-model` -> `cloud-endpoints`).
-		void import("@/features/cloud-session/cloud-session-list")
-			.then(({ cloudSessionListStore }) => {
-				const state = cloudSessionListStore.getState();
-				if (state.accountId !== null) {
-					state.upsertRow(state.accountId, summary);
-				}
-			})
-			.catch(() => undefined);
+	const scheduleSidebarUpsert = (
+		summary: CloudSessionSummary,
+		owningAccountId: string | null,
+		isStopped: () => boolean,
+	) => {
+		// Cross-account fence: a stream opened under account A must never write
+		// into B's list slot after an account switch (pass owningAccountId, never
+		// the mutable current `state.accountId`, to `upsertRow`).
+		if (isStopped() || owningAccountId == null || owningAccountId === "")
+			return;
+		const state = cloudSessionListStore.getState();
+		if (state.accountId !== owningAccountId) return;
+		state.upsertRow(owningAccountId, summary);
 	};
 
 	const streamSession = (
@@ -479,7 +605,11 @@ export function createCloudEndpoints(
 		let activity = "";
 		let resyncTimer: ReturnType<typeof setTimeout> | null = null;
 		let resyncRunning = false;
+		let transcriptHasOlder: boolean | undefined;
+		const owningAccountId = cloudSessionListStore.getState().accountId;
+		const bareSessionKey = bareCloudSessionId(sessionId);
 		const resyncController = new AbortController();
+		const abortInitial = new AbortController();
 
 		const buildProjection = (
 			nextEntries: readonly TranscriptEntry[],
@@ -492,6 +622,7 @@ export function createCloudEndpoints(
 				version: nextProjectionVersion(sessionId),
 				streamingOverride: streaming,
 				activity,
+				transcriptHasOlder,
 			});
 			if (!extras) return base;
 			// Unwrap daemon projection onto the known-good baseline so partial
@@ -823,7 +954,13 @@ export function createCloudEndpoints(
 						};
 					}
 					rememberSummary(sessionSummary);
-					scheduleSidebarUpsert(sessionSummary);
+					if (!stopped) {
+						scheduleSidebarUpsert(
+							sessionSummary,
+							owningAccountId,
+							() => stopped,
+						);
+					}
 					emitProjection();
 					if (gap) scheduleResync();
 					break;
@@ -840,31 +977,79 @@ export function createCloudEndpoints(
 				currentEpoch = null;
 				lastEventVersion = 0;
 				try {
-					return await client.openStream(sessionId, { signal });
+					return await client.openStream(bareSessionKey, { signal });
 				} catch (cause) {
 					throw cloudErrorToRelayError(cause);
 				}
 			},
-			handleRawFrame,
-			(status) => options.onState?.(status),
-			(error) => options.onError?.(error),
+			(frame) => {
+				if (!stopped) handleRawFrame(frame);
+			},
+			(status) => {
+				if (!stopped) options.onState?.(status);
+			},
+			(error) => {
+				if (!stopped) options.onError?.(error);
+			},
 		);
-		connectionImpl.start();
+
+		function stop() {
+			if (stopped) return;
+			stopped = true;
+			if (resyncTimer !== null) {
+				clearTimeout(resyncTimer);
+				resyncTimer = null;
+			}
+			resyncController.abort();
+			abortInitial.abort();
+			connectionImpl.stop();
+			options.signal?.removeEventListener("abort", onExternalAbort);
+		}
+
+		function onExternalAbort() {
+			stop();
+		}
+
+		const lazyConnection: SseConnection = {
+			start: () => {
+				if (!stopped) connectionImpl.start();
+			},
+			stop: () => stop(),
+			reconnect: () => {
+				if (!stopped) connectionImpl.reconnect();
+			},
+			get isRunning() {
+				return !stopped && connectionImpl.isRunning;
+			},
+		} as unknown as SseConnection;
+
+		// Lazy start (`RelayEndpoints` contract): `useSessionRuntime` binds its
+		// `handle` closure AFTER `sessionStream` returns and then calls
+		// `stream.connection.start()`. Never start `connectionImpl` eagerly here.
+		if (options.signal?.aborted) {
+			stop();
+			return {
+				connection: {
+					start: () => undefined,
+					stop: () => undefined,
+					reconnect: () => undefined,
+					isRunning: false,
+				} as unknown as SseConnection,
+				stop,
+			};
+		}
+
+		options.signal?.addEventListener("abort", onExternalAbort, { once: true });
+		if (options.signal?.aborted) {
+			stop();
+		}
 
 		// Also read initial summary + history so the transcript paints immediately
 		// even before the gateway snapshot arrives (or when proxying deltas only).
-		const abortInitial = new AbortController();
-		options.signal?.addEventListener(
-			"abort",
-			() => {
-				connectionImpl.stop();
-			},
-			{ once: true },
-		);
 		void (async () => {
 			const [summaryRes, historyRes] = await Promise.allSettled([
-				client.getSession(sessionId, { signal: abortInitial.signal }),
-				client.history(sessionId, {
+				client.getSession(bareSessionKey, { signal: abortInitial.signal }),
+				client.history(bareSessionKey, {
 					limit: options.tail ?? 100,
 					signal: abortInitial.signal,
 				}),
@@ -874,36 +1059,31 @@ export function createCloudEndpoints(
 				lastSummary.set(sessionId, summaryRes.value);
 				if (!sessionSummary) sessionSummary = summaryRes.value;
 			}
-			if (
-				historyRes.status === "fulfilled" &&
-				historyRes.value.entries.length > 0
-			) {
-				const fetched = normalizeCloudHistory(
-					historyRes.value.entries,
-					sessionId,
+			if (historyRes.status === "fulfilled") {
+				transcriptHasOlder = historyRes.value.has_more;
+				recordHistoryCursorPage(
+					bareSessionKey,
+					historyRes.value.events ?? [],
+					historyRes.value.next_cursor,
+					normalizeCloudHistory(historyRes.value.entries, sessionId),
 				);
-				entries =
-					entries.length === 0
-						? fetched
-						: upsertTranscriptEntries(fetched, entries);
+				if (historyRes.value.entries.length > 0) {
+					const fetched = normalizeCloudHistory(
+						historyRes.value.entries,
+						sessionId,
+					);
+					entries =
+						entries.length === 0
+							? fetched
+							: upsertTranscriptEntries(fetched, entries);
+				}
 			}
 			emitProjection();
-		})();
+		})().catch(() => undefined);
 
 		return {
-			// Only `.start()` on `connection` and `.stop()` on the handle are used
-			// by `use-session` / `stream-linger`; both are implemented above.
-			connection: connectionImpl as unknown as SseConnection,
-			stop: () => {
-				stopped = true;
-				if (resyncTimer !== null) {
-					clearTimeout(resyncTimer);
-					resyncTimer = null;
-				}
-				resyncController.abort();
-				abortInitial.abort();
-				connectionImpl.stop();
-			},
+			connection: lazyConnection,
+			stop,
 		};
 	};
 
@@ -913,13 +1093,30 @@ export function createCloudEndpoints(
 			page: HistoryPage = {},
 		): Promise<Payload<"history">> => {
 			try {
-				const res = await client.history(sessionId, {
-					cursor: page.before,
+				const bareKey = bareCloudSessionId(sessionId);
+				const before =
+					typeof page.before === "string" && page.before !== ""
+						? page.before
+						: undefined;
+				const mapped =
+					before !== undefined
+						? cursorMaps.get(bareKey)?.get(before)
+						: undefined;
+				const cursor = mapped !== undefined && mapped !== "" ? mapped : before;
+				const res = await client.history(bareKey, {
+					cursor,
 					limit: page.limit,
 					signal: page.signal,
 				});
+				const entries = normalizeCloudHistory(res.entries, sessionId);
+				recordHistoryCursorPage(
+					bareKey,
+					res.events ?? [],
+					res.next_cursor,
+					entries,
+				);
 				return parsePayload("history", {
-					entries: normalizeCloudHistory(res.entries, sessionId),
+					entries,
 					has_more: res.has_more,
 					inline_ui: page.inlineUi ? true : undefined,
 				});
@@ -965,13 +1162,21 @@ export function createCloudEndpoints(
 			}
 			options.beforeDispatch?.();
 			const bareSid = bareCloudSessionId(sessionId);
+			const owningAccountId = cloudSessionListStore.getState().accountId;
+			const ownsStoreSlot = () =>
+				owningAccountId !== null &&
+				cloudSessionListStore.getState().accountId === owningAccountId;
 			const noteCommandSuccess = () => {
-				cloudSessionListStore.getState().clearActionError(bareSid);
+				if (ownsStoreSlot()) {
+					cloudSessionListStore
+						.getState()
+						.clearActionError(bareSid, owningAccountId);
+				}
 			};
 			try {
 				if (body.op === "prompt" || body.op === "steer") {
 					const result = await client.steer(
-						sessionId,
+						bareSid,
 						{
 							text: body.text,
 							request_id: body.command_id,
@@ -987,7 +1192,7 @@ export function createCloudEndpoints(
 					});
 				}
 				if (body.op === "abort" || body.op === "cancel") {
-					await client.stop(sessionId, "interrupt", {
+					await client.stop(bareSid, "interrupt", {
 						signal: options.signal,
 					});
 					noteCommandSuccess();
@@ -995,13 +1200,16 @@ export function createCloudEndpoints(
 				}
 				return await unsupported();
 			} catch (cause) {
-				if (isCloudError(cause)) {
+				if (isCloudError(cause) && ownsStoreSlot()) {
 					const c = cloudRefusalCopy(cause);
 					if (c.silent) {
-						cloudSessionListStore.getState().clearActionError(bareSid);
+						cloudSessionListStore
+							.getState()
+							.clearActionError(bareSid, owningAccountId);
 					} else {
 						cloudSessionListStore.getState().setActionError({
 							sessionId: bareSid,
+							accountId: owningAccountId,
 							kind: cause.kind,
 							code: cause.code,
 							status: cause.status,
@@ -1122,12 +1330,15 @@ export const openCloudStreamWithDeps = (
 	deps: CloudClientDeps,
 	sessionId: string,
 	signal?: AbortSignal,
-) =>
-	openCloudByteStream(
+) => {
+	const base = (deps.baseUrl ?? RADIENT_CLOUD_ORIGIN).replace(/\/+$/, "");
+	const bare = bareCloudSessionId(sessionId);
+	return openCloudByteStream(
 		deps,
-		`${RADIENT_CLOUD_ORIGIN}${RADIENT_CLOUD_PATH}/sessions/${encodeURIComponent(sessionId)}/stream`,
+		`${base}${RADIENT_CLOUD_PATH}/sessions/${encodeURIComponent(bare)}/stream`,
 		{ signal },
 	);
+};
 
 export type { CloudComputeMode };
 
@@ -1176,7 +1387,28 @@ export class CloudSseConnection {
 		if (this.running) return;
 		this.running = true;
 		const gen = ++this.generation;
-		void this.loop(gen);
+		void this.loop(gen).catch((cause: unknown) => {
+			// Unexpected internal fault (e.g. callback throw) must never become an
+			// unhandled rejection or leave `running` stuck true.
+			if (this.generation !== gen) return;
+			this.running = false;
+			const err = isRelayError(cause) ? cause : cloudErrorToRelayError(cause);
+			try {
+				this.emit({
+					state: "closed",
+					attempt: this.attempt,
+					lastEnd: "error",
+					lastError: err,
+				});
+			} catch {
+				// State callback threw; still deliver error below safely.
+			}
+			try {
+				this.onErrorCb(err);
+			} catch {
+				// Error callback threw; stream is already stopped.
+			}
+		});
 	}
 
 	reconnect(): void {
@@ -1222,82 +1454,108 @@ export class CloudSseConnection {
 	}
 
 	private async loop(gen: number): Promise<void> {
-		while (this.isCurrent(gen)) {
-			this.attempt += 1;
-			this.reconnectNow = false;
-			this.emit({ state: "connecting", attempt: this.attempt });
-			const controller = new AbortController();
-			this.controller = controller;
-			const openedAt = Date.now();
-			let release: (() => Promise<void>) | null = null;
-			let endedCleanly = true;
-			try {
-				const opened = await this.openFn(controller.signal);
-				if (!this.isCurrent(gen)) {
-					await opened.release().catch(() => undefined);
-					return;
-				}
-				this.reader = opened.reader;
-				release = opened.release;
-				this.emit({ state: "open", attempt: this.attempt });
-				const sse = new SseFrameReader(() => Date.now());
-				for (;;) {
-					const step = await opened.reader.read();
-					if (!this.isCurrent(gen)) break;
-					if (step.done) break;
-					if (step.value && step.value.byteLength > 0) {
-						const frames = sse.push(step.value);
-						for (const f of frames) {
-							if (!this.isCurrent(gen)) break;
-							this.onRaw(f);
-						}
-					}
-				}
-			} catch (cause) {
-				if (!this.isCurrent(gen)) return;
-				if (controller.signal.aborted) {
-					endedCleanly = true;
-				} else {
-					endedCleanly = false;
-					const err = cloudErrorToRelayError(cause);
-					// Auth/permission/tenant refusals must not loop forever.
-					if (err.status === 401 || err.status === 403 || err.status === 404) {
-						this.running = false;
-						this.emit({
-							state: "closed",
-							attempt: this.attempt,
-							lastEnd: "error",
-							lastError: err,
-						});
-						this.onErrorCb(err);
+		let retryAfterMs: number | null = null;
+		try {
+			while (this.isCurrent(gen)) {
+				this.attempt += 1;
+				this.reconnectNow = false;
+				this.emit({ state: "connecting", attempt: this.attempt });
+				const controller = new AbortController();
+				this.controller = controller;
+				const openedAt = Date.now();
+				let release: (() => Promise<void>) | null = null;
+				let endedCleanly = true;
+				try {
+					const opened = await this.openFn(controller.signal);
+					if (!this.isCurrent(gen)) {
+						await opened.release().catch(() => undefined);
 						return;
 					}
+					this.reader = opened.reader;
+					release = opened.release;
+					this.emit({ state: "open", attempt: this.attempt });
+					const sse = new SseFrameReader(() => Date.now());
+					for (;;) {
+						const step = await opened.reader.read();
+						if (!this.isCurrent(gen)) break;
+						if (step.done) break;
+						if (step.value && step.value.byteLength > 0) {
+							const frames = sse.push(step.value);
+							for (const f of frames) {
+								if (!this.isCurrent(gen)) break;
+								this.onRaw(f);
+							}
+						}
+					}
+				} catch (cause) {
+					if (!this.isCurrent(gen)) return;
+					if (controller.signal.aborted) {
+						endedCleanly = true;
+					} else {
+						endedCleanly = false;
+						const err = cloudErrorToRelayError(cause);
+						const status = err.status ?? null;
+						// Non-retryable 4xx refusals (401, 402 insufficient_credits, 403
+						// preview_not_enabled, 404 not_found, invalid 400) and any
+						// `retry:"never"` error stop permanently. 429 is NEVER a permanent
+						// stop — it retries after Retry-After below.
+						const isRateLimited = status === 429 || err.kind === "rate-limited";
+						const nonRetryable =
+							!isRateLimited &&
+							(err.retry === "never" ||
+								(status !== null &&
+									status >= 400 &&
+									status < 500 &&
+									status !== 408 &&
+									status !== 409));
+						if (nonRetryable) {
+							this.running = false;
+							this.emit({
+								state: "closed",
+								attempt: this.attempt,
+								lastEnd: "error",
+								lastError: err,
+							});
+							this.onErrorCb(err);
+							return;
+						}
+						retryAfterMs = err.retryAfterMs ?? null;
+					}
+				} finally {
+					this.reader = null;
+					if (release) await release().catch(() => undefined);
 				}
-			} finally {
-				this.reader = null;
-				if (release) await release().catch(() => undefined);
+				if (!this.isCurrent(gen)) return;
+				if (this.reconnectNow) {
+					this.reconnectNow = false;
+					continue;
+				}
+				const openMs = Date.now() - openedAt;
+				const isRotation = openMs >= 10_000 && endedCleanly;
+				this.emit({
+					state: isRotation ? "rotating" : "stalled",
+					attempt: this.attempt,
+					lastOpenMs: openMs,
+					lastEnd: endedCleanly ? "eof" : "error",
+				});
+				const baseBackoff = isRotation
+					? 250
+					: Math.min(500 * this.attempt, 5_000);
+				const delay =
+					retryAfterMs !== null && retryAfterMs > 0
+						? Math.max(baseBackoff, retryAfterMs)
+						: baseBackoff;
+				retryAfterMs = null;
+				await new Promise<void>((resolve) => {
+					this.timer = setTimeout(() => {
+						this.timer = null;
+						resolve();
+					}, delay);
+				});
+				if (!this.isCurrent(gen)) return;
 			}
-			if (!this.isCurrent(gen)) return;
-			if (this.reconnectNow) {
-				this.reconnectNow = false;
-				continue;
-			}
-			const openMs = Date.now() - openedAt;
-			const isRotation = openMs >= 10_000 && endedCleanly;
-			this.emit({
-				state: isRotation ? "rotating" : "stalled",
-				attempt: this.attempt,
-				lastOpenMs: openMs,
-				lastEnd: endedCleanly ? "eof" : "error",
-			});
-			const delay = isRotation ? 250 : Math.min(500 * this.attempt, 5_000);
-			await new Promise<void>((resolve) => {
-				this.timer = setTimeout(() => {
-					this.timer = null;
-					resolve();
-				}, delay);
-			});
-			if (!this.isCurrent(gen)) return;
+		} finally {
+			if (this.generation === gen) this.running = false;
 		}
 	}
 }

@@ -1,6 +1,6 @@
 {
 	"mobile.cloud_session.allowance.exhausted": "استنفدت ساعات الحوسبة المجانية لهذا الشهر. تُحتسب الحوسبة الآن بسعر {rate} في الساعة.",
-	"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# ساعة مجانية} other {# ساعة مجانية}} هذا الشهر، ثم {rate} في الساعة.",
+	"mobile.cloud_session.allowance.mixed": "{hours, plural, zero {لا ساعات حوسبة مجانية متبقية} one {# ساعة حوسبة مجانية متبقية} two {ساعتان حوسبتان مجانيتان متبقيتان} few {# ساعات حوسبة مجانية متبقية} many {# ساعة حوسبة مجانية متبقية} other {# ساعة حوسبة مجانية متبقية}} هذا الشهر، ثم {rate} في الساعة.",
 	"mobile.cloud_session.allowance.model_note": "تُحتسب تكلفة استخدام النموذج بشكل منفصل من رصيدك في Radient.",
 	"mobile.cloud_session.allowance.remaining": "{hours, plural, one {ساعة حوسبة مجانية واحدة متبقية} other {# ساعة حوسبة مجانية متبقية}}",
 	"mobile.cloud_session.allowance.reset": "تُعاد ساعات الحوسبة المجانية في {date}.",
@@ -76,5 +76,8 @@
 	"mobile.cloud_session.spot.switch_fast": "التبديل إلى الأسرع",
 	"mobile.cloud_session.refusal.unreachable": "تعذّر الوصول إلى Radient Cloud. تحقق من الاتصال ثم حاول مرة أخرى.",
 	"mobile.cloud_session.refusal.sign_in": "سجّل الدخول باستخدام Radient للتشغيل على Radient Cloud.",
-	"mobile.cloud_session.switcher.ready_subtitle": "جاهز · {speed}"
+	"mobile.cloud_session.switcher.ready_subtitle": "جاهز · {speed}",
+	"mobile.cloud_session.spot.switched_notice": "تم التبديل إلى الأسرع بسعر {rate} في الساعة لأن سعة spot ممتلئة.",
+	"mobile.cloud_session.menu.rename": "إعادة تسمية المحادثة",
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
 }

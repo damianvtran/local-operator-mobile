@@ -45,11 +45,11 @@
 	},
 	"mobile.cloud_session.settings.compute_label": {
 		"role": "meta",
-		"note": "Settings → Radient Cloud section row label, option or billing explanation."
+		"note": "Settings Radient Cloud: label above the Cheaper/Faster compute speed segmented control."
 	},
 	"mobile.cloud_session.settings.idle_label": {
 		"role": "meta",
-		"note": "Settings → Radient Cloud section row label, option or billing explanation."
+		"note": "Settings Radient Cloud: label above the idle sleep timeout segmented control."
 	},
 	"mobile.cloud_session.settings.idle_template": {
 		"role": "meta",
@@ -61,23 +61,23 @@
 	},
 	"mobile.cloud_session.settings.unreachable_label": {
 		"role": "meta",
-		"note": "Settings → Radient Cloud section row label, option or billing explanation."
+		"note": "Settings Radient Cloud row (settings.unreachable_label): names or explains the settings.unreachable_label setting on the Radient Cloud section."
 	},
 	"mobile.cloud_session.settings.policy_auto": {
 		"role": "button",
-		"note": "Settings → Radient Cloud section row label, option or billing explanation."
+		"note": "Settings → Radient Cloud: \"When my computer is unreachable\" first option; this is the default option (default) on mobile. Label never includes the word default."
 	},
 	"mobile.cloud_session.settings.policy_ask": {
 		"role": "button",
-		"note": "Settings → Radient Cloud section row label, option or billing explanation."
+		"note": "Settings Radient Cloud row (settings.policy_ask): names or explains the settings.policy_ask setting on the Radient Cloud section."
 	},
 	"mobile.cloud_session.settings.spot_fallback_label": {
 		"role": "meta",
-		"note": "Settings → Radient Cloud section row label, option or billing explanation."
+		"note": "Settings Radient Cloud: opt-in switch label for using Faster capacity when spot is full."
 	},
 	"mobile.cloud_session.settings.spot_fallback_help": {
 		"role": "help",
-		"note": "Settings → Radient Cloud section row label, option or billing explanation."
+		"note": "Settings Radient Cloud: billing-rate explanation directly beneath the Faster fallback switch."
 	},
 	"mobile.cloud_session.fallback.title": {
 		"role": "heading",
@@ -261,11 +261,11 @@
 	},
 	"mobile.cloud_session.refusal.unreachable": {
 		"role": "status",
-		"note": "Inline Radient Cloud refusal card message shown when cloud start, steer or capacity request is refused; never raw server error."
+		"note": "Refusal card body when api.radienthq.com cannot be reached (network failure or request timeout); paired with Try again button."
 	},
 	"mobile.cloud_session.refusal.sign_in": {
 		"role": "status",
-		"note": "Inline Radient Cloud refusal card message shown when cloud start, steer or capacity request is refused; never raw server error."
+		"note": "Refusal card body when Radient sign-in is missing or expired (401); paired with Sign in with Radient button that opens welcome sign-in."
 	},
 	"mobile.cloud_session.remedy.add_credits": {
 		"role": "button",
@@ -310,5 +310,17 @@
 	"mobile.cloud_session.spot.switch_fast": {
 		"role": "button",
 		"note": "Spot capacity unavailable card prompt and consent action before switching compute to Faster on-demand."
+	},
+	"mobile.cloud_session.spot.switched_notice": {
+		"role": "status",
+		"note": "Persistent info notice on the live session screen after an opted-in spot-to-Faster fallback actually started paid compute; {rate} is the server Faster hourly rate formatted to 2 decimals."
+	},
+	"mobile.cloud_session.menu.rename": {
+		"role": "button",
+		"note": "Cloud conversation overflow menu rename action and inline rename text field accessibility label; no chat title is interpolated."
+	},
+	"mobile.cloud_session.workspace.repo_placeholder": {
+		"role": "meta",
+		"note": "Format example only, do not translate: owner/repo GitHub repository slug placeholder inside the clone repository URL input."
 	}
 }

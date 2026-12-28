@@ -1,6 +1,6 @@
 {
 	"mobile.cloud_session.allowance.exhausted": "이번 달 묣료 컴퓨팅 시간을 모두 사용했습니다. 이제 시간당 {rate}가 청구됩니다.",
-	"mobile.cloud_session.allowance.mixed": "이번 달 묣료 컴퓨팅 {hours, plural, one {#시간} other {#시간}} 후 시간당 {rate}가 청구됩니다.",
+	"mobile.cloud_session.allowance.mixed": "이번 달 무료 컴퓨팅 {hours, plural, one {#시간} other {#시간}}이 남아 있습니다. 이후 시간당 {rate}가 청구됩니다.",
 	"mobile.cloud_session.allowance.model_note": "모델 사용량은 Radient 잔액과 별도로 청구됩니다.",
 	"mobile.cloud_session.allowance.remaining": "{hours, plural, one {묣료 컴퓨팅 시간 #시간 남음} other {묣료 컴퓨팅 시간 #시간 남음}}",
 	"mobile.cloud_session.allowance.reset": "묣료 컴퓨팅 시간은 {date}에 초기화됩니다.",
@@ -76,5 +76,8 @@
 	"mobile.cloud_session.spot.switch_fast": "빠른 속도 모드 사용",
 	"mobile.cloud_session.refusal.unreachable": "Radient Cloud에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.",
 	"mobile.cloud_session.refusal.sign_in": "Radient로 로그인하여 Radient Cloud에서 실행하세요.",
-	"mobile.cloud_session.switcher.ready_subtitle": "준비됨 · {speed}"
+	"mobile.cloud_session.switcher.ready_subtitle": "준비됨 · {speed}",
+	"mobile.cloud_session.spot.switched_notice": "spot 용량이 가득 차서 시간당 {rate} 빠른 속도로 전환했습니다.",
+	"mobile.cloud_session.menu.rename": "채팅 이름 변경",
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
 }

@@ -1,6 +1,6 @@
 {
 	"mobile.cloud_session.allowance.exhausted": "Bạn đã dùng hết giờ điện toán miễn phí trong tháng này. Giờ điện toán bây giờ tính phí {rate} mỗi giờ.",
-	"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# giờ miễn phí} other {# giờ miễn phí}} trong tháng này, sau đó {rate} mỗi giờ.",
+	"mobile.cloud_session.allowance.mixed": "Tháng này còn {hours, plural, one {# giờ tính toán miễn phí} other {# giờ tính toán miễn phí}}, sau đó {rate} mỗi giờ.",
 	"mobile.cloud_session.allowance.model_note": "Chi phí dùng mô hình được tính riêng vào số dư Radient của bạn.",
 	"mobile.cloud_session.allowance.remaining": "{hours, plural, one {Còn # giờ điện toán miễn phí} other {Còn # giờ điện toán miễn phí}}",
 	"mobile.cloud_session.allowance.reset": "Giờ điện toán miễn phí được làm mới vào {date}.",
@@ -76,5 +76,8 @@
 	"mobile.cloud_session.spot.switch_fast": "Chuyển sang Nhanh hơn",
 	"mobile.cloud_session.refusal.unreachable": "Không thể kết nối với Radient Cloud. Hãy kiểm tra kết nối rồi thử lại.",
 	"mobile.cloud_session.refusal.sign_in": "Đăng nhập bằng Radient để chạy trên Radient Cloud.",
-	"mobile.cloud_session.switcher.ready_subtitle": "Sẵn sàng · {speed}"
+	"mobile.cloud_session.switcher.ready_subtitle": "Sẵn sàng · {speed}",
+	"mobile.cloud_session.spot.switched_notice": "Đã chuyển sang Nhanh hơn với giá {rate} mỗi giờ vì dung lượng spot đã đầy.",
+	"mobile.cloud_session.menu.rename": "Đổi tên cuộc trò chuyện",
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
 }

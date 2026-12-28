@@ -82,5 +82,6 @@
 	"mobile.sidebar.empty.no_route_cloud_next": "نیچے گفتگو شروع کریں، یا اپنے کمپیوٹر پر چلانے کے لیے اسے کنیکٹ کریں۔",
 	"mobile.sidebar.pin_toast_pinned": "پن کر دیا گیا۔",
 	"mobile.sidebar.pin_toast_unpinned": "پن ہٹا دیا گیا۔",
-	"mobile.sidebar.pin_error": "پن اپڈیٹ نہیں ہو سکا۔ دوبارہ کوشش کریں۔"
+	"mobile.sidebar.pin_error": "پن اپڈیٹ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+	"mobile.sidebar.row.status_on_device": "{status}، {location}"
 }

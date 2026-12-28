@@ -879,3 +879,14 @@ export function activeHealth(input: {
 			: { kind: "refused", surface: input.surface };
 	return { kind: "checking" };
 }
+
+/**
+ * Cloud switcher subtitle (`Ready · {speed}`, RFC §7.3 L434): `capacity.funded`
+ * is server `EffectiveFunded()` (card funding, NOT balance > 0) and never
+ * turns the subtitle into a false "balance has run out" claim (C17).
+ */
+export function cloudSwitcherReadySubtitle(speedLabel: string): string {
+	return t("mobile.cloud_session.switcher.ready_subtitle", {
+		speed: speedLabel,
+	});
+}

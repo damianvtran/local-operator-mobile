@@ -381,32 +381,38 @@ export const ListRow = ({
 	) : null;
 	const metaLine =
 		remote !== undefined ? (
-			/* A remote row's device line, in place of the folder/model meta:
-			 * another device's conversation carries no cwd or model on this wire,
-			 * and the device is what the reader needs to know. Plain prose, not
-			 * the mono meta style — a device name is a name, not a path. The id
-			 * is the remote family's, so a marker can tell a mesh row from the
-			 * local rows that share this list. */
-			<Text
-				testID={remote.indicatorTestID}
-				/* No caller style prop may join this element: the spread IS the
-				 *  native style (composed-dir-sites.test.ts pins it). */
-				{...composedDir}
-				className={cx(
-					"text-body-sm text-ink-dim",
-					line2 === "inline" && "min-w-0 flex-1",
-				)}
-				numberOfLines={1}
-				ellipsizeMode="tail"
-			>
-				{/* ONE keyed sentence with the name as an argument, never "On " +
-				 *  name: word order around a name differs by language (Hindi and
-				 *  Urdu put the postposition after it), and a translator can only
-				 *  move the placeholder in a sentence they can see whole. The name
-				 *  itself is the reader's own and passes through untranslated. */}
-				{remote.statusLabel !== undefined ? `${remote.statusLabel} · ` : ""}
-				{t("mobile.sidebar.row.on_device", { device: remote.device })}
-			</Text>
+			remote.statusLabel === undefined ? (
+				<Text
+					testID={remote.indicatorTestID}
+					{...composedDir}
+					className={cx(
+						"text-body-sm text-ink-dim",
+						line2 === "inline" && "min-w-0 flex-1",
+					)}
+					numberOfLines={1}
+					ellipsizeMode="tail"
+				>
+					{t("mobile.sidebar.row.on_device", { device: remote.device })}
+				</Text>
+			) : (
+				<Text
+					testID={remote.indicatorTestID}
+					{...composedDir}
+					className={cx(
+						"text-body-sm text-ink-dim",
+						line2 === "inline" && "min-w-0 flex-1",
+					)}
+					numberOfLines={1}
+					ellipsizeMode="tail"
+				>
+					{t("mobile.sidebar.row.status_on_device", {
+						status: remote.statusLabel,
+						location: t("mobile.sidebar.row.on_device", {
+							device: remote.device,
+						}),
+					})}
+				</Text>
+			)
 		) : meta.cwd || meta.model ? (
 			<View
 				className={cx(

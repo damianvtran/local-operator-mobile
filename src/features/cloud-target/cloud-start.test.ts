@@ -36,7 +36,11 @@ describe("startCloudSessionFromPrompt", () => {
 			computeMode: "fast",
 			idleTimeoutSeconds: 1800,
 		});
-		expect(res).toEqual({ sessionId: "cs_123", status: "provisioning" });
+		expect(res).toEqual({
+			sessionId: "cs_123",
+			status: "provisioning",
+			computeMode: "fast",
+		});
 		expect(createSession).toHaveBeenCalledTimes(1);
 		const body = createSession.mock.calls[0]?.[0];
 		expect(body).toMatchObject({

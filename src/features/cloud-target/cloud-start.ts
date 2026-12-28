@@ -17,6 +17,7 @@ import {
 	type CloudClient,
 	type CloudComputeMode,
 	cloudRequestId,
+	validateCloudUpload,
 } from "@/connection/cloud-client";
 import {
 	CLOUD_TARGET_TIMING,
@@ -37,6 +38,9 @@ export async function resolveUnsentHomeSend(input: {
 	computerName: string | null;
 	localConnected: boolean;
 	cloudAvailable: boolean;
+	/** Live getters so mid-wait local recovery is seen without stale snapshots. */
+	isLocalConnected?: () => boolean;
+	isCloudAvailable?: () => boolean;
 	policy?: FallbackPolicy;
 	/** Override store for isolated tests (defaults to shared app store). */
 	store?: {
@@ -48,14 +52,16 @@ export async function resolveUnsentHomeSend(input: {
 	};
 }): Promise<CloudSendResolution> {
 	const store = input.store ?? useCloudTargetStore;
+	const liveLocal = () => input.isLocalConnected?.() ?? input.localConnected;
+	const liveCloud = () => input.isCloudAvailable?.() ?? input.cloudAvailable;
 	const state = store.getState().machine;
 	const target = state.draftTarget ?? state.preferredNewChatTarget;
 
-	if (target.kind === "cloud" && input.cloudAvailable) {
+	if (target.kind === "cloud" && liveCloud()) {
 		return { kind: "cloud", computeMode: target.computeMode };
 	}
-	if (input.localConnected) return { kind: "local" };
-	if (!input.cloudAvailable) return { kind: "keep_waiting" };
+	if (liveLocal()) return { kind: "local" };
+	if (!liveCloud()) return { kind: "keep_waiting" };
 
 	store.getState().dispatch({
 		type: "send_requested",
@@ -63,16 +69,21 @@ export async function resolveUnsentHomeSend(input: {
 		at: Date.now(),
 		computerName: input.computerName,
 		localConnected: false,
-		cloudAvailable: input.cloudAvailable,
+		cloudAvailable: liveCloud(),
 	});
 
 	const readOutcome = (): CloudSendResolution | null => {
+		// Within the existing wait window ONLY: if local recovers before timeout
+		// (or draftTarget switched to local and local is live), send locally at
+		// once and clear the fallback prompt — never after cloud handoff.
+		if (liveLocal()) return { kind: "local" };
 		const m = store.getState().machine;
 		const prompt = m.fallbackPrompt;
 		const tNow = m.draftTarget ?? m.preferredNewChatTarget;
 		if (
 			tNow.kind === "cloud" &&
-			(prompt === null || prompt.phase === "fallback_active")
+			(prompt === null || prompt.phase === "fallback_active") &&
+			liveCloud()
 		) {
 			return { kind: "cloud", computeMode: tNow.computeMode };
 		}
@@ -82,24 +93,51 @@ export async function resolveUnsentHomeSend(input: {
 	};
 
 	const immediate = readOutcome();
-	if (immediate !== null) return immediate;
+	if (immediate !== null) {
+		if (
+			immediate.kind === "local" &&
+			store.getState().machine.fallbackPrompt !== null
+		) {
+			store.getState().dispatch({
+				type: "switch_draft_to_local",
+				at: Date.now(),
+			});
+		}
+		return immediate;
+	}
 
 	// Still inside initial grace/connecting window: await machine transition
 	// (`send_tick` timers, `use_cloud_now`, or policy change) up to 8 s + margin.
 	return await new Promise<CloudSendResolution>((resolve) => {
 		let settled = false;
+		let timer: ReturnType<typeof setTimeout> | null = null;
+		let interval: ReturnType<typeof setInterval> | null = null;
 		const finish = (value: CloudSendResolution) => {
 			if (settled) return;
 			settled = true;
-			clearTimeout(timer);
+			if (timer !== null) clearTimeout(timer);
+			if (interval !== null) clearInterval(interval);
 			unsubscribe();
+			if (
+				value.kind === "local" &&
+				store.getState().machine.fallbackPrompt !== null
+			) {
+				store.getState().dispatch({
+					type: "switch_draft_to_local",
+					at: Date.now(),
+				});
+			}
 			resolve(value);
 		};
-		const unsubscribe = store.subscribe(() => {
+		const check = () => {
 			const next = readOutcome();
 			if (next !== null) finish(next);
-		});
-		const timer = setTimeout(() => {
+		};
+		const unsubscribe = store.subscribe(check);
+		// Re-read live getters periodically even without a store write (e.g. relay
+		// route state changed outside this store's notifications).
+		interval = setInterval(check, 200);
+		timer = setTimeout(() => {
 			// Last chance tick at cap, then never dispatch to unreachable local.
 			store.getState().dispatch({ type: "send_tick", at: Date.now() });
 			finish(readOutcome() ?? { kind: "keep_waiting" });
@@ -195,7 +233,21 @@ export async function startCloudSessionFromPrompt(input: {
 	repoSha?: string;
 	files?: readonly QueuedCloudUploadFile[];
 	signal?: AbortSignal;
-}): Promise<{ sessionId: string; status: string }> {
+}): Promise<{
+	sessionId: string;
+	status: string;
+	/** Server-validated `compute_mode` actually placed by create (D4/C16). */
+	computeMode: CloudComputeMode;
+}> {
+	// Validate & normalize every upload path/size BEFORE creating the VM or
+	// making any network call (defense-in-depth + no 180 s wasted provisioning).
+	const validatedFiles = (input.files ?? []).map((file) => {
+		const ok = validateCloudUpload({
+			path: file.path,
+			content_base64: file.contentBase64,
+		});
+		return { path: ok.path, content_base64: ok.content_base64 };
+	});
 	const clientRequestId = input.clientRequestId ?? cloudRequestId();
 	const body = buildCloudCreateBody(
 		{
@@ -218,7 +270,11 @@ export async function startCloudSessionFromPrompt(input: {
 	});
 
 	if (!hasFiles) {
-		return { sessionId: created.session_id, status: created.status };
+		return {
+			sessionId: created.session_id,
+			status: created.status,
+			computeMode: created.compute_mode,
+		};
 	}
 
 	if (
@@ -264,10 +320,10 @@ export async function startCloudSessionFromPrompt(input: {
 		await sleep(CLOUD_UPLOAD_WAIT.pollMs, input.signal);
 	}
 
-	for (const file of input.files ?? []) {
+	for (const file of validatedFiles) {
 		const uploaded = await uploadFile(
 			created.session_id,
-			{ path: file.path, content_base64: file.contentBase64 },
+			{ path: file.path, content_base64: file.content_base64 },
 			{ signal: input.signal },
 		);
 		if (uploaded.ok !== true) {
@@ -285,5 +341,9 @@ export async function startCloudSessionFromPrompt(input: {
 			{ signal: input.signal },
 		);
 	}
-	return { sessionId: created.session_id, status };
+	return {
+		sessionId: created.session_id,
+		status,
+		computeMode: created.compute_mode,
+	};
 }

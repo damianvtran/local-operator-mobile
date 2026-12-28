@@ -297,6 +297,7 @@ describe("SSE contract §3 literal P3 byte stream through real byte parser (B2)"
 			onFrame: (f) => frames.push(f as { kind: string; data: unknown }),
 			tail: 100,
 		});
+		handle.connection.start();
 		// Let real SSE byte reader loop drain our enqueued chunk (poll bounded ≤ 2 s).
 		const deadline = Date.now() + 2000;
 		while (Date.now() < deadline) {

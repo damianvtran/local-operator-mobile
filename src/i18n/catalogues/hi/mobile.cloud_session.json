@@ -1,6 +1,6 @@
 {
 	"mobile.cloud_session.allowance.exhausted": "इस महीने के आपके मुफ़्त कंप्यूट घंटे समाप्त हो गए हैं। अब कंप्यूट {rate} प्रति घंटा के हिसाब से बिल होगा।",
-	"mobile.cloud_session.allowance.mixed": "इस महीने {hours, plural, one {# मुफ़्त कंप्यूट घंटा} other {# मुफ़्त कंप्यूट घंटे}}, फिर {rate} प्रति घंटा।",
+	"mobile.cloud_session.allowance.mixed": "इस महीने बचे मुफ़्त कंप्यूट घंटे: {hours, plural, one {#} other {#}}. इसके बाद {rate} प्रति घंटा।",
 	"mobile.cloud_session.allowance.model_note": "मॉडल इस्तेमाल का बिल आपके Radient बैलेंस से अलग से होता है।",
 	"mobile.cloud_session.allowance.remaining": "{hours, plural, one {# मुफ़्त कंप्यूट घंटा बचा} other {# मुफ़्त कंप्यूट घंटे बचे}}",
 	"mobile.cloud_session.allowance.reset": "मुफ़्त कंप्यूट घंटे {date} को रीसेट होंगे।",
@@ -76,5 +76,8 @@
 	"mobile.cloud_session.spot.switch_fast": "तेज़ पर स्विच करें",
 	"mobile.cloud_session.refusal.unreachable": "Radient Cloud तक नहीं पहुँचा जा सका। कनेक्शन जाँचें और फिर कोशिश करें।",
 	"mobile.cloud_session.refusal.sign_in": "Radient Cloud पर चलाने के लिए Radient से साइन इन करें।",
-	"mobile.cloud_session.switcher.ready_subtitle": "तैयार · {speed}"
+	"mobile.cloud_session.switcher.ready_subtitle": "तैयार · {speed}",
+	"mobile.cloud_session.spot.switched_notice": "spot क्षमता भर जाने के कारण तेज़ पर स्विच किया गया है, प्रति घंटे {rate}।",
+	"mobile.cloud_session.menu.rename": "चैट का नाम बदलें",
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
 }

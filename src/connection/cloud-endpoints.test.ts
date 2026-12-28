@@ -287,6 +287,7 @@ describe("cloud-endpoints RelayEndpoints adapter over /v1/remote-compute/cloud",
 			onState: () => undefined,
 			onError: () => undefined,
 		});
+		stream.connection.start();
 		await new Promise((r) => setTimeout(r, 80));
 		stream.stop();
 
@@ -373,6 +374,7 @@ describe("cloud-endpoints RelayEndpoints adapter over /v1/remote-compute/cloud",
 			onState: () => undefined,
 			onError: () => undefined,
 		});
+		stream.connection.start();
 		await new Promise((r) => setTimeout(r, 60));
 		stream.stop();
 		expect(seen.length).toBeGreaterThan(0);

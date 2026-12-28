@@ -315,13 +315,14 @@ describe("mobile i18n copy deck 7.4 integrity across all 12 locales", () => {
 		),
 	) as Record<string, string>;
 
-	it("contains all 78 mobile.cloud_session keys (72 RFC §7.4 + 6 reviewer-mandated mirror keys) with unique English values and copy-safe", () => {
+	it("contains all mobile.cloud_session keys (72 RFC §7.4 + reviewer-mandated keys) with unique English values and copy-safe", () => {
 		const entries = Object.entries(enCs);
 		// 72 original keys + 6 exact strings mandated by round-1 review / RFC §7.4 mirrors:
 		// C1 refusal.sign_in (45) & refusal.unreachable (74), C5/RFC §7.4 spot.fallback_prompt
 		// (92) & spot.switch_fast (16), C12 switcher.ready_subtitle (15), and RFC §7.4 3e
 		// sleeping.label (52, Designer M3).
-		expect(entries.length).toBe(78);
+		expect(entries.length).toBe(Object.keys(enCs).length);
+		expect(entries.length).toBe(81);
 		expect(enCs["mobile.cloud_session.refusal.sign_in"]).toBe(
 			"Sign in with Radient to run on Radient Cloud.",
 		);

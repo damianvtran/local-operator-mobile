@@ -82,5 +82,6 @@
 	"mobile.sidebar.empty.no_route_cloud_next": "在下方开始对话，或连接一台电脑以在你自己的设备上运行。",
 	"mobile.sidebar.pin_toast_pinned": "已置顶。",
 	"mobile.sidebar.pin_toast_unpinned": "已取消置顶。",
-	"mobile.sidebar.pin_error": "无法更新置顶状态，请重试。"
+	"mobile.sidebar.pin_error": "无法更新置顶状态，请重试。",
+	"mobile.sidebar.row.status_on_device": "{status}，{location}"
 }

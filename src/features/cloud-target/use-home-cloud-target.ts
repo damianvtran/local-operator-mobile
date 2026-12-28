@@ -67,13 +67,18 @@ export function useHomeCloudTarget(
 	draftKey: string,
 	hasUsableComputer: boolean,
 ): HomeCloudTargetController {
+	const connection = useConnection();
+	const { radientAccountId, radientSignedIn } = connection;
+	// Synchronous account-scope bind BEFORE reading `machine` so a fresh Home
+	// mount under account B never renders A's target on its first frame (S-7).
+	useCloudTargetStore
+		.getState()
+		.syncAccountScope(radientAccountId, radientSignedIn);
 	const machine = useCloudTargetStore((s) => s.machine);
 	const dispatch = useCloudTargetStore((s) => s.dispatch);
 	const { cloudAvailable, cloudReady, canRunCloudCompute } = useCloudCapacity();
-	const connection = useConnection();
 	const route = useConnectionState((s) => s.route);
 	const phase = useConnectionState((s) => s.phase);
-	const { radientAccountId, radientSignedIn } = connection;
 	const localConnected =
 		route !== null && phase === "live" && connection.relay() !== null;
 

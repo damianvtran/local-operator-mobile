@@ -82,5 +82,6 @@
 	"mobile.sidebar.empty.no_route_cloud_next": "ابدأ محادثة أدناه، أو صِل جهاز كمبيوتر للتشغيل على جهازك الخاص.",
 	"mobile.sidebar.pin_toast_pinned": "تم التثبيت.",
 	"mobile.sidebar.pin_toast_unpinned": "تم إلغاء التثبيت.",
-	"mobile.sidebar.pin_error": "تعذّر تحديث التثبيت. حاول مرة أخرى."
+	"mobile.sidebar.pin_error": "تعذّر تحديث التثبيت. حاول مرة أخرى.",
+	"mobile.sidebar.row.status_on_device": "{status}، {location}"
 }

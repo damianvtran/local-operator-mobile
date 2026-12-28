@@ -39,13 +39,15 @@ interface CloudSessionListState {
 	authFailed: boolean;
 	actionError: {
 		sessionId: string;
+		/** Owning Radient account — fences cross-account error display/clears. */
+		accountId?: string | null;
 		kind: string;
 		code: string | null;
 		status: number | null;
 		retryAfterMs: number | null;
 	} | null;
 	setActionError: (err: CloudSessionListState["actionError"]) => void;
-	clearActionError: (sessionId: string) => void;
+	clearActionError: (sessionId: string, accountId?: string | null) => void;
 
 	setAccount(accountId: string | null): void;
 	setRows(accountId: string, rows: readonly CloudSessionSummary[]): void;
@@ -176,10 +178,27 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 				authFailed: false,
 				actionError: null,
 			}),
-		setActionError: (err) => set({ actionError: err }),
-		clearActionError: (sessionId) => {
+		setActionError: (err) => {
+			if (
+				err !== null &&
+				err.accountId != null &&
+				get().accountId !== err.accountId
+			) {
+				return;
+			}
+			set({ actionError: err });
+		},
+		clearActionError: (sessionId: string, accountId?: string | null) => {
 			const cur = get().actionError;
 			if (cur === null || cur.sessionId !== sessionId) return;
+			if (
+				accountId !== undefined &&
+				(accountId === null ||
+					get().accountId !== accountId ||
+					(cur.accountId != null && cur.accountId !== accountId))
+			) {
+				return;
+			}
 			set({ actionError: null });
 		},
 	}),
@@ -192,6 +211,26 @@ export function findCloudSummary(
 	const s = cloudSessionListStore.getState();
 	if (accountId !== null && s.accountId !== accountId) return undefined;
 	return s.sessions.find((row) => row.session_id === sessionId);
+}
+
+export function selectFencedCloudActionError(
+	state: Pick<CloudSessionListState, "accountId" | "actionError">,
+	accountId: string | null,
+	sessionId: string,
+): NonNullable<CloudSessionListState["actionError"]> | undefined {
+	if (
+		accountId === null ||
+		accountId === "" ||
+		state.accountId === null ||
+		state.accountId !== accountId ||
+		state.actionError === null ||
+		state.actionError.sessionId !== sessionId ||
+		(state.actionError.accountId != null &&
+			state.actionError.accountId !== accountId)
+	) {
+		return undefined;
+	}
+	return state.actionError;
 }
 
 export const EMPTY_CLOUD_SUMMARIES: readonly CloudSessionSummary[] =

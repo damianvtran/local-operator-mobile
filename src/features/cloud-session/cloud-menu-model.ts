@@ -49,19 +49,9 @@ export interface CloudMenuItem {
 	groupLabel?: string;
 }
 
-function rowTitleOf(row: unknown): string {
-	if (row !== null && typeof row === "object") {
-		const name = (row as { conversation_name?: unknown }).conversation_name;
-		if (typeof name === "string" && name.trim() !== "") return name.trim();
-	}
-	return t("mobile.cloud_session.name");
-}
-
-/** Localized rename dialog/menu label (`Edit {name}` from projects catalogue). */
-export function cloudRenameLabel(row: unknown): string {
-	return t("mobile.projects.milestone.edit_label", {
-		name: rowTitleOf(row),
-	});
+/** Localized rename menu label (`Rename chat` — never embeds chat title). */
+export function cloudRenameLabel(): string {
+	return t("mobile.cloud_session.menu.rename");
 }
 
 export function cloudMenuItems(row: unknown): CloudMenuItem[] {
@@ -132,7 +122,7 @@ export function cloudMenuItems(row: unknown): CloudMenuItem[] {
 				? t("mobile.sidebar.menu.unpin")
 				: t("mobile.sidebar.menu.pin"),
 		},
-		{ key: "rename", label: cloudRenameLabel(row) },
+		{ key: "rename", label: cloudRenameLabel() },
 		{ key: "delete", label: t("mobile.projects.detail.delete_confirm") },
 		{ key: "open", label: t("mobile.sidebar.menu.open") },
 	);

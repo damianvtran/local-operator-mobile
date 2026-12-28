@@ -441,22 +441,37 @@ export interface SessionRuntime {
  * that is refusing on purpose. `after-backoff` is true for a plain transport
  * drop AND for `authorization_deferred`; only the first is silent. */
 
-const isTransient = (error: RelayError): boolean =>
-	error.kind === "transport" ||
-	error.kind === "ambiguous-delivery" ||
-	/* The tunnel grant could not be renewed for a reason that clears by itself
-	 * (a control-plane 5xx/408, no answer, a rate limit): `refusal.ts` types it
-	 * `rejected` with the `retry` surface. It is the app's own renewal, not a
-	 * gateway refusal with a sentence to show, and it recurs every ~4 minutes on
-	 * a live route — stopping here left an open conversation behind "Check
-	 * again" after one Radient blip (PR #178 UX round 1, U1). Terminal renewal
-	 * failures (401/402/403/404) map to other surfaces and still stop. */
-	(error.kind === "rejected" && error.surface === "retry") ||
-	/* The computer kept serving on its last good check and Radient gave no
-	 * definitive answer (`authorization_unavailable`), or an older computer's
-	 * `authorization_refused` on a stream that was serving moments ago
-	 * (`refusal-grace.ts`): both clear by themselves, so reconnect silently. */
-	isSilentGatewayWait(error);
+const isTransient = (error: RelayError): boolean => {
+	/* Explicit non-retry directives and silent/diagnostic surfaces never
+	 * reconnect — e.g. Radient Cloud `preview_not_enabled` (403) / `not_found`
+	 * (404) kill-switch refusals, which would otherwise loop forever against
+	 * `/stream` while the screen is open. Local relay retryable errors all carry
+	 * `same-id`/`after-backoff` and a non-`none` surface, so they are unaffected. */
+	if (
+		error.surface !== "retry" &&
+		!isSilentGatewayWait(error) &&
+		(error.code === "preview_not_enabled" ||
+			((error.status === 403 || error.status === 404) &&
+				error.kind === "rejected" &&
+				error.retry === "never"))
+	) {
+		return false;
+	}
+	return (
+		error.kind === "transport" ||
+		error.kind === "ambiguous-delivery" ||
+		/* The tunnel grant could not be renewed for a reason that clears by itself
+		 * (a control-plane 5xx/408, no answer, a rate limit): `refusal.ts` types it
+		 * `rejected` with the `retry` surface (`after-backoff`). Terminal renewal
+		 * failures (401/402/403/404) map to other surfaces and still stop. */
+		(error.kind === "rejected" && error.surface === "retry") ||
+		/* The computer kept serving on its last good check and Radient gave no
+		 * definitive answer (`authorization_unavailable`), or an older computer's
+		 * `authorization_refused` on a stream that was serving moments ago
+		 * (`refusal-grace.ts`): both clear by themselves, so reconnect silently. */
+		isSilentGatewayWait(error)
+	);
+};
 
 /** Whether a session id names anything.
  *

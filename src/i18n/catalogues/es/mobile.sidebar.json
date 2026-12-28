@@ -82,5 +82,6 @@
 	"mobile.sidebar.empty.no_route_cloud_next": "Empieza un chat abajo, o conecta una computadora para ejecutar en tu propia máquina.",
 	"mobile.sidebar.pin_toast_pinned": "Fijado.",
 	"mobile.sidebar.pin_toast_unpinned": "Dejado de fijar.",
-	"mobile.sidebar.pin_error": "No se pudo actualizar la fijación. Inténtalo de nuevo."
+	"mobile.sidebar.pin_error": "No se pudo actualizar la fijación. Inténtalo de nuevo.",
+	"mobile.sidebar.row.status_on_device": "{status} · {location}"
 }

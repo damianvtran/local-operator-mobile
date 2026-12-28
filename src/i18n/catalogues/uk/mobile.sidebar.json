@@ -82,5 +82,6 @@
 	"mobile.sidebar.empty.no_route_cloud_next": "Почніть чат нижче або підключіть комп'ютер, щоб запускати на власній машині.",
 	"mobile.sidebar.pin_toast_pinned": "Закріплено.",
 	"mobile.sidebar.pin_toast_unpinned": "Відкріплено.",
-	"mobile.sidebar.pin_error": "Не вдалося оновити закріплення. Спробуйте ще раз."
+	"mobile.sidebar.pin_error": "Не вдалося оновити закріплення. Спробуйте ще раз.",
+	"mobile.sidebar.row.status_on_device": "{status}, {location}"
 }

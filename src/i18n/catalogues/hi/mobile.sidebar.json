@@ -82,5 +82,6 @@
 	"mobile.sidebar.empty.no_route_cloud_next": "नीचे चैट शुरू करें, या अपनी मशीन पर चलाने के लिए कंप्यूटर कनेक्ट करें।",
 	"mobile.sidebar.pin_toast_pinned": "पिन किया गया।",
 	"mobile.sidebar.pin_toast_unpinned": "पिन हटाया गया।",
-	"mobile.sidebar.pin_error": "पिन अपडेट नहीं हो सका। फिर से प्रयास करें।"
+	"mobile.sidebar.pin_error": "पिन अपडेट नहीं हो सका। फिर से प्रयास करें।",
+	"mobile.sidebar.row.status_on_device": "{status} · {location}"
 }

@@ -28,8 +28,16 @@ import {
 	bareCloudSessionId,
 	isCloudListRow,
 } from "@/features/cloud-session/cloud-row-model";
-import { CloudSessionBanner } from "@/features/cloud-session/cloud-session-banner";
-import { findCloudSummary } from "@/features/cloud-session/cloud-session-list";
+import {
+	CloudSessionBanner,
+	CloudSpotSwitchNotice,
+} from "@/features/cloud-session/cloud-session-banner";
+import {
+	cloudSessionListStore,
+	findCloudSummary,
+} from "@/features/cloud-session/cloud-session-list";
+import { resolveSpotSwitchedNoticeRate } from "@/features/cloud-session/cloud-spot-notice";
+import { rateLineParams } from "@/features/cloud-target/cloud-capacity";
 import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
 import { FolderPicker } from "@/features/home/home-pickers";
 import {
@@ -320,11 +328,22 @@ export default function SessionRoute() {
 }
 
 function Session() {
-	const { id, remote, owner, cloud } = useLocalSearchParams<{
+	const {
+		id,
+		remote,
+		owner,
+		cloud,
+		spotFallbackRate,
+		spotSwitched,
+		requestedMode,
+	} = useLocalSearchParams<{
 		id: string;
 		remote?: string;
 		owner?: string;
 		cloud?: string;
+		spotFallbackRate?: string;
+		spotSwitched?: string;
+		requestedMode?: string;
 	}>();
 	/* Called for the SUBSCRIPTION only (as in move-sheet.tsx): this screen renders
 	 *  `t()` copy and `remoteDeviceLabel`'s translated fallback at render time, and
@@ -366,6 +385,37 @@ function Session() {
 			findCloudSummary(radientAccountId, bareId) !== undefined);
 	const runtime = useSessionRuntime(sessionId, focused, {
 		cloud: isCloudRoute,
+	});
+	const spotNoticeScope = `${bareId}|${
+		Array.isArray(spotFallbackRate)
+			? (spotFallbackRate[0] ?? "")
+			: (spotFallbackRate ?? "")
+	}|${Array.isArray(spotSwitched) ? (spotSwitched[0] ?? "") : (spotSwitched ?? "")}`;
+	const [dismissedSpotScope, setDismissedSpotScope] = useState<string | null>(
+		null,
+	);
+	const spotNoticeDismissed = dismissedSpotScope === spotNoticeScope;
+	const spotSessionRow = cloudSessionListStore((s) =>
+		radientAccountId !== null && s.accountId === radientAccountId
+			? s.sessions.find((r) => r.session_id === bareId)
+			: undefined,
+	);
+	const spotSwitchRate = resolveSpotSwitchedNoticeRate({
+		sessionId: bareId,
+		requestedComputeMode: Array.isArray(requestedMode)
+			? requestedMode[0]
+			: requestedMode,
+		spotSwitchedParam:
+			(Array.isArray(spotSwitched) ? spotSwitched[0] : spotSwitched) === "1",
+		spotFallbackRateParam: Array.isArray(spotFallbackRate)
+			? spotFallbackRate[0]
+			: spotFallbackRate,
+		sessionComputeMode: spotSessionRow?.compute_mode,
+		capacityFastRate: rateLineParams(cloudCap, "fast")?.rate ?? null,
+		summaryPriceUsdPerHour:
+			typeof spotSessionRow?.price_usd_per_hour === "string"
+				? spotSessionRow.price_usd_per_hour
+				: null,
 	});
 	const provisional = useStartup(null, sessionId);
 	const provisionalEditor =
@@ -2252,7 +2302,17 @@ function Session() {
 					}
 				>
 					{isCloudRoute ? (
-						<CloudSessionBanner sessionId={bareId} visible={isCloudRoute} />
+						<>
+							<CloudSpotSwitchNotice
+								rate={spotNoticeDismissed ? null : spotSwitchRate}
+								onDismiss={() => setDismissedSpotScope(spotNoticeScope)}
+							/>
+							<CloudSessionBanner
+								sessionId={bareId}
+								visible={isCloudRoute}
+								onSpotFallbackTap={() => setDismissedSpotScope(spotNoticeScope)}
+							/>
+						</>
 					) : null}
 					{/* Intent belongs to the live transcript turn; the composer keeps
 					    Stop. Counts need no extra wrapper when there is nothing to show. */}

@@ -121,6 +121,7 @@ export function CloudWorkspaceSheet({
 							autoCorrect={false}
 							keyboardType="url"
 							accessibilityLabel={t("mobile.cloud_session.workspace.clone")}
+							placeholder={t("mobile.cloud_session.workspace.repo_placeholder")}
 							placeholderTextColor={mutedInk}
 							className="rounded-md border border-border-control bg-surface px-3 py-2 text-body-sm text-ink"
 							style={{ minHeight: TOUCH_FLOOR }}

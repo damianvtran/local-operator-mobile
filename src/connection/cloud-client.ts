@@ -134,46 +134,183 @@ export function cloudErrorKind(
 	return status >= 500 ? "unreachable" : "server";
 }
 
-function retryAfterMsFrom(headers: Headers | undefined): number | null {
-	const raw = headers?.get("retry-after")?.trim();
+function retryAfterMsFromValue(
+	rawValue: string | null | undefined,
+): number | null {
+	const raw = rawValue?.trim();
 	if (!raw) return null;
 	if (DELTA_SECONDS.test(raw)) return Number(raw) * 1000;
 	const at = Date.parse(raw);
 	return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
 }
 
-async function errorFromResponse(response: Response): Promise<CloudError> {
+function retryAfterMsFrom(headers: Headers | undefined): number | null {
+	return retryAfterMsFromValue(headers?.get("retry-after"));
+}
+
+/** Extract machine `code`/`limit` from an error JSON body (never human prose). */
+function errorBodyFields(body: unknown): {
+	code: string | null;
+	limit: number | null;
+} {
 	let code: string | null = null;
 	let limit: number | null = null;
-	try {
-		const body: unknown = await response.json();
-		if (body !== null && typeof body === "object") {
-			const record = body as Record<string, unknown>;
-			// House envelope or flat error body; never read human prose fields.
-			const nested =
-				record.error !== null && typeof record.error === "object"
-					? (record.error as Record<string, unknown>)
-					: null;
-			const candidate =
-				(typeof record.code === "string" && record.code) ||
-				(typeof nested?.code === "string" && nested.code) ||
-				null;
-			code = candidate;
-			const rawLimit = record.limit ?? nested?.limit;
-			if (typeof rawLimit === "number" && Number.isFinite(rawLimit)) {
-				limit = rawLimit;
-			}
+	if (body !== null && typeof body === "object") {
+		const record = body as Record<string, unknown>;
+		// House envelope or flat error body; never read human prose fields.
+		const nested =
+			record.error !== null && typeof record.error === "object"
+				? (record.error as Record<string, unknown>)
+				: null;
+		const candidate =
+			(typeof record.code === "string" && record.code) ||
+			(typeof nested?.code === "string" && nested.code) ||
+			null;
+		code = candidate;
+		const rawLimit = record.limit ?? nested?.limit;
+		if (typeof rawLimit === "number" && Number.isFinite(rawLimit)) {
+			limit = rawLimit;
 		}
+	}
+	return { code, limit };
+}
+
+async function errorFromResponse(response: Response): Promise<CloudError> {
+	let fields = { code: null as string | null, limit: null as number | null };
+	try {
+		fields = errorBodyFields(await response.json());
 	} catch {
 		// Non-JSON edge/WAF body: classify by HTTP status alone.
 	}
 	return new CloudError({
-		kind: cloudErrorKind(response.status, code),
+		kind: cloudErrorKind(response.status, fields.code),
 		status: response.status,
-		code,
+		code: fields.code,
 		retryAfterMs: retryAfterMsFrom(response.headers),
-		limit,
+		limit: fields.limit,
 	});
+}
+
+/* -------------------------------------------------- origin & upload guards */
+
+const STRICT_BASE64_RE =
+	/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const DRIVE_LETTER_RE = /^[A-Za-z]:/;
+
+/** Matches P7's picker cap (stricter subset of the 25 MiB server hard cap). */
+export const CLOUD_UPLOAD_MAX_BASE64_CHARS = 6_000_000;
+export const CLOUD_UPLOAD_MAX_DECODED_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Bearer tokens may ONLY be attached to `https:` requests on the canonical
+ * Radient Cloud origin (`RADIENT_CLOUD_ORIGIN`), or on an origin explicitly
+ * supplied through `allowedOrigin` by a caller/test. Arbitrary `baseUrl` or
+ * absolute `path` values never widen this boundary on their own.
+ */
+export function allowedCloudOrigin(
+	deps: Pick<CloudClientDeps, "allowedOrigin"> = {},
+): { origin: string; allowHttp: boolean } {
+	if (
+		typeof deps.allowedOrigin === "string" &&
+		deps.allowedOrigin.trim() !== ""
+	) {
+		try {
+			const u = new URL(deps.allowedOrigin);
+			return { origin: u.origin, allowHttp: u.protocol === "http:" };
+		} catch {
+			throw new CloudError({ kind: "transport", status: null });
+		}
+	}
+	const canonical = new URL(RADIENT_CLOUD_ORIGIN);
+	return { origin: canonical.origin, allowHttp: false };
+}
+
+export function assertAllowedCloudUrl(
+	rawUrl: string,
+	deps: Pick<CloudClientDeps, "allowedOrigin"> = {},
+): URL {
+	const allowed = allowedCloudOrigin(deps);
+	let u: URL;
+	try {
+		u = new URL(rawUrl);
+	} catch {
+		throw new CloudError({ kind: "transport", status: null });
+	}
+	const schemeOk =
+		u.protocol === "https:" || (allowed.allowHttp && u.protocol === "http:");
+	if (!schemeOk || u.origin !== allowed.origin) {
+		throw new CloudError({ kind: "transport", status: null });
+	}
+	return u;
+}
+
+function isRedirectResponse(response: Response): boolean {
+	return (
+		response.type === "opaqueredirect" ||
+		(response.status >= 300 && response.status < 400)
+	);
+}
+
+/**
+ * Pre-network upload validation per cross-lane contract §5.1:
+ * bare `foo.txt` and `uploads/foo.txt` both normalize to `uploads/foo.txt`;
+ * rejects absolute paths, backslashes, drive letters, `.`/`..`/empty segments,
+ * >4 total segments, leaf >200 chars and NUL/control characters, plus strict
+ * base64 alphabet/padding and the 6,000,000-char client / 25 MiB decoded bounds.
+ */
+export function validateCloudUpload(input: {
+	path: string;
+	content_base64: string;
+}): { path: string; content_base64: string } {
+	const fail = (): never => {
+		throw new CloudError({
+			kind: "invalid",
+			status: 400,
+			code: "invalid_request",
+		});
+	};
+	const path = input?.path;
+	const b64 = input?.content_base64;
+	if (typeof path !== "string" || path.length === 0) return fail();
+	if (path.startsWith("/") || path.includes("\\")) return fail();
+	if (DRIVE_LETTER_RE.test(path)) return fail();
+	for (let i = 0; i < path.length; i += 1) {
+		const code = path.charCodeAt(i);
+		if (code < 0x20 || code === 0x7f) return fail();
+	}
+	const full = path.startsWith("uploads/") ? path : `uploads/${path}`;
+	const segments = full.split("/");
+	if (segments[0] !== "uploads" || segments.length < 2 || segments.length > 4) {
+		return fail();
+	}
+	for (const seg of segments) {
+		if (seg === "" || seg === "." || seg === "..") return fail();
+	}
+	const leaf = segments[segments.length - 1];
+	if (leaf === undefined || leaf.length === 0 || leaf.length > 200)
+		return fail();
+	if (typeof b64 !== "string" || b64.length === 0) return fail();
+	if (
+		b64.length > CLOUD_UPLOAD_MAX_BASE64_CHARS ||
+		b64.length % 4 !== 0 ||
+		!STRICT_BASE64_RE.test(b64)
+	) {
+		return fail();
+	}
+	const padding = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+	const decodedBytes = (b64.length / 4) * 3 - padding;
+	if (decodedBytes > CLOUD_UPLOAD_MAX_DECODED_BYTES) return fail();
+	return { path: full, content_base64: b64 };
+}
+
+/** Strip optional `cloud:` row prefix so path builders never emit `cloud%3A…`. */
+export function bareCloudPathId(sessionId: string): string {
+	const bare = sessionId.startsWith("cloud:") ? sessionId.slice(6) : sessionId;
+	return bare.replace(/^\/+|\/+$/g, "");
+}
+
+function sessionSegment(sessionId: string): string {
+	return encodeURIComponent(bareCloudPathId(sessionId));
 }
 
 /* ------------------------------------------------------------------ schemas */
@@ -350,6 +487,8 @@ export interface XhrLike {
 	setRequestHeader(name: string, value: string): void;
 	send(body?: string | null): void;
 	abort(): void;
+	getResponseHeader?(name: string): string | null;
+	readonly responseURL?: string;
 	readonly readyState: number;
 	readonly status: number;
 	readonly responseText: string;
@@ -363,6 +502,12 @@ export interface CloudClientDeps {
 	accessToken: (options?: { force?: boolean }) => Promise<string | null>;
 	fetchImpl?: typeof globalThis.fetch;
 	baseUrl?: string;
+	/**
+	 * Explicit test/harness origin override. Without this flag, Bearer tokens
+	 * are bound strictly to `https://api.radienthq.com` — `baseUrl` alone never
+	 * authorizes sending credentials to another origin or cleartext http.
+	 */
+	allowedOrigin?: string;
 	/** Per-JSON-request total deadline. Streams bound only header-open. */
 	timeoutMs?: number;
 	streamOpenTimeoutMs?: number;
@@ -426,7 +571,14 @@ export function openXhrByteStream(
 	token: string,
 	signal: AbortSignal | undefined,
 	openTimeoutMs: number,
+	allowedOrigin?: string,
 ): Promise<CloudByteStream> {
+	// Validate before constructing/opening XHR so a hostile URL never sees a token.
+	const expectedOrigin = (
+		allowedOrigin !== undefined
+			? assertAllowedCloudUrl(url, { allowedOrigin })
+			: assertAllowedCloudUrl(url)
+	).origin;
 	return new Promise<CloudByteStream>((resolve, reject) => {
 		const xhr = factory();
 		let settled = false;
@@ -437,9 +589,20 @@ export function openXhrByteStream(
 		let stream: ReadableStream<Uint8Array> | null = null;
 		const encoder = new TextEncoder();
 
+		const responseOriginMatches = (): boolean => {
+			const finalUrl = xhr.responseURL;
+			if (typeof finalUrl !== "string" || finalUrl === "") return true;
+			try {
+				return new URL(finalUrl).origin === expectedOrigin;
+			} catch {
+				return false;
+			}
+		};
+
 		const timer = setTimeout(() => {
 			if (settled) return;
 			settled = true;
+			signal?.removeEventListener("abort", onAbort);
 			try {
 				xhr.abort();
 			} catch {
@@ -480,6 +643,10 @@ export function openXhrByteStream(
 
 		const pump = () => {
 			if (released || controllerRef === null) return;
+			if (!responseOriginMatches()) {
+				failStream("transport", xhr.status);
+				return;
+			}
 			const text = xhr.responseText ?? "";
 			if (text.length > lastIndex) {
 				const delta = text.slice(lastIndex);
@@ -488,42 +655,99 @@ export function openXhrByteStream(
 			}
 		};
 
-		const failStream = (kind: CloudErrorKind, status?: number | null) => {
+		function failStream(kind: CloudErrorKind, status?: number | null) {
 			if (released) return;
 			clearTimeout(timer);
+			signal?.removeEventListener("abort", onAbort);
 			const error = new CloudError({ kind, status });
 			if (!settled) {
 				settled = true;
+				released = true;
+				try {
+					xhr.abort();
+				} catch {
+					// Already torn down.
+				}
 				reject(error);
 				return;
 			}
+			released = true;
 			try {
 				controllerRef?.error(error);
 			} catch {
 				// Already closed.
 			}
-			released = true;
-		};
+		}
 
 		xhr.onreadystatechange = () => {
 			if (released) return;
 			if (xhr.readyState >= 2 && !settled) {
 				clearTimeout(timer);
+				if (!responseOriginMatches()) {
+					settled = true;
+					released = true;
+					try {
+						xhr.abort();
+					} catch {
+						// Ignore abort failure on a redirected request.
+					}
+					reject(
+						new CloudError({ kind: "transport", status: xhr.status || null }),
+					);
+					return;
+				}
 				if (xhr.status < 200 || xhr.status >= 300) {
 					settled = true;
-					const kind = cloudErrorKind(xhr.status, null);
+					let fields: { code: string | null; limit: number | null } = {
+						code: null,
+						limit: null,
+					};
+					try {
+						fields = errorBodyFields(JSON.parse(xhr.responseText || "null"));
+					} catch {
+						// Non-JSON body: classify by HTTP status alone.
+					}
+					let retryAfterRaw: string | null = null;
+					try {
+						retryAfterRaw = xhr.getResponseHeader?.("retry-after") ?? null;
+					} catch {
+						retryAfterRaw = null;
+					}
+					const error = new CloudError({
+						kind: cloudErrorKind(xhr.status, fields.code),
+						status: xhr.status,
+						code: fields.code,
+						retryAfterMs: retryAfterMsFromValue(retryAfterRaw),
+						limit: fields.limit,
+					});
 					try {
 						xhr.abort();
 					} catch {
 						// Ignore abort failure on an already refused request.
 					}
 					released = true;
-					reject(new CloudError({ kind, status: xhr.status }));
+					reject(error);
+					return;
+				}
+				if (signal?.aborted) {
+					settled = true;
+					released = true;
+					try {
+						xhr.abort();
+					} catch {
+						// Already aborted.
+					}
+					reject(new CloudError({ kind: "transport" }));
 					return;
 				}
 				settled = true;
 				signal?.addEventListener("abort", onAbort, { once: true });
+				if (signal?.aborted) {
+					void release();
+					return;
+				}
 				if (stream === null) {
+					void release();
 					reject(new CloudError({ kind: "transport" }));
 					return;
 				}
@@ -552,6 +776,7 @@ export function openXhrByteStream(
 			clearTimeout(timer);
 			settled = true;
 			released = true;
+			signal?.removeEventListener("abort", onAbort);
 			reject(new CloudError({ kind: "transport" }));
 			return;
 		}
@@ -584,7 +809,12 @@ export async function openCloudByteStream(
 		TRAILING_SLASHES,
 		"",
 	);
-	const url = path.startsWith("http") ? path : `${base}${path}`;
+	const rawUrl =
+		path.startsWith("http://") || path.startsWith("https://")
+			? path
+			: `${base}${path.startsWith("/") ? "" : "/"}${path}`;
+	// Enforce https + allowed origin BEFORE any token fetch or network open.
+	const url = assertAllowedCloudUrl(rawUrl, deps).toString();
 	const openTimeoutMs =
 		deps.streamOpenTimeoutMs ?? DEFAULT_STREAM_OPEN_TIMEOUT_MS;
 	const fetchImpl = deps.fetchImpl ?? globalThis.fetch?.bind(globalThis);
@@ -599,6 +829,7 @@ export async function openCloudByteStream(
 		if (!fetchImpl) return { status: 0 };
 		const controller = new AbortController();
 		let timedOut = false;
+		let handedOff = false;
 		const timer = setTimeout(() => {
 			timedOut = true;
 			controller.abort();
@@ -619,11 +850,18 @@ export async function openCloudByteStream(
 				signal: controller.signal,
 			});
 			clearTimeout(timer);
+			if (isRedirectResponse(response)) {
+				throw new CloudError({
+					kind: "transport",
+					status: response.status || null,
+				});
+			}
 			if (response.status >= 200 && response.status < 300) {
 				const body = response.body;
 				if (body && typeof body.getReader === "function") {
 					let cancelled = false;
 					const reader = body.getReader();
+					handedOff = true;
 					return {
 						status: response.status,
 						stream: {
@@ -636,6 +874,11 @@ export async function openCloudByteStream(
 									await reader.cancel();
 								} catch {
 									// Already ended.
+								}
+								try {
+									controller.abort();
+								} catch {
+									// Already aborted.
 								}
 								try {
 									reader.releaseLock();
@@ -653,6 +896,7 @@ export async function openCloudByteStream(
 			return { status: response.status, response };
 		} catch (cause) {
 			clearTimeout(timer);
+			if (isCloudError(cause)) throw cause;
 			if (options.signal?.aborted) {
 				throw new CloudError({ kind: "transport", status: null });
 			}
@@ -660,7 +904,9 @@ export async function openCloudByteStream(
 			void cause;
 			return { status: timedOut ? 0 : -1 };
 		} finally {
-			options.signal?.removeEventListener("abort", forward);
+			if (!handedOff) {
+				options.signal?.removeEventListener("abort", forward);
+			}
 		}
 	};
 
@@ -692,6 +938,7 @@ export async function openCloudByteStream(
 					token,
 					options.signal,
 					openTimeoutMs,
+					deps.allowedOrigin,
 				);
 			} catch (cause) {
 				if (
@@ -709,6 +956,7 @@ export async function openCloudByteStream(
 								fresh,
 								options.signal,
 								openTimeoutMs,
+								deps.allowedOrigin,
 							);
 						}
 					}
@@ -724,10 +972,15 @@ export async function openCloudByteStream(
 /* --------------------------------------------------------------- API surface */
 
 export function createCloudClient(deps: CloudClientDeps) {
-	const base = (deps.baseUrl ?? RADIENT_CLOUD_ORIGIN).replace(
+	const rawBase = (deps.baseUrl ?? RADIENT_CLOUD_ORIGIN).replace(
 		TRAILING_SLASHES,
 		"",
 	);
+	const validatedBase = assertAllowedCloudUrl(rawBase, deps);
+	const base = `${validatedBase.origin}${validatedBase.pathname.replace(
+		TRAILING_SLASHES,
+		"",
+	)}`;
 	const timeoutMs = deps.timeoutMs ?? DEFAULT_JSON_TIMEOUT_MS;
 
 	async function request(
@@ -741,6 +994,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 		} = {},
 	): Promise<{ result: unknown; status: number }> {
 		const url = `${base}${RADIENT_CLOUD_PATH}${path}${queryString(options.query)}`;
+		assertAllowedCloudUrl(url, deps);
 
 		const once = async (token: string): Promise<Response> => {
 			const fetchImpl = deps.fetchImpl ?? globalThis.fetch?.bind(globalThis);
@@ -755,7 +1009,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 			if (options.signal?.aborted) controller.abort();
 			else options.signal?.addEventListener("abort", forward, { once: true });
 			try {
-				return await fetchImpl(url, {
+				const response = await fetchImpl(url, {
 					method,
 					headers: {
 						accept: "application/json",
@@ -772,7 +1026,15 @@ export function createCloudClient(deps: CloudClientDeps) {
 					redirect: "manual",
 					signal: controller.signal,
 				});
-			} catch {
+				if (isRedirectResponse(response)) {
+					throw new CloudError({
+						kind: "transport",
+						status: response.status || null,
+					});
+				}
+				return response;
+			} catch (fetchCause) {
+				if (isCloudError(fetchCause)) throw fetchCause;
 				if (options.signal?.aborted) {
 					throw new CloudError({ kind: "transport" });
 				}
@@ -854,7 +1116,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 		): Promise<CloudSessionSummary> => {
 			const { result } = await request(
 				"GET",
-				`/sessions/${encodeURIComponent(sessionId)}`,
+				`/sessions/${sessionSegment(sessionId)}`,
 				{ signal: options.signal },
 			);
 			const record = asRecord(result);
@@ -874,10 +1136,11 @@ export function createCloudClient(deps: CloudClientDeps) {
 			entries: Record<string, unknown>[];
 			has_more: boolean;
 			next_cursor: string | null;
+			events: Record<string, unknown>[];
 		}> => {
 			const { result } = await request(
 				"GET",
-				`/sessions/${encodeURIComponent(sessionId)}/history`,
+				`/sessions/${sessionSegment(sessionId)}/history`,
 				{
 					query: {
 						// Server contract names page cursor `cursor`; mobile passes `before`.
@@ -915,7 +1178,15 @@ export function createCloudClient(deps: CloudClientDeps) {
 			// has_more tied to a non-empty cursor prevents an endless page-1 loop
 			// even if an older server echoes has_more:true alongside "".
 			const hasMore = nextCursor !== null;
-			return { entries, has_more: hasMore, next_cursor: nextCursor };
+			const events = (Array.isArray(record.events) ? record.events : [])
+				.map(asRecord)
+				.filter((item): item is Record<string, unknown> => item !== null);
+			return {
+				entries,
+				has_more: hasMore,
+				next_cursor: nextCursor,
+				events,
+			};
 		},
 
 		createSession: async (
@@ -1012,7 +1283,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 			}
 			const { result } = await request(
 				"POST",
-				`/sessions/${encodeURIComponent(sessionId)}/steer`,
+				`/sessions/${sessionSegment(sessionId)}/steer`,
 				{
 					body: { text: input.text, request_id: input.request_id },
 					signal: options.signal,
@@ -1035,7 +1306,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 		): Promise<{ status: string }> => {
 			const { result } = await request(
 				"POST",
-				`/sessions/${encodeURIComponent(sessionId)}/wake`,
+				`/sessions/${sessionSegment(sessionId)}/wake`,
 				{ body: {}, signal: options.signal },
 			);
 			const record = asRecord(result);
@@ -1052,7 +1323,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 		): Promise<{ status: string }> => {
 			const { result } = await request(
 				"POST",
-				`/sessions/${encodeURIComponent(sessionId)}/stop`,
+				`/sessions/${sessionSegment(sessionId)}/stop`,
 				{ body: { mode }, signal: options.signal },
 			);
 			const record = asRecord(result);
@@ -1073,7 +1344,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 		): Promise<CloudSessionSummary> => {
 			const { result } = await request(
 				"PATCH",
-				`/sessions/${encodeURIComponent(sessionId)}`,
+				`/sessions/${sessionSegment(sessionId)}`,
 				{ body: patch, signal: options.signal },
 			);
 			const record = asRecord(result);
@@ -1090,13 +1361,13 @@ export function createCloudClient(deps: CloudClientDeps) {
 			sessionId: string,
 			options: { signal?: AbortSignal } = {},
 		): Promise<{ status: string }> => {
-			await request("PATCH", `/sessions/${encodeURIComponent(sessionId)}`, {
+			await request("PATCH", `/sessions/${sessionSegment(sessionId)}`, {
 				body: { compute_mode: "fast" },
 				signal: options.signal,
 			});
 			const { result } = await request(
 				"POST",
-				`/sessions/${encodeURIComponent(sessionId)}/wake`,
+				`/sessions/${sessionSegment(sessionId)}/wake`,
 				{ body: {}, signal: options.signal },
 			);
 			const record = asRecord(result);
@@ -1116,11 +1387,12 @@ export function createCloudClient(deps: CloudClientDeps) {
 			size?: number;
 			sha256?: string;
 		}> => {
+			const normalized = validateCloudUpload(input);
 			const { result } = await request(
 				"POST",
-				`/sessions/${encodeURIComponent(sessionId)}/files/upload`,
+				`/sessions/${sessionSegment(sessionId)}/files/upload`,
 				{
-					body: { path: input.path, content_base64: input.content_base64 },
+					body: normalized,
 					signal: options.signal,
 				},
 			);
@@ -1141,7 +1413,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 		): Promise<{ deleted: boolean }> => {
 			const { result } = await request(
 				"DELETE",
-				`/sessions/${encodeURIComponent(sessionId)}`,
+				`/sessions/${sessionSegment(sessionId)}`,
 				{ signal: options.signal },
 			);
 			const record = asRecord(result);
@@ -1154,8 +1426,12 @@ export function createCloudClient(deps: CloudClientDeps) {
 		): Promise<{ selector: string; label: string }[]> => {
 			const fetchImpl = deps.fetchImpl ?? globalThis.fetch?.bind(globalThis);
 			if (!fetchImpl) return [];
+			const modelsUrl = assertAllowedCloudUrl(
+				`${base}/v1/models`,
+				deps,
+			).toString();
 			const run = async (token: string) =>
-				fetchImpl(`${base}/v1/models`, {
+				fetchImpl(modelsUrl, {
 					method: "GET",
 					headers: {
 						accept: "application/json",
@@ -1164,6 +1440,14 @@ export function createCloudClient(deps: CloudClientDeps) {
 					credentials: "omit",
 					redirect: "manual",
 					signal: options.signal,
+				}).then((res) => {
+					if (isRedirectResponse(res)) {
+						throw new CloudError({
+							kind: "transport",
+							status: res.status || null,
+						});
+					}
+					return res;
 				});
 			const token = await deps.accessToken();
 			if (!token) return [];
@@ -1208,7 +1492,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 		): Promise<CloudByteStream> =>
 			openCloudByteStream(
 				deps,
-				`${RADIENT_CLOUD_PATH}/sessions/${encodeURIComponent(sessionId)}/stream`,
+				`${RADIENT_CLOUD_PATH}/sessions/${sessionSegment(sessionId)}/stream`,
 				options,
 			),
 	};
