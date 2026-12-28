@@ -404,14 +404,8 @@ export const ListRow = ({
 				 *  Urdu put the postposition after it), and a translator can only
 				 *  move the placeholder in a sentence they can see whole. The name
 				 *  itself is the reader's own and passes through untranslated. */}
-				{remote.statusLabel !== undefined
-					? t("mobile.sidebar.row_label.join", {
-							first: remote.statusLabel,
-							second: t("mobile.sidebar.row.on_device", {
-								device: remote.device,
-							}),
-						})
-					: t("mobile.sidebar.row.on_device", { device: remote.device })}
+				{remote.statusLabel !== undefined ? `${remote.statusLabel} · ` : ""}
+				{t("mobile.sidebar.row.on_device", { device: remote.device })}
 			</Text>
 		) : meta.cwd || meta.model ? (
 			<View

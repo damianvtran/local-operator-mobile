@@ -2486,19 +2486,21 @@ function Session() {
 					 *  pinned working line), so the header no longer ticks: the
 					 *  subtitle is a plain string of the health state. */
 					subtitle={
-						health === null
-							? undefined
-							: headerSubtitle({
-									health,
-									/* The composer's own reading (`turnRunning`), so the
-									 *  header never says Working while a send mints a prompt. */
-									working: runtime.streaming,
-									waiting: pending !== null,
-									/* A remote conversation names its owner beside the state
-									 *  (D1/U1): a deep link or notification otherwise gives no
-									 *  hint that a steer runs on another computer. */
-									owner: isCloudRoute ? cloudOwnerLabel : ownerLabel,
-								})
+						isCloudRoute
+							? (cloudOwnerLabel ?? undefined)
+							: health === null
+								? undefined
+								: headerSubtitle({
+										health,
+										/* The composer's own reading (`turnRunning`), so the
+										 *  header never says Working while a send mints a prompt. */
+										working: runtime.streaming,
+										waiting: pending !== null,
+										/* A remote conversation names its owner beside the state
+										 *  (D1/U1): a deep link or notification otherwise gives no
+										 *  hint that a steer runs on another computer. */
+										owner: ownerLabel,
+									})
 					}
 					/* The sheet's "where is this running" sentence must name the
 					 *  owner for a remote conversation, never "your computer" (U1). */

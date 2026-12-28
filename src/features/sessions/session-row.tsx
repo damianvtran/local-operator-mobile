@@ -5,6 +5,7 @@ import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { AgentListRow } from "@/features/agent-avatar/agent-avatar-view";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
 import {
+	bareCloudSessionId,
 	cloudStatusOf,
 	isCloudListRow,
 } from "@/features/cloud-session/cloud-row-model";
@@ -39,6 +40,8 @@ export type SessionRowProps = {
 	 *  no relative time, because "running" already is its time. */
 	section: string;
 	selected: boolean;
+	/** Current open session route id — highlights matching cloud rows by bare cloud id. */
+	selectedSessionId?: string;
 	/** The pane's minute clock, so relative times age without a frame. */
 	now: number;
 	/** The clock the row's time reads — the drawer's own `basis`, so the label
@@ -103,7 +106,8 @@ export const SessionRow = memo(function SessionRow({
 	session,
 	ephemeral = false,
 	section,
-	selected,
+	selected: selectedProp,
+	selectedSessionId,
 	now,
 	basis = "active",
 	reserveLeading,
@@ -166,6 +170,11 @@ export const SessionRow = memo(function SessionRow({
 			</Text>
 		);
 	const tags = tagged ? tagAnnouncement(session.tags ?? []) : undefined;
+	const selected =
+		selectedProp ||
+		(selectedSessionId !== undefined &&
+			isCloudListRow(session) &&
+			bareCloudSessionId(session.session_id) === selectedSessionId);
 	return (
 		<AgentListRow
 			selected={selected}

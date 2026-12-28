@@ -836,13 +836,15 @@ export default function Home({
 
 	// Radient Pass `/v1/models` for cloud Home model chip + picker (B1, M2).
 	useEffect(() => {
-		if (!radientSignedIn || !cloudAvailable) {
-			setCloudModels([]);
-			setCloudModelsRead("loading");
+		// Lazy on cloud drafts only: fetching `/v1/models` on local Home would fire
+		// an async setState later that breaks Home's zero-rerender-on-stream invariant.
+		if (!cloudTargetIsCloud || !radientSignedIn || !cloudAvailable) {
+			setCloudModels((prev) => (prev.length === 0 ? prev : []));
+			setCloudModelsRead((prev) => (prev === "loading" ? prev : "loading"));
 			return;
 		}
 		let cancelled = false;
-		setCloudModelsRead("loading");
+		setCloudModelsRead((prev) => (prev === "loading" ? prev : "loading"));
 		void cloudClientRef.current.listModels().then(
 			(rows) => {
 				if (cancelled) return;
@@ -868,7 +870,7 @@ export default function Home({
 		return () => {
 			cancelled = true;
 		};
-	}, [radientSignedIn, cloudAvailable]);
+	}, [cloudTargetIsCloud, radientSignedIn, cloudAvailable]);
 
 	// Fenced account cloud summaries on Home's work list (M8, M4).
 	const homeCloudAccountId =
@@ -2225,55 +2227,55 @@ export default function Home({
 					</View>
 				) : null}
 			</ScrollView>
-			<DrawerSwipeClaim>
-				{cloudTargetIsCloud ? (
-					<View
-						className="flex-row flex-wrap items-center gap-2 px-4 pb-2"
-						testID={SURFACE.cloudHomeControls}
+			{cloudTargetIsCloud ? (
+				<View
+					className="flex-row flex-wrap items-center gap-2 px-4 pb-2"
+					testID={SURFACE.cloudHomeControls}
+				>
+					<Pressable
+						accessibilityRole={ROLE.button}
+						accessibilityLabel={
+							cloudRepoUrl !== ""
+								? t("mobile.sidebar.row_label.join", {
+										first: t("mobile.cloud_session.workspace.label"),
+										second: cloudRepoUrl.split("/").slice(-2).join("/"),
+									})
+								: t("mobile.cloud_session.workspace.label")
+						}
+						onPress={() => setCloudWorkspaceOpen(true)}
+						testID={CONTROL.cloudHomeWorkspaceChip}
+						style={{ minHeight: TOUCH_FLOOR }}
+						className="flex-row items-center gap-1.5 rounded-md border border-border-control px-3 py-1"
 					>
-						<Pressable
-							accessibilityRole={ROLE.button}
-							accessibilityLabel={
-								cloudRepoUrl !== ""
-									? t("mobile.sidebar.row_label.join", {
-											first: t("mobile.cloud_session.workspace.label"),
-											second: cloudRepoUrl.split("/").slice(-2).join("/"),
-										})
-									: t("mobile.cloud_session.workspace.label")
-							}
-							onPress={() => setCloudWorkspaceOpen(true)}
-							testID={CONTROL.cloudHomeWorkspaceChip}
-							style={{ minHeight: TOUCH_FLOOR }}
-							className="flex-row items-center gap-1.5 rounded-md border border-border-control px-3 py-1"
-						>
-							<Cloud size={16} color={cloudChipInk} aria-hidden />
-							<Text className="text-body-sm text-ink">
-								{t("mobile.cloud_session.workspace.label")}
-							</Text>
-							<ChevronDown size={14} color={cloudChipInk} aria-hidden />
-						</Pressable>
-						<Pressable
-							accessibilityRole={ROLE.button}
-							accessibilityLabel={
-								cloudTarget.computeMode === "cheap"
-									? t("mobile.cloud_session.tier.cheaper_title")
-									: t("mobile.cloud_session.tier.faster_title")
-							}
-							onPress={() => setCloudSpeedOpen(true)}
-							testID={CONTROL.cloudHomeSpeedChip}
-							style={{ minHeight: TOUCH_FLOOR }}
-							className="flex-row items-center gap-1.5 rounded-md border border-border-control px-3 py-1"
-						>
-							<Gauge size={16} color={cloudChipInk} aria-hidden />
-							<Text className="text-body-sm text-ink">
-								{cloudTarget.computeMode === "cheap"
-									? t("mobile.cloud_session.tier.cheaper_title")
-									: t("mobile.cloud_session.tier.faster_title")}
-							</Text>
-							<ChevronDown size={14} color={cloudChipInk} aria-hidden />
-						</Pressable>
-					</View>
-				) : null}
+						<Cloud size={16} color={cloudChipInk} aria-hidden />
+						<Text className="text-body-sm text-ink">
+							{t("mobile.cloud_session.workspace.label")}
+						</Text>
+						<ChevronDown size={14} color={cloudChipInk} aria-hidden />
+					</Pressable>
+					<Pressable
+						accessibilityRole={ROLE.button}
+						accessibilityLabel={
+							cloudTarget.computeMode === "cheap"
+								? t("mobile.cloud_session.tier.cheaper_title")
+								: t("mobile.cloud_session.tier.faster_title")
+						}
+						onPress={() => setCloudSpeedOpen(true)}
+						testID={CONTROL.cloudHomeSpeedChip}
+						style={{ minHeight: TOUCH_FLOOR }}
+						className="flex-row items-center gap-1.5 rounded-md border border-border-control px-3 py-1"
+					>
+						<Gauge size={16} color={cloudChipInk} aria-hidden />
+						<Text className="text-body-sm text-ink">
+							{cloudTarget.computeMode === "cheap"
+								? t("mobile.cloud_session.tier.cheaper_title")
+								: t("mobile.cloud_session.tier.faster_title")}
+						</Text>
+						<ChevronDown size={14} color={cloudChipInk} aria-hidden />
+					</Pressable>
+				</View>
+			) : null}
+			<DrawerSwipeClaim>
 				<Composer
 					testID={SURFACE.homeComposer}
 					glass={chromeGlass}

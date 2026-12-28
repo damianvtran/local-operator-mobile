@@ -1129,11 +1129,8 @@ export const ConversationsPane = ({
 				<SessionRow
 					session={item.session}
 					section={item.section}
-					selected={
-						(isCloudListRow(item.session)
-							? bareCloudSessionId(item.session.session_id)
-							: item.session.session_id) === currentSessionId
-					}
+					selected={item.session.session_id === currentSessionId}
+					selectedSessionId={currentSessionId}
 					now={now}
 					basis={sidebarView.basis}
 					reserveLeading={anyRowPictured}

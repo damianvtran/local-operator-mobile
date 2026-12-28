@@ -306,7 +306,13 @@ const BIDI_RE = /[\u202a-\u202e\u2066-\u2069]/;
 
 describe("mobile i18n copy deck 7.4 integrity across all 12 locales", () => {
 	const enCs = JSON.parse(
-		readFileSync("src/i18n/catalogues/en/mobile.cloud_session.json", "utf8"),
+		readFileSync(
+			new URL(
+				"../../i18n/catalogues/en/mobile.cloud_session.json",
+				import.meta.url,
+			),
+			"utf8",
+		),
 	) as Record<string, string>;
 
 	it("contains all 78 mobile.cloud_session keys (72 RFC §7.4 + 6 reviewer-mandated mirror keys) with unique English values and copy-safe", () => {
@@ -354,7 +360,7 @@ describe("mobile i18n copy deck 7.4 integrity across all 12 locales", () => {
 
 	it("leaves mobile.home.json, connect_disabled_reason and no_route_* untouched, and updates ONLY the 3 in-place keys", () => {
 		const home = readFileSync(
-			"src/i18n/catalogues/en/mobile.home.json",
+			new URL("../../i18n/catalogues/en/mobile.home.json", import.meta.url),
 			"utf8",
 		);
 		const homeObj = JSON.parse(home) as Record<string, string>;
@@ -362,7 +368,13 @@ describe("mobile i18n copy deck 7.4 integrity across all 12 locales", () => {
 			"Connect a computer to send.",
 		);
 		const sb = JSON.parse(
-			readFileSync("src/i18n/catalogues/en/mobile.sidebar.json", "utf8"),
+			readFileSync(
+				new URL(
+					"../../i18n/catalogues/en/mobile.sidebar.json",
+					import.meta.url,
+				),
+				"utf8",
+			),
 		) as Record<string, string>;
 		expect(sb["mobile.sidebar.empty.no_route_headline"]).toBe(
 			"No computer is connected yet.",
@@ -380,7 +392,10 @@ describe("mobile i18n copy deck 7.4 integrity across all 12 locales", () => {
 			"A session is one conversation. Start one and it will appear here.",
 		);
 		const sg = JSON.parse(
-			readFileSync("src/i18n/catalogues/en/mobile.signin.json", "utf8"),
+			readFileSync(
+				new URL("../../i18n/catalogues/en/mobile.signin.json", import.meta.url),
+				"utf8",
+			),
 		) as Record<string, string>;
 		expect(sg["mobile.signin.welcome.headline"]).toBe(
 			"Your agent on your computer, or in Radient Cloud",
