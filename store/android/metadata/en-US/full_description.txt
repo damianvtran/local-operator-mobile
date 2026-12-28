@@ -28,8 +28,8 @@ The agents run on your computer, with your files and your tools. Your project st
 WHAT TRAVELS TO THE PHONE
 This app is a client for the relay, so the session's transcript does travel to your phone through the tunnel you chose. That includes what the agent writes and what its tools return. On a Radient tunnel the traffic passes through Radient's edge on the way to your computer; on a tunnel you run yourself, it goes only where you pointed it.
 
-FREE AND OPEN SOURCE
-This app is MIT licensed, and so is the Local Operator agent it talks to. You can read the code, build it yourself, or run it from a tunnel you control.
+FREE AND SOURCE-AVAILABLE
+This app is source-available under the MIT + No Capture License (MITNC-1.1), and so is the Local Operator agent it talks to. You can read the code, build it yourself, or run it from a tunnel you control.
 
 REQUIREMENTS
 - A computer running Local Operator (macOS, Windows or Linux).

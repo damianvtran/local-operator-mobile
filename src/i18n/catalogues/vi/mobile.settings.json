@@ -27,7 +27,7 @@
 	"mobile.settings.connection.use": "Dùng",
 	"mobile.settings.connection.refresh": "Làm mới",
 	"mobile.settings.about.version": "Phiên bản",
-	"mobile.settings.about.blurb": "Local Operator là phần mềm mã nguồn mở (MIT). Các phiên tác nhân kết nối với máy chủ chuyển tiếp của bạn. Tin nhắn Team Bridge và việc đăng ký nhận thông báo kết nối trực tiếp với Radient.",
+	"mobile.settings.about.blurb": "Local Operator là phần mềm có mã nguồn công khai theo giấy phép MIT + No Capture License (MITNC-1.1). Các phiên tác nhân kết nối với máy chủ chuyển tiếp của bạn. Tin nhắn Team Bridge và việc đăng ký nhận thông báo kết nối trực tiếp với Radient.",
 	"mobile.settings.account.delete": "Xóa tài khoản Radient của tôi",
 	"mobile.settings.account.delete_help": "Việc xóa tài khoản được thực hiện trong Radient Console trên trình duyệt — ứng dụng này không thể xóa giúp bạn. Thao tác này xóa tài khoản và mọi đường hầm thuộc tài khoản đó. Các phiên trên máy tính không bị ảnh hưởng.",
 	"mobile.settings.sign_out.title": "Đăng xuất?",

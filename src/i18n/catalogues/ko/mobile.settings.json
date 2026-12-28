@@ -27,7 +27,7 @@
 	"mobile.settings.connection.use": "사용",
 	"mobile.settings.connection.refresh": "새로고침",
 	"mobile.settings.about.version": "버전",
-	"mobile.settings.about.blurb": "Local Operator 앱은 오픈 소스(MIT)예요. 에이전트 세션은 내 중계에 연결돼요. Team Bridge 메시지와 알림 등록은 Radient에 직접 연결돼요.",
+	"mobile.settings.about.blurb": "Local Operator 앱은 MIT + No Capture License (MITNC-1.1) 라이선스 아래 소스가 공개돼 있어요. 에이전트 세션은 내 중계에 연결돼요. Team Bridge 메시지와 알림 등록은 Radient에 직접 연결돼요.",
 	"mobile.settings.account.delete": "내 Radient 계정 삭제",
 	"mobile.settings.account.delete_help": "계정 삭제는 브라우저의 Radient Console에서 진행해요. 이 앱에서는 삭제할 수 없어요. 계정과 계정에 연결된 모든 터널이 삭제돼요. 컴퓨터의 세션은 영향을 받지 않아요.",
 	"mobile.settings.sign_out.title": "로그아웃할까요?",

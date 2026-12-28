@@ -27,7 +27,7 @@
 	"mobile.settings.connection.use": "استخدام",
 	"mobile.settings.connection.refresh": "تحديث",
 	"mobile.settings.about.version": "الإصدار",
-	"mobile.settings.about.blurb": "Local Operator مفتوح المصدر (MIT). تتصل جلسات الوكلاء بالمرحّل الخاص بك. وتتصل رسائل Team Bridge وتسجيل الإشعارات مباشرة مع Radient.",
+	"mobile.settings.about.blurb": "Local Operator متاح المصدر بموجب رخصة MIT + No Capture License (MITNC-1.1). تتصل جلسات الوكلاء بالمرحّل الخاص بك. وتتصل رسائل Team Bridge وتسجيل الإشعارات مباشرة مع Radient.",
 	"mobile.settings.account.delete": "حذف حسابي في Radient",
 	"mobile.settings.account.delete_help": "يتم حذف الحساب في Radient Console عبر المتصفح، ولا يمكن لهذا التطبيق إجراؤه نيابةً عنك. يؤدي ذلك إلى حذف الحساب وكل نفق مرتبط به. أما الجلسات على جهاز الكمبيوتر فلا تتأثر.",
 	"mobile.settings.sign_out.title": "تسجيل الخروج؟",

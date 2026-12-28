@@ -31,7 +31,7 @@ an individual. Guideline 5.1.1(ix) says apps in highly regulated fields "should
 be submitted by a legal entity"; a remote-control client that reaches a user's
 own computer and a paid tunnel service is not in that list, but an
 organization account is what a downstream DSA trader declaration, a Google Play
-organization account, and the MIT-licensed product's public identity all point
+organization account, and the source-available product's public identity all point
 at anyway. It also needs the D-U-N-S number, which is the long pole (up to 30
 days).
 

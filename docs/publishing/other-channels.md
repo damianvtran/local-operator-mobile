@@ -67,9 +67,9 @@ cheapest automated evidence available before submission.
 
 ## 3. GitHub Releases (APK) and Obtainium
 
-This repository is MIT-licensed and public, so a signed APK attached to a GitHub
-Release is a legitimate distribution channel — and the one that needs no store,
-no review, no account, and no revenue share.
+This repository is source-available under MITNC-1.1 and public, so a signed APK
+attached to a GitHub Release is a legitimate distribution channel — and the one
+that needs no store, no review, no account, and no revenue share.
 
 **How users keep it updated.** [Obtainium](https://github.com/ImranR98/Obtainium)
 (20.1k stars, read 2026-09-29) installs and updates apps straight from their
@@ -114,8 +114,9 @@ build.
 ## 4. F-Droid
 
 F-Droid is the canonical alternative store for free software on Android, and
-this app's licence (MIT) is not the obstacle. Its **Inclusion Policy**
-(<https://f-droid.org/en/docs/Inclusion_Policy/>, read 2026-09-29>) is.
+this app's licence (source-available under MITNC-1.1, not an OSI open-source
+licence) is now the first thing to check. Its **Inclusion Policy**
+(<https://f-droid.org/en/docs/Inclusion_Policy/>, read 2026-09-29>) is the second.
 
 What we satisfy already: FOSS-only applies to our code; a distinct application ID
 from a domain we own is advised and we would do it; the app is actively
@@ -130,7 +131,7 @@ What we would have to clear:
 | "must not download additional executable binary files (e.g. add-ons, auto-updates, etc.) without explicit user consent", where consent must be opt-in and must explain that the user is bypassing F-Droid's checks | The app **never** does this: it is a client, not a runtime that fetches code to execute. The *desktop* app writes its own tools, but that runs on the user's computer and is not shipped in this binary | **Satisfiable** |
 | "Applications should provide native features and enhancements when it wraps a website" | The app renders the relay's structured API natively rather than wrapping the existing web client — this is also the App Store 4.2 argument | **Satisfiable, and worth documenting for both reviewers** |
 | "The App should be useful to end users. Demo applications shouldn't be included" | It is useless without a computer running `lop`, which is the same fact as the App Store's demo-mode problem | **Not a blocker, but the description must say so** |
-| Anti-Feature: **Non-Free Network Services** — "promotes or depends entirely on a proprietary network service" | The Radient tunnel is a proprietary hosted service. But the app also takes **any self-hosted tunnel or URL plus the relay password**, and the relay itself is MIT | **Likely labelled, not excluded** |
+| Anti-Feature: **Non-Free Network Services** — "promotes or depends entirely on a proprietary network service" | The Radient tunnel is a proprietary hosted service. But the app also takes **any self-hosted tunnel or URL plus the relay password**, and the relay itself is source-available under MITNC-1.1 | **Likely labelled, not excluded** |
 | Anti-Feature: **Tethered Network Services** — "would not be applied if there is a simple configuration option that allows pointing the app to a running instance of an alternative, publicly available, self-hostable server solution" | That exemption is written for exactly this architecture | **Not applied** |
 
 **Reproducible builds** (<https://f-droid.org/en/docs/Reproducible_Builds/>,

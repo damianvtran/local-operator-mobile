@@ -27,7 +27,7 @@
 	"mobile.settings.connection.use": "Выбрать",
 	"mobile.settings.connection.refresh": "Обновить",
 	"mobile.settings.about.version": "Версия",
-	"mobile.settings.about.blurb": "Local Operator — приложение с открытым исходным кодом (MIT). Сессии агентов подключаются к вашему ретранслятору. Сообщения Team Bridge и регистрация уведомлений отправляются напрямую в Radient.",
+	"mobile.settings.about.blurb": "Исходный код Local Operator доступен по лицензии MIT + No Capture License (MITNC-1.1). Сессии агентов подключаются к вашему ретранслятору. Сообщения Team Bridge и регистрация уведомлений отправляются напрямую в Radient.",
 	"mobile.settings.account.delete": "Удалить мой аккаунт Radient",
 	"mobile.settings.account.delete_help": "Аккаунт удаляется в Radient Console (в браузере) — приложение не может сделать это за вас. Удаляются аккаунт и все его туннели. Сессии на компьютере не затрагиваются.",
 	"mobile.settings.sign_out.title": "Выйти?",

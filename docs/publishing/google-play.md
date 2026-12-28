@@ -27,7 +27,7 @@ monetizes, the full address is shown too.
 
 **Decision for this app:** a **personal** account is the wrong choice twice
 over — it triggers the 12-testers-for-14-days gate in § 2, and it publishes a
-home address on a store listing for a public MIT-licensed product. Use an
+home address on a store listing for a public source-available product. Use an
 **organization** account under Radient Inc. and start the D-U-N-S lookup now; it
 is the longest lead time in this document and it is shared with the Apple
 enrollment in `docs/publishing/apple-app-store.md` § 1.

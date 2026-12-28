@@ -27,7 +27,7 @@
 	"mobile.settings.connection.use": "Usar",
 	"mobile.settings.connection.refresh": "Actualizar",
 	"mobile.settings.about.version": "Versión",
-	"mobile.settings.about.blurb": "Local Operator es de código abierto (MIT). Las sesiones de los agentes se conectan a tu relé. Los mensajes de Team Bridge y el registro de notificaciones se conectan directamente con Radient.",
+	"mobile.settings.about.blurb": "El código fuente de Local Operator está disponible bajo la licencia MIT + No Capture License (MITNC-1.1). Las sesiones de los agentes se conectan a tu relé. Los mensajes de Team Bridge y el registro de notificaciones se conectan directamente con Radient.",
 	"mobile.settings.account.delete": "Eliminar mi cuenta de Radient",
 	"mobile.settings.account.delete_help": "Puedes eliminar tu cuenta desde Radient Console, en el navegador — esta app no puede hacerlo por ti. Al hacerlo, se eliminan la cuenta y todos sus túneles. Las sesiones de tu máquina no se modifican.",
 	"mobile.settings.sign_out.title": "¿Cerrar sesión?",
