@@ -315,21 +315,23 @@ export const seedFitsForm = (input: {
 	dictationHeight?: number;
 	transcriptCollapsed?: boolean;
 }): boolean => {
-	if (input.expanded)
-		return (
-			input.height >=
-			expandedContentFloor(input.floor, input.transcriptCollapsed === true) -
-				SEED_FORM_SLACK_PT
-		);
-	return (
-		input.height <=
-		collapsedContentCeiling({
-			floor: input.floor,
-			scale: input.scale,
-			extrasHeight: input.extrasHeight,
-			dictationHeight: input.dictationHeight,
-		})
-	);
+	const expandedMin =
+		expandedContentFloor(input.floor, input.transcriptCollapsed === true) -
+		SEED_FORM_SLACK_PT;
+	const collapsedMax = collapsedContentCeiling({
+		floor: input.floor,
+		scale: input.scale,
+		extrasHeight: input.extrasHeight,
+		dictationHeight: input.dictationHeight,
+	});
+	/* AT THE LARGEST ACCESSIBILITY TEXT SCALES THE TWO FORMS ARE NO LONGER
+	 *  DISJOINT (review round 2 m1): the resting pill row grows past the card's
+	 *  two-row floor (3.12x: ceiling 93 vs floor 90), so a height cannot tell
+	 *  the forms apart. An uninformative gate accepts both rather than rejecting
+	 *  a legitimate measurement of the mounted form. */
+	if (collapsedMax >= expandedMin) return true;
+	if (input.expanded) return input.height >= expandedMin;
+	return input.height <= collapsedMax;
 };
 
 /**

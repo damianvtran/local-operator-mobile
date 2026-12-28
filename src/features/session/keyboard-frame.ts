@@ -36,7 +36,9 @@ import { keyboardOverlap } from "@/features/session/composer-presentation";
  * `keyboardDidShow` fires on show and again when the IME changes height.
  * `keyboardDidHide` ends it on both. iOS opens from an off-screen frame or
  * `keyboardWillShow`, not from an orphan resize after hide. Only didHide hides
- * a visible keyboard (iOS's hide `willChangeFrame` reports overlap 0 first).
+ * a visible keyboard (iOS's hide `willChangeFrame` reports overlap 0 first) —
+ * and on iOS a didHide that a newer show overtook in the JS event order is
+ * dropped (`iosDidHideIsStale`).
  *
  * One native subscription is shared by all readers and removed with the last
  * of them; the frame resets then, so a remount never starts from a stale one.
@@ -93,17 +95,13 @@ const emit = (next: KeyboardFrame) => {
  * seed uses the default (nothing animates on a seed anyway).
  */
 /**
- * The keyboard's frame as the OS reports it RIGHT NOW, independent of the event
- * store: RN's `Keyboard.isVisible()` / `Keyboard.metrics()` (`undefined` while
- * hidden; the last show's coordinates while visible). `KEYBOARD_HIDDEN` when
- * the platform cannot say.
- *
- * WHY (PR #597 review M1). The composer's deferred hidden-frame reconciliation
- * has to tell a REAL `keyboardDidHide` whose controller `onStart(0)` was lost
- * (the keyboard is gone; the dock must rest) from an OLD `didHide` that a newer
- * show overtook (the keyboard is on screen; the dock must stay lifted). By the
- * time reconciliation runs the event store's `current` is hidden in BOTH cases
- * (it applied the didHide), so the answer has to come from the native module.
+ * The keyboard's frame as React Native's `Keyboard` module mirrors it: its
+ * `isVisible()` / `metrics()` are the last `keyboardDidShow` coordinates
+ * (`undefined` while hidden), i.e. an EVENT MIRROR that a `keyboardDidHide`
+ * clears — not a live query of the OS keyboard. Used to SEED the store when
+ * its first reader subscribes (a reader arriving over an open keyboard,
+ * PR #216 review m2) and nowhere else. `KEYBOARD_HIDDEN` when the platform
+ * cannot say.
  */
 export const keyboardFrameLive = (): KeyboardFrame => {
 	const metrics = Keyboard.isVisible?.() ? Keyboard.metrics?.() : undefined;
@@ -120,6 +118,51 @@ export const keyboardFrameLive = (): KeyboardFrame => {
 	// Off-screen iOS metrics must not seed a visible keyboard on remount.
 	return Platform.OS === "ios" && frame.overlap === 0 ? KEYBOARD_HIDDEN : frame;
 };
+
+/** The iOS keyboard's event sequence since the last `keyboardDidHide`: whether
+ *  a HIDE's `willChangeFrame` (overlap 0) was seen, and whether a VISIBLE will
+ *  frame (overlap > 0) arrived after it. See `iosDidHideIsStale`. */
+export type IosKeyboardSeq = { hideMarked: boolean; shownSinceHide: boolean };
+
+export const IOS_KEYBOARD_SEQ_IDLE: IosKeyboardSeq = {
+	hideMarked: false,
+	shownSinceHide: false,
+};
+
+/** Fold one ACCEPTED iOS will frame (its computed overlap) into the sequence. */
+export const iosKeyboardSeqAfterFrame = (
+	seq: IosKeyboardSeq,
+	overlap: number,
+): IosKeyboardSeq => {
+	if (overlap === 0) return { hideMarked: true, shownSinceHide: false };
+	if (!seq.hideMarked || seq.shownSinceHide) return seq;
+	return { hideMarked: true, shownSinceHide: true };
+};
+
+/**
+ * Whether a `keyboardDidHide` arriving NOW belongs to an OLDER hide that a
+ * newer show overtook (PR #597 review M1; review R3, PR #449).
+ *
+ * WHY THE STORE, NOT A KEYBOARD QUERY. RN delivers the keyboard notifications
+ * on the JS thread per event name, so an old hide's `didHide` can land AFTER
+ * the newer show's frames. Neither RN's `Keyboard.isVisible()`/`metrics()` nor
+ * react-native-keyboard-controller's controller state can arbitrate: RN
+ * mirrors those flags from `keyboardDidShow`/`keyboardDidHide`, so the very
+ * `didHide` in question clears them. The store's own event sequence is the one
+ * witness that survives: a hide's `willChangeFrame` reports overlap 0, and a
+ * visible will frame that arrived after it and before this `didHide` can only
+ * belong to a NEWER keyboard. That `didHide` is consumed and does NOT emit
+ * `KEYBOARD_HIDDEN` — the keyboard on screen stays lifted.
+ *
+ * A `didHide` with no marker (its hide `willChangeFrame` was lost) or with no
+ * newer visible frame is believed, as before; the sequence resets on every
+ * `didHide`.
+ */
+export const iosDidHideIsStale = (seq: IosKeyboardSeq): boolean =>
+	seq.hideMarked && seq.shownSinceHide;
+
+/** The live sequence of the one native subscription (`subscribeKeyboardFrame`). */
+let iosSeq: IosKeyboardSeq = IOS_KEYBOARD_SEQ_IDLE;
 
 const handleIOSFrame = (event: KeyboardEvent, showing = false) => {
 	if ("isEventFromThisApp" in event && !event.isEventFromThisApp) return;
@@ -138,6 +181,7 @@ const handleIOSFrame = (event: KeyboardEvent, showing = false) => {
 		)
 			return;
 	}
+	iosSeq = iosKeyboardSeqAfterFrame(iosSeq, next.overlap);
 	emit(next);
 };
 
@@ -150,9 +194,17 @@ export const subscribeKeyboardFrame = (listener: Listener): (() => void) => {
 	listeners.add(listener);
 	if (native === null && Platform.OS !== "web") {
 		current = keyboardFrameLive();
-		const hide = Keyboard.addListener("keyboardDidHide", () =>
-			emit(KEYBOARD_HIDDEN),
-		);
+		iosSeq = IOS_KEYBOARD_SEQ_IDLE;
+		const hide = Keyboard.addListener("keyboardDidHide", () => {
+			/* AN OLD HIDE'S didHide AFTER A NEWER SHOW'S FRAMES (PR #597 review
+			 *  M1): consumed, not believed — the keyboard on screen stays. */
+			if (Platform.OS === "ios" && iosDidHideIsStale(iosSeq)) {
+				iosSeq = IOS_KEYBOARD_SEQ_IDLE;
+				return;
+			}
+			iosSeq = IOS_KEYBOARD_SEQ_IDLE;
+			emit(KEYBOARD_HIDDEN);
+		});
 		native =
 			Platform.OS === "ios"
 				? [
@@ -180,6 +232,7 @@ export const subscribeKeyboardFrame = (listener: Listener): (() => void) => {
 		if (listeners.size > 0 || native === null) return;
 		for (const sub of native) sub.remove();
 		native = null;
+		iosSeq = IOS_KEYBOARD_SEQ_IDLE;
 		current = KEYBOARD_HIDDEN;
 	};
 };

@@ -267,7 +267,7 @@ describe("round 5 — regressions that fail if the fix is reverted", () => {
 		 *  both ends are floored by the record's painted sums. */
 		expect(SRC).toContain("seedFitsForm({");
 		expect(SRC).toContain("composerShellEnds(");
-		expect(SRC).toContain("expanded: presentation.expanded,");
+		expect(SRC).toContain("if (!gateOpen(height, presentation.expanded)) {");
 		expect(SRC).not.toContain("seedsAfterFlip");
 		expect(SRC).not.toMatch(/Math\.max\(seededBase, collapsedSeed/);
 	});

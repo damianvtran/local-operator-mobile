@@ -165,6 +165,50 @@ describe("subscribeKeyboardFrame", () => {
 		}
 	});
 
+	/* PR #597 review round 2 M1: RN delivers keyboard notifications on the JS
+	 *  thread per event name, so an OLD hide's didHide can land AFTER a newer
+	 *  show's frames. RN's Keyboard.isVisible()/metrics() mirror that didHide,
+	 *  so the store's own event sequence must arbitrate: a hide marker (overlap
+	 *  0) followed by a visible will frame makes the later didHide the OLD
+	 *  hide's — consumed, NOT emitted. */
+	it("iOS: a stale didHide that arrives LAST, after a newer show's frames, does not hide the keyboard", () => {
+		native.os = "ios";
+		native.window = 844;
+		const seen: number[] = [];
+		const off = subscribeKeyboardFrame((f) => seen.push(f.overlap));
+		const change = (screenY: number) =>
+			native.listeners.get("keyboardWillChangeFrame")?.({
+				...frame(screenY, 316),
+				isEventFromThisApp: true,
+			});
+		try {
+			change(528); // the first show: overlap 316
+			expect(seen).toEqual([316]);
+			change(844); // its hide's will-frame: overlap 0 (keeps visible)
+			expect(seen).toEqual([316, 0]);
+			change(528); // the NEWER show overtook it: overlap 316
+			expect(seen).toEqual([316, 0, 316]);
+			// The old hide's didHide lands last, with nothing following.
+			native.listeners.get("keyboardDidHide")?.({});
+			expect(keyboardFrameNow()).toMatchObject({ visible: true, overlap: 316 });
+			expect(seen).toEqual([316, 0, 316]);
+			// The sequence reset on that didHide: a genuine hide (its own
+			// will-frame, then its didHide) still hides the keyboard.
+			change(844);
+			native.listeners.get("keyboardDidHide")?.({});
+			expect(keyboardFrameNow()).toBe(KEYBOARD_HIDDEN);
+			expect(seen.at(-1)).toBe(0);
+			// And a didHide with NO hide marker (its will-frame lost) is still
+			// believed — the original unpaired-hide direction.
+			change(528);
+			expect(keyboardFrameNow().overlap).toBe(316);
+			native.listeners.get("keyboardDidHide")?.({});
+			expect(keyboardFrameNow()).toBe(KEYBOARD_HIDDEN);
+		} finally {
+			off();
+		}
+	});
+
 	/* The device-only half (A4): the composer must measure again when its lift
 	 *  LANDS, tag the box with the offset it had reached, and re-measure on a
 	 *  height change while the keyboard is up. Pinned at the source because the

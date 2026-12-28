@@ -39,6 +39,7 @@ import {
 	PILL_ELLIPSIS_CUE_PT,
 	pillShowsEllipsis,
 	pillShowsPlaceholder,
+	SEED_FORM_SLACK_PT,
 	seedFitsForm,
 	seedFor,
 	shrunkWhileHeld,
@@ -1222,6 +1223,36 @@ describe("a measured content block can only seed the form that is mounted (PR #5
 				transcriptCollapsed: true,
 			}),
 		).toBe(true);
+	});
+
+	it("stops discriminating where the two bounds meet at the largest text scales (PR #597 m1)", () => {
+		/* 24 * 3.12 + 16 = 90.88 -> 91 pt pill row + 2 pt slack = 93, at or over
+		 *  the card's two-row floor (92 - 2 = 90): a height can no longer tell
+		 *  the forms apart, so the gate accepts rather than rejecting a
+		 *  legitimate measurement of the mounted form. */
+		expect(
+			collapsedContentCeiling({ floor: 44, scale: 3.12, extrasHeight: 0 }),
+		).toBe(93);
+		expect(expandedContentFloor(44) - SEED_FORM_SLACK_PT).toBe(90);
+		expect(
+			seedFitsForm({ expanded: true, height: 56, floor: 44, scale: 3.12 }),
+		).toBe(true);
+		expect(
+			seedFitsForm({
+				expanded: false,
+				height: 91,
+				floor: 44,
+				scale: 3.12,
+				extrasHeight: 0,
+			}),
+		).toBe(true);
+		/* Below the overlap the bounds still discriminate. */
+		expect(
+			collapsedContentCeiling({ floor: 44, scale: 2, extrasHeight: 0 }),
+		).toBe(66);
+		expect(
+			seedFitsForm({ expanded: true, height: 56, floor: 44, scale: 2 }),
+		).toBe(false);
 	});
 
 	it("rejects the exact stale-delivery ordering head 88a6af70 accepted", () => {
