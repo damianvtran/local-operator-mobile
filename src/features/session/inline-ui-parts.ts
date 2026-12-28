@@ -55,6 +55,17 @@ type Spreadsheet = {
 	columns: string[];
 	rows: (string | number | null)[][];
 };
+export type TimelineEvent = {
+	date: string;
+	label: string;
+	description?: string;
+};
+export type Timeline = {
+	type: "timeline";
+	title: string;
+	events: TimelineEvent[];
+	highlight?: string[];
+};
 export type InlineUi =
 	| CategoryChart
 	| Scatter
@@ -63,7 +74,8 @@ export type InlineUi =
 	| Heatmap
 	| InlineSeries
 	| InlineReply
-	| InlineImageGrid;
+	| InlineImageGrid
+	| Timeline;
 
 export function isInlineReply(ui: InlineUi): ui is InlineReply {
 	return ui.type === "actions" || ui.type === "preferences";
@@ -82,11 +94,80 @@ const isText = (value: unknown): value is string =>
 const isLabel = (value: unknown): value is string =>
 	isText(value) && value.trim().length > 0;
 
+// Closed v1 timeline schema shared with core, Desktop and phone web: length caps
+// apply to the RAW UTF-16 string while the emitted payload is trimmed, except
+// `highlight` whose 64-unit cap is checked AFTER trimming.
+const TIMELINE_TOP_KEYS = new Set(["type", "title", "events", "highlight"]);
+const TIMELINE_EVENT_KEYS = new Set(["date", "label", "description"]);
+const MAX_TIMELINE_HIGHLIGHTS = 8;
+
+const isShortTimelineField = (value: unknown): value is string =>
+	typeof value === "string" && value.length <= 64 && value.trim().length > 0;
+
+function decodeTimeline(record: Record<string, unknown>): Timeline | null {
+	if (!Object.keys(record).every((key) => TIMELINE_TOP_KEYS.has(key))) {
+		return null;
+	}
+	const { title, events, highlight } = record;
+	if (!isLabel(title)) return null;
+	if (!Array.isArray(events) || events.length < 1 || events.length > MAX_ROWS) {
+		return null;
+	}
+	const decodedEvents: TimelineEvent[] = [];
+	for (const item of events) {
+		if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+		const entry = item as Record<string, unknown>;
+		if (!Object.keys(entry).every((key) => TIMELINE_EVENT_KEYS.has(key))) {
+			return null;
+		}
+		const { date, label, description } = entry;
+		if (!isShortTimelineField(date) || !isShortTimelineField(label)) {
+			return null;
+		}
+		if (
+			Object.hasOwn(entry, "description") &&
+			(typeof description !== "string" || description.length > 256)
+		) {
+			return null;
+		}
+		const trimmedDescription =
+			typeof description === "string" ? description.trim() : "";
+		decodedEvents.push({
+			date: date.trim(),
+			label: label.trim(),
+			...(trimmedDescription ? { description: trimmedDescription } : {}),
+		});
+	}
+	if (Object.hasOwn(record, "highlight")) {
+		if (
+			!Array.isArray(highlight) ||
+			highlight.length < 1 ||
+			highlight.length > MAX_TIMELINE_HIGHLIGHTS ||
+			!highlight.every(
+				(entry): entry is string =>
+					typeof entry === "string" &&
+					entry.trim().length > 0 &&
+					entry.trim().length <= 64,
+			)
+		) {
+			return null;
+		}
+		return {
+			type: "timeline",
+			title: title.trim(),
+			events: decodedEvents,
+			highlight: highlight.map((entry) => entry.trim()),
+		};
+	}
+	return { type: "timeline", title: title.trim(), events: decodedEvents };
+}
+
 export function decodeInlineUi(value: unknown): InlineUi | null {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
 	const record = value as Record<string, unknown>;
 	const { type, title, unit, data, columns, rows, rowLabels, xLabel, yLabel } =
 		record;
+	if (type === "timeline") return decodeTimeline(record);
 	if (type === "series") return decodeInlineSeries(record);
 	if (type === "actions" || type === "preferences")
 		return isInlineReplyPayload(record) ? record : null;

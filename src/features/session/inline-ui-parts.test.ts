@@ -642,3 +642,280 @@ describe("sidecar span replacement semantics", () => {
 		]);
 	});
 });
+
+describe("timeline inline UI", () => {
+	const event = (overrides: Record<string, unknown> = {}) => ({
+		date: "1833",
+		label: "Factory Act + inspectors",
+		description: "First effective factory inspectors appointed",
+		...overrides,
+	});
+	const base = (overrides: Record<string, unknown> = {}) => ({
+		type: "timeline",
+		title: "Industrial Revolution to Workers' Rights",
+		events: [event()],
+		...overrides,
+	});
+
+	it("normalizes trims, omits blank description and highlight, and emits exact key order", () => {
+		const decoded = decodeInlineUi(
+			base({
+				title: "  Milestones \n",
+				events: [
+					event({
+						date: " 1802 ",
+						label: " First Factory Act ",
+						description: "  Limited child labour hours  ",
+					}),
+					event({
+						date: " 1819 ",
+						label: " Cotton Mills Act ",
+						description: "   \t\n ",
+					}),
+					{
+						date: "1833",
+						label: "No description key",
+					},
+				],
+				highlight: ["  First Factory Act  ", " Cotton Mills Act "],
+			}),
+		);
+		expect(decoded).toEqual({
+			type: "timeline",
+			title: "Milestones",
+			events: [
+				{
+					date: "1802",
+					label: "First Factory Act",
+					description: "Limited child labour hours",
+				},
+				{ date: "1819", label: "Cotton Mills Act" },
+				{ date: "1833", label: "No description key" },
+			],
+			highlight: ["First Factory Act", "Cotton Mills Act"],
+		});
+		if (decoded?.type !== "timeline") throw new Error("expected");
+		expect(Object.keys(decoded)).toEqual([
+			"type",
+			"title",
+			"events",
+			"highlight",
+		]);
+		expect(Object.keys(decoded.events[0] ?? {})).toEqual([
+			"date",
+			"label",
+			"description",
+		]);
+		expect(Object.keys(decoded.events[1] ?? {})).toEqual(["date", "label"]);
+
+		const noOptional = decodeInlineUi(base());
+		expect(noOptional).toEqual({
+			type: "timeline",
+			title: "Industrial Revolution to Workers' Rights",
+			events: [
+				{
+					date: "1833",
+					label: "Factory Act + inspectors",
+					description: "First effective factory inspectors appointed",
+				},
+			],
+		});
+		expect(noOptional && "highlight" in noOptional).toBe(false);
+	});
+
+	it("accepts the max sizes and UTF-16 boundaries", () => {
+		const emoji32 = "😀".repeat(32); // 64 UTF-16 code units
+		const emoji33 = "😀".repeat(33); // 66 UTF-16 code units
+		expect(emoji32.length).toBe(64);
+		expect(emoji33.length).toBe(66);
+		expect(
+			decodeInlineUi(
+				base({
+					title: "t".repeat(256),
+					events: Array.from({ length: 32 }, () =>
+						event({
+							date: emoji32,
+							label: "l".repeat(64),
+							description: "d".repeat(256),
+						}),
+					),
+					highlight: Array.from(
+						{ length: 8 },
+						(_, i) => `${i}${"h".repeat(62)}`,
+					),
+				}),
+			),
+		).not.toBeNull();
+		// Trimmed highlight length (not raw) governs the 64-unit cap.
+		const padded63 = `   ${"x".repeat(63)}   `;
+		const padded = decodeInlineUi(base({ highlight: [padded63] }));
+		expect(padded).toMatchObject({ highlight: ["x".repeat(63)] });
+		// Untrimmed date/label at 65 raw units fails even if trimmed fits.
+		expect(
+			decodeInlineUi(base({ events: [event({ date: ` ${"a".repeat(64)}` })] })),
+		).toBeNull();
+	});
+
+	it.each([
+		["non-object", null],
+		["array root", []],
+		["extra top key", base({ extra: 1 })],
+		["blank title", base({ title: "   " })],
+		["title 257 units", base({ title: "t".repeat(257) })],
+		["title non-string", base({ title: 42 })],
+		["events not array", base({ events: "1833" })],
+		["0 events", base({ events: [] })],
+		["33 events", base({ events: Array.from({ length: 33 }, () => event()) })],
+		["event null", base({ events: [null] })],
+		["event array", base({ events: [["1833", "Act"]] })],
+		["extra event key", base({ events: [event({ note: "x" })] })],
+		["blank date", base({ events: [event({ date: " \n " })] })],
+		["date 65 units", base({ events: [event({ date: "d".repeat(65) })] })],
+		[
+			"33-emoji date (66 units)",
+			base({ events: [event({ date: "😀".repeat(33) })] }),
+		],
+		["blank label", base({ events: [event({ label: "" })] })],
+		["label 65 units", base({ events: [event({ label: "l".repeat(65) })] })],
+		[
+			"description 257 units",
+			base({ events: [event({ description: "d".repeat(257) })] }),
+		],
+		[
+			"description non-string",
+			base({ events: [event({ description: 1802 })] }),
+		],
+		[
+			"description explicit undefined key",
+			base({ events: [event({ description: undefined })] }),
+		],
+		["highlight empty array", base({ highlight: [] })],
+		[
+			"highlight 9 items",
+			base({ highlight: Array.from({ length: 9 }, (_, i) => `e${i}`) }),
+		],
+		["highlight not array", base({ highlight: "Factory Act + inspectors" })],
+		["highlight non-string entry", base({ highlight: [42] })],
+		["highlight whitespace-only entry", base({ highlight: ["   "] })],
+		[
+			"highlight trimmed 65 units",
+			base({ highlight: [`  ${"h".repeat(65)}  `] }),
+		],
+		["highlight explicit undefined key", base({ highlight: undefined })],
+	])("rejects invalid timeline (%s)", (_label, value) => {
+		expect(decodeInlineUi(value)).toBeNull();
+	});
+
+	it("replaces a span-carrying timeline fallback F with exact UTF-16 slicing and preserves prose", () => {
+		const rawPayload = base({
+			title: "  Workers' Rights ",
+			events: [
+				{
+					date: " 1833 ",
+					label: " Factory inspectors ",
+					description: " Appointed ",
+				},
+			],
+			highlight: [" Factory inspectors "],
+		});
+		const normalized = {
+			type: "timeline",
+			title: "Workers' Rights",
+			events: [
+				{
+					date: "1833",
+					label: "Factory inspectors",
+					description: "Appointed",
+				},
+			],
+			highlight: ["Factory inspectors"],
+		};
+		const fallbackF =
+			"**Workers' Rights**\n\n- 1833 — **Factory inspectors** — Appointed";
+		const padded = `\n\n${fallbackF}\n\n`;
+		// Non-BMP prefix (2 UTF-16 units per emoji) exercises UTF-16 offset math.
+		const before = "Intro 😀 prose\n";
+		// Core `_parts` yields separator "\n" after padded F, so text[end] is a newline.
+		const separator = "\n";
+		const after = "Trailing **markdown** 😀 with [link](https://example.com)\n";
+		const text = `${before}${padded}${separator}${after}`;
+		const offset = before.length;
+		const span = padded.length;
+		const answerRow: TranscriptEntry = {
+			...row,
+			id: "answer",
+			text: text,
+		};
+		const envelope = {
+			version: 1,
+			text,
+			widgets: [{ offset, span, payload: rawPayload }],
+		};
+		const [rich] = withInlineUi(wire(envelope), [answerRow]);
+		expect(rich).not.toBe(answerRow);
+		expect(rich?.text).toBe(text); // row.text stays untouched
+		expect(rich?.[LIVE_INLINE_UI]).toEqual([
+			{ kind: "markdown", text: before },
+			{ kind: "ui", value: normalized },
+			{ kind: "markdown", text: `${separator}${after}` },
+		]);
+		// Envelope text round-trips to exact prose with F dropped only in parts.
+		const parts = rich?.[LIVE_INLINE_UI] ?? [];
+		const proseOnly = parts
+			.filter((p) => p.kind === "markdown")
+			.map((p) => (p.kind === "markdown" ? p.text : ""))
+			.join("");
+		expect(proseOnly).toBe(`${before}${separator}${after}`);
+		expect(proseOnly).not.toContain("Factory inspectors");
+
+		// EOF placement (no trailing prose) works when span reaches text.length.
+		const eofText = `${before}${padded}`;
+		const [atEof] = withInlineUi(
+			wire({
+				version: 1,
+				text: eofText,
+				widgets: [{ offset, span, payload: normalized }],
+			}),
+			[answerRow],
+		);
+		expect(atEof?.[LIVE_INLINE_UI]).toEqual([
+			{ kind: "markdown", text: before },
+			{ kind: "ui", value: normalized },
+		]);
+	});
+
+	it.each([
+		["extra top key", base({ extra: true })],
+		["0 events", base({ events: [] })],
+		["highlight []", base({ highlight: [] })],
+		["highlight 65 trimmed", base({ highlight: ["h".repeat(65)] })],
+		[
+			"blank description key wrong type",
+			base({ events: [event({ description: null })] }),
+		],
+		["unknown type", { type: "timeline_v2", title: "T", events: [event()] }],
+	])(
+		"fails closed to untouched legacy row.text for corrupt timeline payload (%s)",
+		(_label, payload) => {
+			const F = "**Title**\n\n- 1833 — Event";
+			const padded = `\n\n${F}\n\n`;
+			// Valid span line boundaries so ONLY the corrupt payload triggers fallback.
+			const text = `Before 😀\n${padded}\nAfter\n`;
+			const answerRow: TranscriptEntry = { ...row, text };
+			const [result] = withInlineUi(
+				wire({
+					version: 1,
+					text,
+					widgets: [
+						{ offset: "Before 😀\n".length, span: padded.length, payload },
+					],
+				}),
+				[answerRow],
+			);
+			expect(result).toBe(answerRow);
+			expect(result?.[LIVE_INLINE_UI]).toBeUndefined();
+			expect(result?.text).toBe(text);
+			expect(result?.text).toContain(F);
+		},
+	);
+});
