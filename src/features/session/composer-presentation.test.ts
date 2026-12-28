@@ -11,6 +11,7 @@ import {
 	COMPOSER_PILL_MARGIN,
 	COMPOSER_REST_PAD,
 	COMPOSER_REST_ROW,
+	collapsedContentCeiling,
 	composerFieldPlaceholder,
 	composerFieldRowAlign,
 	composerPaintedHeight,
@@ -18,6 +19,7 @@ import {
 	composerPinsCard,
 	composerPresentation,
 	composerRestInsets,
+	composerShellEnds,
 	composerShellPadding,
 	composerShellRadius,
 	composerSlots,
@@ -26,6 +28,7 @@ import {
 	dictationSlots,
 	dockLift,
 	dockMotionStyle,
+	expandedContentFloor,
 	fieldSelectionOverride,
 	heldDockSize,
 	keyboardOverlap,
@@ -36,6 +39,8 @@ import {
 	PILL_ELLIPSIS_CUE_PT,
 	pillShowsEllipsis,
 	pillShowsPlaceholder,
+	SEED_FORM_SLACK_PT,
+	seedFitsForm,
 	seedFor,
 	shrunkWhileHeld,
 	slotFromEnd,
@@ -1074,5 +1079,217 @@ describe("the landing wash and the Undo's blank field", () => {
 	it("passes no placeholder while the Undo stands in the empty field", () => {
 		expect(composerFieldPlaceholder("Message", false)).toBe("Message");
 		expect(composerFieldPlaceholder("Message", true)).toBe("");
+	});
+});
+
+describe("the composer shell's measured ends (operator report, 2026-12-28)", () => {
+	it("floors the expanded end at the card's two painted rows, never under the pill's seed", () => {
+		/* The inflated panel (a tall card's layout stamped into the collapsed
+		 *  end) and the clipped card (a pill-shaped layout stamped into the
+		 *  expanded end) both end here: the ends are FLOORS, measurements can
+		 *  only grow them. */
+		expect(composerShellEnds({ collapsed: null, expanded: null })).toEqual({
+			base: 56,
+			target: 112,
+		});
+		/* A pill measurement (56) that landed in the expanded bucket cannot
+		 *  shrink the card under its controls row. */
+		expect(composerShellEnds({ collapsed: null, expanded: 56 })).toEqual({
+			base: 56,
+			target: 112,
+		});
+		/* A taller resting pill (large text) grows the base and carries the
+		 *  expanded end with it. */
+		expect(composerShellEnds({ collapsed: 80, expanded: null }, 44)).toEqual({
+			base: 80,
+			target: 112,
+		});
+		/* A grown field (a long draft at the field's cap) is honoured. */
+		expect(composerShellEnds({ collapsed: 56, expanded: 298 })).toEqual({
+			base: 56,
+			target: 298,
+		});
+		/* The floor follows the platform's touch floor: 12 + 48 + 4 + 48 + 8. */
+		expect(composerShellEnds({ collapsed: null, expanded: null }, 48)).toEqual({
+			base: 56,
+			target: 120,
+		});
+	});
+});
+
+describe("a measured content block can only seed the form that is mounted (PR #597 M2)", () => {
+	it("the two forms have disjoint bounds", () => {
+		/* Expanded: field row (or none when the Long Transcript Card collapsed
+		 *  it) + the 4 pt gap + the controls row. 44 + 4 + 44 = 92 on iOS. */
+		expect(expandedContentFloor(44)).toBe(92);
+		expect(expandedContentFloor(44, true)).toBe(48);
+		expect(expandedContentFloor(48)).toBe(100);
+		/* Resting: one row (the pill row, never under the resting row) + the
+		 *  extras' natural height + one dictation block + 2 pt rounding. */
+		expect(
+			collapsedContentCeiling({ floor: 44, scale: 1, extrasHeight: 0 }),
+		).toBe(50);
+		expect(
+			collapsedContentCeiling({
+				floor: 44,
+				scale: 1,
+				extrasHeight: 100,
+				dictationHeight: 24,
+			}),
+		).toBe(174);
+		/* At 200 % text the pill row grows (24 * 2 + 16 = 64) — still far under
+		 *  the expanded floor, so the bounds stay disjoint at large text. */
+		expect(
+			collapsedContentCeiling({ floor: 44, scale: 2, extrasHeight: 0 }),
+		).toBe(66);
+		expect(collapsedContentCeiling({ floor: 44, scale: 2 })).toBeLessThan(
+			expandedContentFloor(44),
+		);
+	});
+
+	it("rejects a stale measurement of the OTHER form and accepts the mounted form's own", () => {
+		/* The operator's inflated panel: a tall card's content (~298 pt) landing
+		 *  after the flip to the resting pill. */
+		expect(
+			seedFitsForm({
+				expanded: false,
+				height: 298,
+				floor: 44,
+				scale: 1,
+				extrasHeight: 0,
+			}),
+		).toBe(false);
+		/* The pill's own measurements pass, with and without extras/dictation. */
+		expect(
+			seedFitsForm({
+				expanded: false,
+				height: 48,
+				floor: 44,
+				scale: 1,
+				extrasHeight: 0,
+			}),
+		).toBe(true);
+		expect(
+			seedFitsForm({
+				expanded: false,
+				height: 64,
+				floor: 44,
+				scale: 2,
+				extrasHeight: 0,
+			}),
+		).toBe(true);
+		expect(
+			seedFitsForm({
+				expanded: false,
+				height: 150,
+				floor: 44,
+				scale: 1,
+				extrasHeight: 100,
+				dictationHeight: 24,
+			}),
+		).toBe(true);
+		/* The mirror case: a pill-shaped measurement (56) landing after the flip
+		 *  to the card; a grown card's own height (298) passes. */
+		expect(
+			seedFitsForm({
+				expanded: true,
+				height: 56,
+				floor: 44,
+				scale: 1,
+			}),
+		).toBe(false);
+		expect(
+			seedFitsForm({ expanded: true, height: 92, floor: 44, scale: 1 }),
+		).toBe(true);
+		expect(
+			seedFitsForm({ expanded: true, height: 298, floor: 44, scale: 1 }),
+		).toBe(true);
+		/* The Long Transcript Card removes the field row: the card's floor is
+		 *  then just the gap and the controls row. */
+		expect(
+			seedFitsForm({
+				expanded: true,
+				height: 44,
+				floor: 44,
+				scale: 1,
+			}),
+		).toBe(false);
+		expect(
+			seedFitsForm({
+				expanded: true,
+				height: 48,
+				floor: 44,
+				scale: 1,
+				transcriptCollapsed: true,
+			}),
+		).toBe(true);
+	});
+
+	it("stops discriminating where the two bounds meet at the largest text scales (PR #597 m1)", () => {
+		/* 24 * 3.12 + 16 = 90.88 -> 91 pt pill row + 2 pt slack = 93, at or over
+		 *  the card's two-row floor (92 - 2 = 90): a height can no longer tell
+		 *  the forms apart, so the gate accepts rather than rejecting a
+		 *  legitimate measurement of the mounted form. */
+		expect(
+			collapsedContentCeiling({ floor: 44, scale: 3.12, extrasHeight: 0 }),
+		).toBe(93);
+		expect(expandedContentFloor(44) - SEED_FORM_SLACK_PT).toBe(90);
+		expect(
+			seedFitsForm({ expanded: true, height: 56, floor: 44, scale: 3.12 }),
+		).toBe(true);
+		expect(
+			seedFitsForm({
+				expanded: false,
+				height: 91,
+				floor: 44,
+				scale: 3.12,
+				extrasHeight: 0,
+			}),
+		).toBe(true);
+		/* Below the overlap the bounds still discriminate. */
+		expect(
+			collapsedContentCeiling({ floor: 44, scale: 2, extrasHeight: 0 }),
+		).toBe(66);
+		expect(
+			seedFitsForm({ expanded: true, height: 56, floor: 44, scale: 2 }),
+		).toBe(false);
+	});
+
+	it("rejects the exact stale-delivery ordering head 88a6af70 accepted", () => {
+		/* Flip to the pill (mounted form: collapsed, one row). The tall card's
+		 *  onLayout (298) is delivered now. Without the form gate it is stamped
+		 *  into the collapsed seed and `composerShellEnds` yields 298/298. The
+		 *  gate drops it, so the seeds stay unpoisoned. */
+		const stale = 298;
+		const accepted = seedFitsForm({
+			expanded: false,
+			height: stale,
+			floor: 44,
+			scale: 1,
+			extrasHeight: 0,
+		});
+		expect(accepted).toBe(false);
+		const seeds = accepted
+			? { collapsed: stale + 8, expanded: null }
+			: { collapsed: null, expanded: null };
+		expect(composerShellEnds(seeds, 44)).toEqual({ base: 56, target: 112 });
+		/* And the mirror: a pill measurement (48) delivered just after the flip
+		 *  to the card cannot shrink the card's grown (298) end. */
+		const pill = 48;
+		const acceptedInCard = seedFitsForm({
+			expanded: true,
+			height: pill,
+			floor: 44,
+			scale: 1,
+		});
+		expect(acceptedInCard).toBe(false);
+		expect(
+			composerShellEnds(
+				acceptedInCard
+					? { collapsed: null, expanded: pill + 20 }
+					: { collapsed: 56, expanded: 298 },
+				44,
+			),
+		).toEqual({ base: 56, target: 298 });
 	});
 });

@@ -116,11 +116,11 @@ import {
 	COMPOSER_PILL_MARGIN,
 	composerFieldPlaceholder,
 	composerFieldRowAlign,
-	composerPaintedHeight,
 	composerPillRow,
 	composerPinsCard,
 	composerPresentation,
 	composerRestRow,
+	composerShellEnds,
 	composerShellPadding,
 	composerShellRadius,
 	composerSlots,
@@ -136,6 +136,7 @@ import {
 	PILL_ELLIPSIS_CUE_PT,
 	pillShowsEllipsis,
 	pillShowsPlaceholder,
+	seedFitsForm,
 	seedFor,
 	shrunkWhileHeld,
 } from "@/features/session/composer-presentation";
@@ -1612,6 +1613,27 @@ export const Composer = ({
 		lifting.current = true;
 		onLiftRef.current?.(true);
 	}, []);
+	/* THE AMBIGUOUS HIDDEN FRAME'S TIMEOUT (`keyboard-motion.ts`, `applyFrame` ->
+	 *  `reconcileHidden`). A `didHide` met at a visible controller destination
+	 *  with no native motion running cannot be classified on the UI runtime: it
+	 *  is either a real hide whose controller `onStart(0)` was lost (the dock
+	 *  must rest) or — not any more — an older hide a newer show overtook. The
+	 *  store drops a stale `didHide` itself by the iOS event sequence
+	 *  (`iosDidHideIsStale`), so what reaches here is a real unpaired hide. The
+	 *  worklet retires the store's overlap and asks JS to come back after the
+	 *  keyboard's own duration; a newer transition bumps the revision and the
+	 *  reconciliation is a no-op. The timeout runs on JS because a worklet has
+	 *  no timer, and it only has to outlive the keyboard's animation. */
+	const reconcileHiddenRef = useRef<((revision: number) => void) | null>(null);
+	const reconcileTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+	const deferHidden = useCallback((revision: number) => {
+		const delay = Math.max(0, keyboardDuration.current);
+		const timer = setTimeout(() => {
+			reconcileTimers.current.delete(timer);
+			reconcileHiddenRef.current?.(revision);
+		}, delay);
+		reconcileTimers.current.add(timer);
+	}, []);
 	/* The lift's worklets: the keyboard-controller's per-frame handlers and the
 	 *  `applyFrame` the store's subscription forwards to. Both run on the UI
 	 *  runtime; each carries its own `"worklet"` directive (`composer-worklets.test.ts`
@@ -1630,11 +1652,20 @@ export const Composer = ({
 				runOnJS,
 				holdLift,
 				publishSoon,
+				deferHidden,
 			}),
-		[keyboardOffset, motionState, reducedMotion, holdLift, publishSoon],
+		[
+			keyboardOffset,
+			motionState,
+			reducedMotion,
+			holdLift,
+			publishSoon,
+			deferHidden,
+		],
 	);
 	useEffect(() => {
 		const applyFrame = runOnUI(keyboardMotion.applyFrame);
+		reconcileHiddenRef.current = runOnUI(keyboardMotion.reconcileHidden);
 		const unsubscribe = subscribeKeyboardFrame((frame) => {
 			keyboardDuration.current = frame.duration;
 			applyFrame(frame, false);
@@ -1649,7 +1680,14 @@ export const Composer = ({
 		const present = keyboardFrameNow();
 		keyboardDuration.current = present.duration;
 		if (present.visible) applyFrame(present, true);
-		return unsubscribe;
+		return () => {
+			unsubscribe();
+			/* A deferred hidden frame belongs to THIS lift's revision; a new
+			 *  subscription starts a new state, so its timer is dropped. */
+			reconcileHiddenRef.current = null;
+			for (const timer of reconcileTimers.current) clearTimeout(timer);
+			reconcileTimers.current.clear();
+		};
 	}, [keyboardMotion]);
 	/* The lift rides the keyboard frame by frame (`react-native-keyboard-controller`)
 	 *  instead of a fixed-duration tween started when the event lands. On iOS that
@@ -1691,6 +1729,21 @@ export const Composer = ({
 		paddingTop: shellPad.top,
 		paddingBottom: shellPad.bottom,
 	};
+	const COMPOSER_PAD = 8;
+	/* The same condition the row itself renders under, so the reserve and the row cannot
+	 *  disagree. `mb-2` is its bottom margin. */
+	const dictationShowing =
+		voice !== null &&
+		micShown &&
+		!dictationInPlace &&
+		(rowIsLive(voice.phase) ||
+			(voice.outcomeVisible && dictationWarning === null));
+	const DICTATION_ROW_MARGIN_PX = 4;
+	const dictationLiveStripReserve = dictationStacked
+		? Math.round(
+				(silenceSavedLine !== null ? 48 : 28) * Math.max(1, effectiveScale),
+			)
+		: 0;
 	/* Measurement, in one place, and ONE seed per state. A single seed cannot
 	 *  describe a morph: while expanded the content column is the EXPANDED height,
 	 *  so reusing it as the collapsed end gave `interpolate([120, 120])` — corners
@@ -1702,6 +1755,58 @@ export const Composer = ({
 	 *  width, which the shell's padding decides and nothing inside the extras
 	 *  scroller can change (QA #211 round 4 Q6, below at the scroller). */
 	const [contentWidth, setContentWidth] = useState(0);
+	/* N2 (PR #597 review round 2): `extrasHeight` is the scroller's ASYNC natural
+	 *  height. If unpinned extras mount in the same commit as the resting form,
+	 *  the first taller measurement can be rejected against the OLD extras height
+	 *  and no later `onLayout` re-fires (the content did not change size). The
+	 *  dropped measurement is kept and re-offered when the gate's inputs move. */
+	const droppedMeasure = useRef<{ height: number; expanded: boolean } | null>(
+		null,
+	);
+	const gateOpen = useCallback(
+		(height: number, expanded: boolean) =>
+			seedFitsForm({
+				expanded,
+				height,
+				floor: TOUCH_FLOOR,
+				scale: effectiveScale,
+				extrasHeight,
+				dictationHeight: dictationShowing
+					? dictationRowBox(effectiveScale) + DICTATION_ROW_MARGIN_PX
+					: dictationLiveStripReserve,
+				transcriptCollapsed,
+			}),
+		[
+			effectiveScale,
+			extrasHeight,
+			dictationShowing,
+			dictationLiveStripReserve,
+			transcriptCollapsed,
+		],
+	);
+	const stampSeed = useCallback(
+		(height: number) => {
+			const seed = seedFor(
+				presentation.expanded,
+				height + shellBox.paddingTop + shellBox.paddingBottom,
+			);
+			if (seed.kind === "expanded") {
+				if (seed.total !== expandedSeed) setExpandedSeed(seed.total);
+			} else if (seed.total !== collapsedSeed) {
+				/* No `compactSingle` guard: short landscape is a pill like any other, and
+				 *  skipping its measurement left the seeded 56 in place while the
+				 *  content grew past it — clipped by the overflow rule below (R7-1). */
+				setCollapsedSeed(seed.total);
+			}
+		},
+		[
+			presentation.expanded,
+			shellBox.paddingTop,
+			shellBox.paddingBottom,
+			expandedSeed,
+			collapsedSeed,
+		],
+	);
 	const measureContent = (event: LayoutChangeEvent) => {
 		const width = Math.floor(event.nativeEvent.layout.width);
 		if (width > 0 && width !== contentWidth) setContentWidth(width);
@@ -1710,29 +1815,49 @@ export const Composer = ({
 		 *  the true height is exactly what would disappear. */
 		const height = Math.ceil(event.nativeEvent.layout.height);
 		if (height <= 0) return;
-		const seed = seedFor(
-			presentation.expanded,
-			height + shellBox.paddingTop + shellBox.paddingBottom,
-		);
-		if (seed.kind === "expanded") {
-			if (seed.total !== expandedSeed) setExpandedSeed(seed.total);
-		} else if (seed.total !== collapsedSeed) {
-			/* No `compactSingle` guard: short landscape is a pill like any other, and
-			 *  skipping its measurement left the seeded 56 in place while the
-			 *  content grew past it — clipped by the overflow rule below (R7-1). */
-			setCollapsedSeed(seed.total);
+		/* A STALE DELIVERY CANNOT BE STAMPED INTO THE MOUNTED FORM'S END (PR #597
+		 *  review M2, operator report 2026-12-28). `onLayout` is produced natively by
+		 *  one commit's layout and delivered on the JS thread to the CURRENT
+		 *  render's handler. A tall card's measurement (a long draft at the field's
+		 *  cap, ~298 pt) arriving just after the composer flipped to its pill used
+		 *  to be stamped as the PILL's height and inflated every later state; the
+		 *  mirror case shrank the card under its own controls row. The two forms
+		 *  are disjoint by construction, so the form is checkable from the height
+		 *  (`seedFitsForm`): a measurement that cannot belong to the form mounted
+		 *  now is a stale delivery of the other form's layout and is dropped. An
+		 *  uninformative gate (the bounds meet at the largest text scales, m1)
+		 *  accepts it. */
+		if (!gateOpen(height, presentation.expanded)) {
+			droppedMeasure.current = { height, expanded: presentation.expanded };
+			return;
 		}
+		droppedMeasure.current = null;
+		stampSeed(height);
 	};
-	/* The first frame must not paint a radius the pill does not have: the field's
-	 *  box IS the platform's touch floor, so the seeded ends are the record's own
-	 *  sums at that floor (56/112 on iOS, 56/120 on the 48 floor). */
-	const seededBase = composerPaintedHeight(false, TOUCH_FLOOR);
-	const seededExpanded = composerPaintedHeight(true, TOUCH_FLOOR);
-	/* A measured pill can be SMALLER than the floor's own sum (a scale that renders
-	 *  a shorter field), and honouring that would shrink the shell under its own
-	 *  content; the floor wins, so the box never clips what it holds. */
-	const baseHeight = Math.max(seededBase, collapsedSeed ?? 0);
-	const targetExpanded = Math.max(expandedSeed ?? seededExpanded, baseHeight);
+	/* The dropped measurement is offered again once the gate's inputs have their
+	 *  current values (N2): the extras' natural height and the dictation reserve
+	 *  can arrive after the layout that needed them. `gateOpen` and `stampSeed`
+	 *  are the inputs, memoized on exactly those values. */
+	useEffect(() => {
+		const dropped = droppedMeasure.current;
+		if (dropped === null) return;
+		if (dropped.expanded !== presentation.expanded) {
+			droppedMeasure.current = null;
+			return;
+		}
+		if (!gateOpen(dropped.height, dropped.expanded)) return;
+		droppedMeasure.current = null;
+		stampSeed(dropped.height);
+	}, [gateOpen, stampSeed, presentation.expanded]);
+	/* The shell's two ends: the record's own 56/112 sums at the platform floor,
+	 *  which ALSO floor the measured seeds (`composerShellEnds`). The expanded
+	 *  end can never compute under the card's two rows, so a pill-shaped
+	 *  measurement that landed in its bucket cannot clip the controls row; the
+	 *  resting end still keeps the floor its own comment describes. */
+	const { base: baseHeight, target: targetExpanded } = composerShellEnds(
+		{ collapsed: collapsedSeed, expanded: expandedSeed },
+		TOUCH_FLOOR,
+	);
 	const shellMotion = useAnimatedStyle(() => ({
 		/* One rule in every state, landscape included: the radius is half the pill
 		 *  the shell paints, and 24 when expanded. A landscape pill that kept the
@@ -1802,21 +1927,6 @@ export const Composer = ({
 	/* The extras' natural height, from the scroller's own content size, so the budget can
 	 *  give them what they need and no more. */
 
-	const COMPOSER_PAD = 8;
-	/* The same condition the row itself renders under, so the reserve and the row cannot
-	 *  disagree. `mb-2` is its bottom margin. */
-	const dictationShowing =
-		voice !== null &&
-		micShown &&
-		!dictationInPlace &&
-		(rowIsLive(voice.phase) ||
-			(voice.outcomeVisible && dictationWarning === null));
-	const DICTATION_ROW_MARGIN_PX = 4;
-	const dictationLiveStripReserve = dictationStacked
-		? Math.round(
-				(silenceSavedLine !== null ? 48 : 28) * Math.max(1, effectiveScale),
-			)
-		: 0;
 	/* The vertical padding the root actually paints: `pt-1 pb-1` in the short-landscape
 	 *  form, and `pt-2` plus the inset-paying bottom padding everywhere else. The
 	 *  budget spends what the box paints. */

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { dockLift } from "@/features/session/composer-presentation";
 import {
+	IOS_KEYBOARD_SEQ_IDLE,
+	iosDidHideIsStale,
+	iosKeyboardSeqAfterFrame,
+} from "@/features/session/keyboard-frame";
+import {
 	frameAction,
 	KEYBOARD_MOTION_IDLE,
 	keyboardMotionHandlers,
@@ -70,17 +75,23 @@ describe("shouldHoldLift", () => {
 });
 
 describe("supersededHiddenFrame", () => {
-	it("flags a hidden frame while the controller's destination is a visible keyboard", () => {
-		expect(supersededHiddenFrame(false, 316)).toBe(true);
-		expect(supersededHiddenFrame(false, 0)).toBe(false);
+	it("flags a hidden frame only while a controller motion is in flight toward a visible keyboard", () => {
+		/* A destination > 0 alone is not proof of a keyboard NOW: it is left behind
+		 *  by a show that already landed (owner idle) and by a finger drag (owner
+		 *  interactive). Only owner === "controller" is a motion in flight. */
+		expect(supersededHiddenFrame(false, 316, "controller")).toBe(true);
+		expect(supersededHiddenFrame(false, 0, "controller")).toBe(false);
+		expect(supersededHiddenFrame(false, 316, "idle")).toBe(false);
+		expect(supersededHiddenFrame(false, 316, "interactive")).toBe(false);
 		/* A visible frame (a hide willChangeFrame, a resize) is never superseded
 		 *  here: its overlap is what the store says the keyboard is. */
-		expect(supersededHiddenFrame(true, 316)).toBe(false);
-		expect(supersededHiddenFrame(true, 0)).toBe(false);
+		expect(supersededHiddenFrame(true, 316, "controller")).toBe(false);
+		expect(supersededHiddenFrame(true, 0, "controller")).toBe(false);
 	});
-	it("never supersedes the hide that ends a finger-driven dismissal", () => {
-		expect(supersededHiddenFrame(false, 95, true)).toBe(false);
-		expect(supersededHiddenFrame(false, 316, false)).toBe(true);
+	it("never supersedes the hide that ends a finger-driven dismissal or a settled show", () => {
+		expect(supersededHiddenFrame(false, 95, "interactive")).toBe(false);
+		expect(supersededHiddenFrame(false, 316, "idle")).toBe(false);
+		expect(supersededHiddenFrame(false, 316, "controller")).toBe(true);
 	});
 });
 
@@ -132,7 +143,10 @@ const rig = ({ overlap = 0, ios = true, reducedMotion = false } = {}) => {
 	const events: string[] = [];
 	const completions: ((finished?: boolean) => void)[] = [];
 	const pending: (() => void)[] = [];
-	const { applyFrame, controller } = keyboardMotionHandlers({
+	/* The JS timers of ambiguous hidden frames (`deferHidden` -> the keyboard's
+	 *  duration passes -> `reconcileHidden` back on the UI runtime). */
+	const deferred: number[] = [];
+	const { applyFrame, reconcileHidden, controller } = keyboardMotionHandlers({
 		keyboardOffset,
 		motionState,
 		ios,
@@ -146,6 +160,10 @@ const rig = ({ overlap = 0, ios = true, reducedMotion = false } = {}) => {
 		runOnJS: (fn) => (revision) => pending.push(() => fn(revision)),
 		holdLift: () => events.push(`hold@${motionState.value.revision}`),
 		publishSoon: (revision) => events.push(`publish@${revision}`),
+		deferHidden: (revision) => {
+			events.push(`defer@${revision}`);
+			pending.push(() => deferred.push(revision));
+		},
 	});
 	return {
 		...controller,
@@ -161,6 +179,13 @@ const rig = ({ overlap = 0, ios = true, reducedMotion = false } = {}) => {
 		},
 		flushJS: () => {
 			for (const fn of pending.splice(0)) fn();
+		},
+		/* The keyboard's own duration passed: JS read the OS's live keyboard state
+		 *  and runs the deferred reconciliation back on the UI runtime. */
+		reconcile: () => {
+			for (const revision of deferred.splice(0)) {
+				reconcileHidden(revision);
+			}
 		},
 	};
 };
@@ -318,30 +343,115 @@ describe("keyboardMotionHandlers", () => {
 		expect(s.state.value.overlap).toBe(316);
 	});
 
-	it("iOS (R3 settled): a stale didHide after the fresh show finished leaves the lift and restores a hide tween", () => {
+	it("iOS (R3 settled, PR #597 review M1): a stale didHide LAST is dropped by the store's iOS sequence and never reaches the lift", () => {
+		/* The old hide's willChangeFrame + didHide are delayed behind the fresh
+		 *  show: the show settled on the controller, then the hide's frames land,
+		 *  didHide last, with nothing following. RN's Keyboard.isVisible() mirrors
+		 *  that didHide, so the arbitration is the store's own event sequence
+		 *  (keyboard-frame.ts `iosDidHideIsStale`): a hide marker followed by a
+		 *  newer visible will frame makes this didHide the OLD hide's. The store
+		 *  swallows it; applyFrame never sees a hidden frame, nothing is deferred,
+		 *  and the settled show's lift stays. */
 		const s = rig();
 		s.onStart(height(316));
 		s.onMove(height(90));
 		s.onEnd(height(316));
 		expect(s.offset.value).toBe(316);
-		// The old hide's willChangeFrame (visible, overlap 0) tweens the lift
-		// toward 0 while the keyboard is actually up...
+		// The store's iOS will frames in arrival order: the hide's will-frame
+		// (overlap 0, accepted because the keyboard was visible) then the fresh
+		// show's (overlap 316).
+		let seq = iosKeyboardSeqAfterFrame(IOS_KEYBOARD_SEQ_IDLE, 0);
 		s.visible(0);
 		expect(s.offset.value).toBe(0);
-		// ...and its didHide must not be believed: the controller's destination
-		// is still the visible keyboard, so the lift is put back where the
-		// native motion left it and the store overlap is retired.
-		s.didHide();
+		seq = iosKeyboardSeqAfterFrame(seq, 316);
+		s.visible(316);
 		expect(s.offset.value).toBe(316);
-		expect(s.state.value).toMatchObject({ owner: "idle", overlap: 0 });
-		// The fresh show's store frame lands and publishes the settled box.
+		// The stale didHide arrives last; the store's own didHide listener asks
+		// the sequence and consumes it instead of emitting KEYBOARD_HIDDEN
+		// (`keyboard-frame.test.ts` drives the real listener).
+		expect(iosDidHideIsStale(seq)).toBe(true);
+		if (!iosDidHideIsStale(seq)) s.didHide();
+		s.flushJS();
+		s.flushJS();
+		s.reconcile();
+		expect(s.offset.value).toBe(316);
+		expect(s.state.value).toMatchObject({
+			owner: "idle",
+			overlap: 316,
+			hiddenPending: false,
+		});
+	});
+
+	it("iOS (R3 settled): a fresh show's store frame before the timer still wins over the deferred hide", () => {
+		const s = rig();
+		s.onStart(height(316));
+		s.onMove(height(90));
+		s.onEnd(height(316));
+		s.visible(0);
+		s.didHide();
+		expect(s.state.value).toMatchObject({ hiddenPending: true });
 		s.visible(316);
 		s.flushJS();
+		s.flushJS();
+		s.reconcile(); // a newer store frame already bumped the revision
+		s.flushJS();
 		expect(s.offset.value).toBe(316);
-		expect(s.state.value.overlap).toBe(316);
-		expect(s.events.filter((event) => event.startsWith("publish"))).toEqual([
-			"publish@3",
-		]);
+		expect(s.state.value).toMatchObject({
+			owner: "idle",
+			overlap: 316,
+			hiddenPending: false,
+		});
+	});
+
+	it("PR #597 D2: the unpaired-hide landing tweens to rest on the keyboard's duration instead of teleporting", () => {
+		const s = rig();
+		s.onStart(height(316));
+		s.onMove(height(180));
+		s.onEnd(height(316));
+		expect(s.offset.value).toBe(316);
+		// No willChangeFrame preceded this didHide (its hide will-frame was lost):
+		// the store emits the hidden frame at a settled visible destination, the
+		// lift is still at the controller's destination, and the frame is deferred.
+		s.didHide();
+		s.flushJS();
+		s.flushJS();
+		s.reconcile();
+		expect(s.state.value).toMatchObject({
+			owner: "idle",
+			overlap: 0,
+			destination: 0,
+			hiddenPending: false,
+		});
+		// An animated landing (the rig's withTiming reports it), not an instant
+		// assignment: the lift hovers back to its inset rather than snapping.
+		expect(s.events.filter((event) => event.startsWith("tween:"))).toContain(
+			"tween:316->0",
+		);
+		s.finishTweens();
+		s.flushJS();
+		expect(s.offset.value).toBe(0);
+		expect(s.events.some((event) => event.startsWith("publish@"))).toBe(true);
+	});
+
+	it("PR #597 N1: the unpaired-hide landing snaps under Reduce Motion, like onEnd", () => {
+		const s = rig({ reducedMotion: true });
+		s.onStart(height(316));
+		s.onMove(height(180));
+		s.onEnd(height(316));
+		s.didHide();
+		s.flushJS();
+		s.flushJS();
+		s.reconcile();
+		expect(s.state.value).toMatchObject({
+			owner: "idle",
+			overlap: 0,
+			destination: 0,
+			hiddenPending: false,
+		});
+		expect(s.offset.value).toBe(0);
+		expect(s.events.filter((event) => event.startsWith("tween:"))).toEqual([]);
+		s.flushJS();
+		expect(s.events.some((event) => event.startsWith("publish@"))).toBe(true);
 	});
 
 	it("iOS: an orphan interactive frame cannot supersede a queued terminal hide", () => {
@@ -425,7 +535,11 @@ describe("keyboardMotionHandlers", () => {
 		});
 		// Only the hidden measurement survives; its predecessor's queued hold
 		// cannot reopen the transcript's lift budget.
-		expect(s.events).toEqual(["cancel@394", `publish@${revision}`]);
+		expect(s.events).toEqual([
+			"cancel@394",
+			"cancel@27",
+			`publish@${revision}`,
+		]);
 		expect(dockLift(s.offset.value, 34)).toBe(dockLift(0, 34));
 	});
 
@@ -436,7 +550,7 @@ describe("keyboardMotionHandlers", () => {
 		s.didHide();
 		s.flushJS();
 		const current = s.state.value.revision;
-		expect(s.events).toEqual(["cancel@394", `publish@${current}`]);
+		expect(s.events).toEqual(["cancel@394", "cancel@0", `publish@${current}`]);
 		// A queued Send without keyboard ownership gives no new native motion;
 		// paint and the settled measurement tag are already at rest.
 		expect(s.offset.value).toBe(s.state.value.overlap);
@@ -526,6 +640,7 @@ describe("keyboardMotionHandlers", () => {
 			runOnJS: (fn) => (revision) => fn(revision),
 			holdLift: () => undefined,
 			publishSoon: () => undefined,
+			deferHidden: () => undefined,
 		});
 		controller.onStart(height(0));
 		controller.onMove(height(40));
@@ -564,14 +679,16 @@ describe("a lagging JS thread (two-runtime replay of the composer)", () => {
 		const motionState = { value: { ...KEYBOARD_MOTION_IDLE, overlap: begin } };
 		const published: number[] = [];
 		const events: string[] = [];
-		const { applyFrame, controller } = keyboardMotionHandlers({
+		const deferred: number[] = [];
+		const { applyFrame, reconcileHidden, controller } = keyboardMotionHandlers({
 			keyboardOffset,
 			motionState,
 			ios: true,
 			reducedMotion: false,
 			cancelAnimation: () => {},
-			withTiming: (to) => {
+			withTiming: (to, _config, complete) => {
 				keyboardOffset.value = to;
+				complete?.(true);
 				return to;
 			},
 			runOnJS: (fn) => (revision) => {
@@ -588,6 +705,9 @@ describe("a lagging JS thread (two-runtime replay of the composer)", () => {
 					return;
 				}
 				published.push(offset);
+			},
+			deferHidden: (revision) => {
+				js.push(() => deferred.push(revision));
 			},
 		});
 		const native = (
@@ -614,6 +734,13 @@ describe("a lagging JS thread (two-runtime replay of the composer)", () => {
 			fromJs,
 			flushUi,
 			flushJs,
+			/* The keyboard's own duration passed: JS runs every deferred hidden
+			 *  reconciliation back on the UI runtime. */
+			tickKeyboard: () => {
+				for (const revision of deferred.splice(0)) {
+					ui.push(() => reconcileHidden(revision));
+				}
+			},
 		};
 	};
 
@@ -640,16 +767,26 @@ describe("a lagging JS thread (two-runtime replay of the composer)", () => {
 		r.flushUi();
 		r.fromJs(false, 0);
 		r.flushUi();
-		expect(r.keyboardOffset.value).toBe(316);
+		/* The stale didHide meets a settled visible destination and is DEFERRED,
+		 *  never believed on the spot and never snapping the lift back from the
+		 *  destination: it must not drop the reopened keyboard's lift by itself. */
+		expect(r.motionState.value).toMatchObject({ hiddenPending: true });
+		expect(r.keyboardOffset.value).toBe(0);
 		r.fromJs(true, 316);
 		r.flushUi();
 		r.flushJs();
+		/* The fresh show's own frame settles the lift; the deferred
+		 *  reconciliation is stale (revision moved) and changes nothing. */
+		r.tickKeyboard();
+		r.flushUi();
+		r.flushJs();
 		expect(r.keyboardOffset.value).toBe(316);
-		expect(r.motionState.value).toMatchObject({ owner: "idle", overlap: 316 });
+		expect(r.motionState.value).toMatchObject({
+			owner: "idle",
+			overlap: 316,
+			hiddenPending: false,
+		});
 		expect(r.published.at(-1)).toBe(316);
-		// The one "blocked" publish is the retired overlap while the show's own
-		// frame had not arrived yet; the settled publish is the last event.
-		expect(r.published).toEqual([316]);
 	});
 
 	it("Defect A (batch): frames drained in one JS burst still settle on the open keyboard", () => {
@@ -701,17 +838,15 @@ describe("a lagging JS thread (two-runtime replay of the composer)", () => {
 		expect(r.published).toEqual([316]);
 	});
 
-	it("treats a hidden frame with a visible destination as a superseded hide (native willHide→onStart(0) assumption)", () => {
-		/* THE RESIDUAL, PINNED (PR #585 review M2). `supersededHiddenFrame` reads a
-		 *  hidden store frame met at a visible controller destination as an OLDER
-		 *  hide a newer show overtook: overlap retired to 0, the lift left where the
-		 *  controller's last motion put it. That classification assumes what iOS
-		 *  react-native-keyboard-controller 1.21.9 does: `keyboardWillHide` always
-		 *  emits `onKeyboardMoveStart(0)` (destination back to 0) before the
-		 *  `keyboardDidHide` event it schedules. A didHide arriving with NO
-		 *  onStart(0) first would therefore be misread as stale and the dock would
-		 *  stay lifted with the keyboard gone — the lift is NOT moved here, on
-		 *  purpose; this test fails if that decision changes. */
+	it("an unpaired didHide (no controller onStart(0)) lands the dock on its inset once the keyboard's duration passes", () => {
+		/* OPERATOR REPORT, 2026-12-28. The dock was left floating at keyboard
+		 *  height with the keyboard dismissed: a real `didHide` met a visible
+		 *  controller destination because the hide's `onStart(0)` was lost or late,
+		 *  and the old classification read it as an OLD hide a newer show overtook.
+		 *  The classification now needs a controller motion that is RUNNING; met
+		 *  at a settled destination the frame is deferred, and with nothing newer
+		 *  arriving `reconcileHidden` lands the lift at 0 (the stale didHide case
+		 *  never gets there: the store's iOS sequence drops it, PR #597 M1). */
 		const r = replay();
 		r.native("onStart", 316);
 		r.native("onMove", 180);
@@ -731,14 +866,24 @@ describe("a lagging JS thread (two-runtime replay of the composer)", () => {
 			owner: "idle",
 			overlap: 0,
 			destination: 316,
+			hiddenPending: true,
 		});
-		expect(r.keyboardOffset.value).toBe(316);
-		expect(dockLift(r.keyboardOffset.value, 34)).not.toBe(dockLift(0, 34));
-		// No new settle: the only publish is the visible keyboard's.
-		expect(r.published).toEqual([316]);
+		// The deferred answer: no newer keyboard event came, so the hide stands.
+		r.tickKeyboard();
+		r.flushUi();
+		r.flushJs();
+		expect(r.motionState.value).toMatchObject({
+			owner: "idle",
+			overlap: 0,
+			destination: 0,
+			hiddenPending: false,
+		});
+		expect(r.keyboardOffset.value).toBe(0);
+		expect(dockLift(r.keyboardOffset.value, 34)).toBe(dockLift(0, 34));
+		expect(r.published.at(-1)).toBe(0);
 
 		// The assumption's other half, for contrast: the paired hide — willHide's
-		// onStart(0) ahead of the same didHide — lands the dock on its inset.
+		// onStart(0) ahead of the same didHide — lands immediately, no timer.
 		const paired = replay();
 		paired.native("onStart", 316);
 		paired.native("onEnd", 316);
@@ -753,7 +898,109 @@ describe("a lagging JS thread (two-runtime replay of the composer)", () => {
 		paired.flushUi();
 		paired.flushJs();
 		expect(paired.keyboardOffset.value).toBe(0);
+		expect(paired.motionState.value).toMatchObject({
+			owner: "idle",
+			hiddenPending: false,
+		});
 		expect(paired.published.at(-1)).toBe(0);
-		expect(dockLift(paired.keyboardOffset.value, 34)).toBe(dockLift(0, 34));
+	});
+
+	it("PR #597 M1: a stale didHide LAST is swallowed by the store's iOS sequence, so nothing is deferred and nothing is zeroed", () => {
+		/* The fresh show settled on the controller; the old hide's frames land
+		 *  after it and nothing else follows. The store's iOS sequence (hide
+		 *  will-frame 0, then the fresh show's will-frame 316) makes this didHide
+		 *  the OLD hide's, so the store never forwards a hidden frame and the
+		 *  composer's lift is untouched (origin/main kept 316 here too). */
+		const r = replay();
+		r.native("onStart", 316);
+		r.native("onMove", 180);
+		r.native("onEnd", 316);
+		r.native("onStart", 0);
+		r.native("onMove", 40);
+		r.native("onEnd", 0);
+		r.native("onStart", 316);
+		r.native("onMove", 180);
+		r.native("onEnd", 316);
+		r.flushUi();
+		r.fromJs(true, 316); // the fresh show's own frame settles the box
+		r.flushUi();
+		r.flushJs();
+		expect(r.keyboardOffset.value).toBe(316);
+		// The store's will frames in arrival order: the old hide's (overlap 0)
+		// and the fresh show's (overlap 316).
+		let seq = iosKeyboardSeqAfterFrame(IOS_KEYBOARD_SEQ_IDLE, 0);
+		r.fromJs(true, 0);
+		r.flushUi();
+		seq = iosKeyboardSeqAfterFrame(seq, 316);
+		r.fromJs(true, 316);
+		r.flushUi();
+		r.flushJs();
+		expect(r.keyboardOffset.value).toBe(316);
+		// The didHide arrives LAST; the store consumes it and forwards nothing.
+		expect(iosDidHideIsStale(seq)).toBe(true);
+		if (!iosDidHideIsStale(seq)) {
+			r.fromJs(false, 0);
+			r.flushUi();
+		}
+		r.flushJs();
+		r.tickKeyboard();
+		r.flushUi();
+		r.flushJs();
+		expect(r.keyboardOffset.value).toBe(316);
+		expect(r.motionState.value).toMatchObject({
+			owner: "idle",
+			overlap: 316,
+			hiddenPending: false,
+		});
+		expect(r.published.at(-1)).toBe(316);
+	});
+
+	it("a hidden frame met during an in-flight controller motion is stale and never moves the lift", () => {
+		/* The hide belongs to the keyboard BEFORE the controller's current show:
+		 *  retiring the store's overlap is all it may do. The old code also WROTE
+		 *  the lift from `destination` when the offset differed. */
+		const r = replay();
+		r.native("onStart", 316);
+		r.native("onMove", 120);
+		r.flushUi();
+		expect(r.keyboardOffset.value).toBe(120);
+		r.fromJs(false, 0); // the old hide's didHide, met mid-show
+		r.flushUi();
+		expect(r.motionState.value).toMatchObject({
+			owner: "controller",
+			overlap: 0,
+			destination: 316,
+			hiddenPending: false,
+		});
+		expect(r.keyboardOffset.value).toBe(120);
+		r.native("onMove", 60);
+		r.native("onEnd", 316);
+		r.flushUi();
+		r.flushJs();
+		expect(r.keyboardOffset.value).toBe(316);
+		r.fromJs(true, 316);
+		r.flushUi();
+		r.flushJs();
+		expect(r.keyboardOffset.value).toBe(316);
+		expect(r.motionState.value).toMatchObject({ owner: "idle", overlap: 316 });
+		expect(r.published.at(-1)).toBe(316);
+	});
+
+	it("a finger-driven dismissal's hide is terminal on the spot (never deferred, never lifted)", () => {
+		const r = replay({ begin: 336 });
+		r.native("onInteractive", 95);
+		r.flushUi();
+		expect(r.keyboardOffset.value).toBe(95);
+		r.fromJs(false, 0);
+		r.flushUi();
+		r.flushJs();
+		expect(r.motionState.value).toMatchObject({
+			owner: "idle",
+			overlap: 0,
+			destination: 0,
+			hiddenPending: false,
+		});
+		expect(r.keyboardOffset.value).toBe(0);
+		expect(r.published.at(-1)).toBe(0);
 	});
 });

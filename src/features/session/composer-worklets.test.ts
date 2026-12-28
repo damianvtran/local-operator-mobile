@@ -300,7 +300,7 @@ describe("the composer's keyboard handlers run on the UI runtime", () => {
 			"useKeyboardHandler(keyboardMotion.controller, [keyboardMotion]);",
 		);
 		expect(componentText).toContain(
-			'const keyboardMotion = useMemo( () => keyboardMotionHandlers({ keyboardOffset, motionState, ios: Platform.OS === "ios", reducedMotion, cancelAnimation, withTiming, runOnJS, holdLift, publishSoon, }), [keyboardOffset, motionState, reducedMotion, holdLift, publishSoon], );',
+			'const keyboardMotion = useMemo( () => keyboardMotionHandlers({ keyboardOffset, motionState, ios: Platform.OS === "ios", reducedMotion, cancelAnimation, withTiming, runOnJS, holdLift, publishSoon, deferHidden, }), [ keyboardOffset, motionState, reducedMotion, holdLift, publishSoon, deferHidden, ], );',
 		);
 	});
 
@@ -309,7 +309,7 @@ describe("the composer's keyboard handlers run on the UI runtime", () => {
 		 *  (`applyFrame`), and the seed is the same call — no JS assignment can
 		 *  land after a newer transition (the 2026-12-26 focus-drop race). */
 		expect(componentText).toContain(
-			"const applyFrame = runOnUI(keyboardMotion.applyFrame); const unsubscribe = subscribeKeyboardFrame((frame) => { keyboardDuration.current = frame.duration; applyFrame(frame, false); });",
+			"const applyFrame = runOnUI(keyboardMotion.applyFrame); reconcileHiddenRef.current = runOnUI(keyboardMotion.reconcileHidden); const unsubscribe = subscribeKeyboardFrame((frame) => { keyboardDuration.current = frame.duration; applyFrame(frame, false); });",
 		);
 		expect(componentText).toContain(
 			"if (present.visible) applyFrame(present, true);",
