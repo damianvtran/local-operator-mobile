@@ -147,10 +147,9 @@ export function withInlineUi(
 		messages = record(overlay.messages);
 		if (messages === undefined) return rows;
 	}
-	const retained = retainedOverlays(previous);
 	// Legacy sessions never had an overlay to retain: keep the old identity and
 	// skip the ambiguity pass on every frame.
-	if (omitted && retained === undefined) return rows;
+	if (omitted && (previous === undefined || previous.length === 0)) return rows;
 
 	// The map addresses rows by id alone. If the wire repeats an assistant id,
 	// there is no way to tell which occurrence this optional data belongs to.
@@ -161,6 +160,17 @@ export function withInlineUi(
 		if (seen.has(id)) ambiguous.add(id);
 		seen.add(id);
 	}
+	// Built only when some row needs retention: a complete replacement envelope
+	// never pays for the index on the frame hot path.
+	let retained: Map<string, RetainedOverlay[]> | undefined;
+	let indexed = false;
+	const retainedFor = (row: TranscriptEntry) => {
+		if (!indexed) {
+			indexed = true;
+			retained = retainedOverlays(previous);
+		}
+		return retainedParts(retained, row);
+	};
 	return rows.map((row) => {
 		if (row.kind !== "assistant" || ambiguous.has(row.id)) return row;
 		if (messages !== undefined && Object.hasOwn(messages, row.id)) {
@@ -169,7 +179,7 @@ export function withInlineUi(
 			const parts = decodeMessage(messages[row.id]);
 			return parts ? { ...row, [LIVE_INLINE_UI]: parts } : row;
 		}
-		const parts = retainedParts(retained, row);
+		const parts = retainedFor(row);
 		return parts ? { ...row, [LIVE_INLINE_UI]: parts } : row;
 	});
 }
