@@ -84,7 +84,7 @@ describe("warm cache", () => {
 		expect(back?.version).toBe(0);
 	});
 
-	it("warms an empty conversation with inline_ui and never overwrites fetched charts", async () => {
+	it("warms an empty conversation with inline_ui, keeps the chart across a sidecar-less full frame, and clears it on an explicit tombstone", async () => {
 		const frame = projection();
 		const row = {
 			...frame.transcript[0],
@@ -134,9 +134,18 @@ describe("warm cache", () => {
 		expect(inFlight.visibleRows[0]?.[LIVE_INLINE_UI]).toMatchObject([
 			{ kind: "ui", value: payload },
 		]);
-		// A real full frame still replaces an overlapping HTTP row, even
-		// when negotiation no longer returns a widget for it.
+		// A real full frame that omits `inline_ui` makes no new claim: the
+		// unchanged row keeps the overlay already accepted for it. Only the
+		// wire's explicit per-message tombstone clears it.
 		inFlight.accept({ ...frame, transcript: [row], inline_ui: undefined });
+		expect(inFlight.visibleRows[0]?.[LIVE_INLINE_UI]).toMatchObject([
+			{ kind: "ui", value: payload },
+		]);
+		inFlight.accept({
+			...frame,
+			transcript: [row],
+			inline_ui: { version: 1, messages: { chart: null } },
+		});
 		expect(inFlight.visibleRows[0]?.[LIVE_INLINE_UI]).toBeUndefined();
 	});
 

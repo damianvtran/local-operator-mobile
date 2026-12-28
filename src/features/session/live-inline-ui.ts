@@ -91,14 +91,65 @@ function decodeMessage(value: unknown): readonly AssistantPart[] | undefined {
 	return parts;
 }
 
+/** Previously accepted parts by row id, for rows whose wire text is still the
+ * same. A placement is a UTF-16 offset into that exact text, so any text edit
+ * invalidates it; unchanged rows keep their last accepted overlay when a
+ * frame or delta carries no new sidecar for them. */
+type RetainedOverlay = {
+	text: string;
+	parts: readonly AssistantPart[];
+};
+
+function retainedOverlays(
+	previous: readonly DisplayTranscriptEntry[] | undefined,
+): Map<string, RetainedOverlay[]> | undefined {
+	if (previous === undefined || previous.length === 0) return undefined;
+	let index: Map<string, RetainedOverlay[]> | undefined;
+	for (const row of previous) {
+		const parts = row[LIVE_INLINE_UI];
+		if (row.kind !== "assistant" || parts === undefined) continue;
+		index ??= new Map();
+		const retained = { text: row.text, parts };
+		const bucket = index.get(row.id);
+		if (bucket === undefined) index.set(row.id, [retained]);
+		else bucket.push(retained);
+	}
+	return index;
+}
+
+function retainedParts(
+	index: Map<string, RetainedOverlay[]> | undefined,
+	row: TranscriptEntry,
+): readonly AssistantPart[] | undefined {
+	if (index === undefined) return undefined;
+	const bucket = index.get(row.id);
+	if (bucket === undefined) return undefined;
+	const text = row.text;
+	return bucket.find((entry) => entry.text === text)?.parts;
+}
+
 export function withInlineUi(
 	wire: unknown,
 	rows: TranscriptEntry[],
+	previous?: readonly DisplayTranscriptEntry[],
 ): DisplayTranscriptEntry[] {
-	const overlay = record(wire);
-	if (overlay?.version !== 1) return rows;
-	const messages = record(overlay.messages);
-	if (!messages) return rows;
+	// A repaint frame for a durable session may omit the whole `inline_ui` key
+	// (and a projection_delta may `remove_meta: ["inline_ui"]`): absence is not
+	// a removal signal. The wire's removals are an explicit per-row tombstone
+	// (`messages[id] === null`) or a replacement envelope, and a presence we
+	// cannot decode (another version, malformed messages) supersedes the old
+	// overlay rather than leaving it behind.
+	const omitted = wire === undefined || wire === null;
+	let messages: Record<string, unknown> | undefined;
+	if (!omitted) {
+		const overlay = record(wire);
+		if (overlay?.version !== 1) return rows;
+		messages = record(overlay.messages);
+		if (messages === undefined) return rows;
+	}
+	// Legacy sessions never had an overlay to retain: keep the old identity and
+	// skip the ambiguity pass on every frame.
+	if (omitted && (previous === undefined || previous.length === 0)) return rows;
 
 	// The map addresses rows by id alone. If the wire repeats an assistant id,
 	// there is no way to tell which occurrence this optional data belongs to.
@@ -109,14 +160,26 @@ export function withInlineUi(
 		if (seen.has(id)) ambiguous.add(id);
 		seen.add(id);
 	}
+	// Built only when some row needs retention: a complete replacement envelope
+	// never pays for the index on the frame hot path.
+	let retained: Map<string, RetainedOverlay[]> | undefined;
+	let indexed = false;
+	const retainedFor = (row: TranscriptEntry) => {
+		if (!indexed) {
+			indexed = true;
+			retained = retainedOverlays(previous);
+		}
+		return retainedParts(retained, row);
+	};
 	return rows.map((row) => {
-		if (
-			row.kind !== "assistant" ||
-			ambiguous.has(row.id) ||
-			!Object.hasOwn(messages, row.id)
-		)
-			return row;
-		const parts = decodeMessage(messages[row.id]);
+		if (row.kind !== "assistant" || ambiguous.has(row.id)) return row;
+		if (messages !== undefined && Object.hasOwn(messages, row.id)) {
+			// An explicit null tombstone clears the row's overlay for good.
+			if (messages[row.id] === null) return row;
+			const parts = decodeMessage(messages[row.id]);
+			return parts ? { ...row, [LIVE_INLINE_UI]: parts } : row;
+		}
+		const parts = retainedFor(row);
 		return parts ? { ...row, [LIVE_INLINE_UI]: parts } : row;
 	});
 }

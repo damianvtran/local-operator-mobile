@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type {
 	HistoryResponse,
+	ProjectionDeltaPayload,
 	SessionProjection,
 	TranscriptEntry,
 } from "@/contracts";
+import { createProjectionStore } from "@/state/projection-store";
 import { HistoryWindow, journalAddressableRow } from "./history-window";
 import { LIVE_INLINE_UI } from "./live-inline-ui";
 import { mergeTranscript, rowIdentity } from "./runtime";
@@ -725,8 +727,17 @@ describe("screen-owned retained history", () => {
 			undefined,
 			undefined,
 		]);
+		// A repaint frame that omits `inline_ui` is not a removal signal: the
+		// unchanged row keeps its card. Only an explicit tombstone clears it.
 		reader.accept(frame(older, row("user"), live));
 		expect(reader.visibleRows[0]?.text).toBe(older.text);
+		expect(reader.visibleRows[0]?.[LIVE_INLINE_UI]).toEqual([
+			{ kind: "ui", value: payload },
+		]);
+		reader.accept({
+			...frame(older, row("user"), live),
+			inline_ui: { version: 1, messages: { older: null } },
+		});
 		expect(reader.visibleRows[0]?.[LIVE_INLINE_UI]).toBeUndefined();
 	});
 
@@ -1791,5 +1802,153 @@ describe("overlapsHeld: the resume read is skipped only when nothing can be miss
 		window.accept(frame(row("a"), row("b")));
 		expect(window.overlapsHeld(frame(row("a"), row("b"), row("c")))).toBe(true);
 		expect(window.overlapsHeld(frame(row("c"), row("d")))).toBe(false);
+	});
+});
+
+/**
+ * A durable session repaints rows from many producers (attention, pin,
+ * temporary, state) whose frames carry no `inline_ui` key, and a delta may
+ * `remove_meta: ["inline_ui"]`. The wire's only removal signal is an explicit
+ * per-row tombstone or a replacement envelope; an omitted sidecar must leave an
+ * already accepted overlay on an unchanged row, so a rendered image_grid never
+ * flips back to fallback Markdown.
+ */
+describe("inline UI overlay retention", () => {
+	const gridPayload = {
+		type: "image_grid",
+		title: "Screenshots",
+		images: [{ src: "/tmp/before.png", label: "Before" }],
+	};
+	const grid = {
+		type: "image_grid",
+		title: "Screenshots",
+		columns: 2,
+		images: [{ src: "/tmp/before.png", label: "Before" }],
+	};
+	const answer = (text = "Fallback markdown"): TranscriptEntry => ({
+		...row("answer", text),
+		kind: "assistant",
+	});
+	const card = (payload: unknown = gridPayload) => ({
+		version: 1,
+		text: "",
+		widgets: [{ offset: 0, payload }],
+	});
+	const overlay = (message: unknown) => ({
+		version: 1,
+		messages: { answer: message },
+	});
+	const withGrid = (entry: TranscriptEntry): SessionProjection => ({
+		...frame(entry),
+		inline_ui: overlay(card()),
+	});
+	const reader = () =>
+		new HistoryWindow(
+			async () => ({ entries: [], has_more: false }),
+			() => {},
+		);
+	const partsOf = (window: HistoryWindow) =>
+		window.visibleRows[0]?.[LIVE_INLINE_UI];
+
+	it("keeps a frame's image_grid overlay across repaint frames that omit inline_ui", () => {
+		const window = reader();
+		const prompt = answer();
+		window.accept(withGrid(prompt));
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: grid }]);
+		window.accept(frame(prompt));
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: grid }]);
+		window.accept(frame({ ...prompt }));
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: grid }]);
+	});
+
+	it("clears on an explicit null tombstone and accepts a replacement envelope", () => {
+		const window = reader();
+		const prompt = answer();
+		window.accept(withGrid(prompt));
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: grid }]);
+		window.accept({ ...frame(prompt), inline_ui: overlay(null) });
+		expect(partsOf(window)).toBeUndefined();
+		// A tombstone is permanent until a replacement envelope arrives: a later
+		// frame that merely omits the sidecar cannot resurrect the old overlay.
+		window.accept(frame(prompt));
+		expect(partsOf(window)).toBeUndefined();
+		const table = {
+			type: "table",
+			title: "Counts",
+			columns: ["N"],
+			rows: [[3]],
+		};
+		window.accept({
+			...frame(prompt),
+			inline_ui: overlay(card(table)),
+		});
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: table }]);
+	});
+
+	it("clears when the row text changes and re-validates from a fresh envelope", () => {
+		const window = reader();
+		const original = answer();
+		window.accept(withGrid(original));
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: grid }]);
+		const edited = answer("Edited fallback markdown");
+		window.accept(frame(edited));
+		expect(window.visibleRows[0]?.text).toBe("Edited fallback markdown");
+		expect(partsOf(window)).toBeUndefined();
+		window.accept(withGrid(edited));
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: grid }]);
+	});
+
+	it("survives a newest history page merge whose page omits the sidecar", async () => {
+		const prompt = answer();
+		const window = new HistoryWindow(
+			async () => ({ entries: [prompt], has_more: false }),
+			() => {},
+		);
+		window.accept(withGrid(prompt));
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: grid }]);
+		await window.load();
+		expect(ids(window.visibleRows)).toEqual(["answer"]);
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: grid }]);
+	});
+
+	it("keeps the overlay through a projection_delta that removes inline_ui meta, and drops it when the row text changes", () => {
+		const sid = "inline-ui-delta";
+		const store = createProjectionStore();
+		const prompt = answer();
+		const seed: SessionProjection = {
+			...frame(prompt),
+			session_id: sid,
+			version: 1,
+			digest: "digest-1",
+			inline_ui: overlay(card()),
+		};
+		store.getState().beginStream(sid);
+		store.getState().applyFrame(sid, seed);
+		const window = reader();
+		window.accept(store.getState().entries[sid]?.projection ?? null);
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: grid }]);
+		const removed: ProjectionDeltaPayload = {
+			session_id: sid,
+			base_version: 1,
+			version: 2,
+			remove_meta: ["inline_ui"],
+		};
+		const afterRemove = store.getState().applyDelta(sid, removed);
+		expect(afterRemove.applied).toBe(true);
+		expect(afterRemove.projection?.inline_ui).toBeUndefined();
+		window.accept(afterRemove.projection);
+		expect(partsOf(window)).toEqual([{ kind: "ui", value: grid }]);
+		const editedText = "Edited by delta";
+		const changed: ProjectionDeltaPayload = {
+			session_id: sid,
+			base_version: 2,
+			version: 3,
+			transcript_ops: [{ op: "upsert", row: answer(editedText) }],
+		};
+		const afterEdit = store.getState().applyDelta(sid, changed);
+		expect(afterEdit.applied).toBe(true);
+		window.accept(afterEdit.projection);
+		expect(window.visibleRows[0]?.text).toBe(editedText);
+		expect(partsOf(window)).toBeUndefined();
 	});
 });

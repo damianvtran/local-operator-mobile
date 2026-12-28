@@ -79,6 +79,53 @@ it("does not associate a widget with unknown, non-assistant or ambiguous row ids
 	expect(withInlineUi(overlay, rows)).toEqual(rows);
 });
 
+it("keeps an accepted overlay when a later frame omits or does not address the row", () => {
+	const accepted = withInlineUi(wire(message([placement(0)])), [row]);
+	const parts = accepted[0]?.[LIVE_INLINE_UI];
+	expect(parts).toBeDefined();
+	expect(withInlineUi(undefined, [row], accepted)[0]?.[LIVE_INLINE_UI]).toBe(
+		parts,
+	);
+	expect(withInlineUi(null, [{ ...row }], accepted)[0]?.[LIVE_INLINE_UI]).toBe(
+		parts,
+	);
+	// A valid envelope that addresses only another row is a partial sidecar,
+	// not a removal signal for this unchanged row either.
+	const partial = { version: 1, messages: { other: message([placement(0)]) } };
+	expect(withInlineUi(partial, [row], accepted)[0]?.[LIVE_INLINE_UI]).toBe(
+		parts,
+	);
+});
+
+it("clears a retained overlay on an explicit null tombstone, a replacement envelope or changed row text", () => {
+	const accepted = withInlineUi(wire(message([placement(0)])), [row]);
+	expect(accepted[0]?.[LIVE_INLINE_UI]).toBeDefined();
+	const tombstone = { version: 1, messages: { answer: null } };
+	expect(
+		withInlineUi(tombstone, [row], accepted)[0]?.[LIVE_INLINE_UI],
+	).toBeUndefined();
+	// A placement is an offset into the row's exact text.
+	expect(
+		withInlineUi(undefined, [{ ...row, text: "Changed prose" }], accepted)[0]?.[
+			LIVE_INLINE_UI
+		],
+	).toBeUndefined();
+	const replacement = { type: "bar", title: "Next", data: [["B", 1]] };
+	expect(
+		withInlineUi(
+			wire(message([placement(0, replacement)], "")),
+			[row],
+			accepted,
+		)[0]?.[LIVE_INLINE_UI],
+	).toEqual([{ kind: "ui", value: replacement }]);
+	// A present envelope we cannot decode supersedes the old overlay (fail closed).
+	expect(
+		withInlineUi({ version: 2, messages: {} }, [row], accepted)[0]?.[
+			LIVE_INLINE_UI
+		],
+	).toBeUndefined();
+});
+
 it("updates an aligned or moved memoized row when only the typed presentation changes", () => {
 	const rich = withInlineUi(wire(message([placement(0)])), [row])[0];
 	if (!rich) throw new Error("Expected rich row");
