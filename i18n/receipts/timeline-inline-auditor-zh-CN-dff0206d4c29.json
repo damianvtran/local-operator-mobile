@@ -1,0 +1,90 @@
+{
+	"schema": 1,
+	"receipt_kind": "independent-audit",
+	"instance": "dff0206d4c29",
+	"date": "2026-12-27",
+	"role": "i18n-auditor",
+	"auditor": {
+		"role": "i18n-auditor",
+		"agent": "i18n-auditor (lopdev; independent mobile.session timeline_* audit, session dff0206d4c29)",
+		"session": "dff0206d4c29",
+		"delegating_manager_session": "edb09c58a105",
+		"model": "openrouter/moonshotai/kimi-k3.2-flash",
+		"actual_model_source": "Running session model header (Model: openrouter/moonshotai/kimi-k3.2-flash)",
+		"date": "2026-12-27",
+		"fallback": "none observed",
+		"fallback_used": false,
+		"independent_from_translator": true,
+		"independent_from_translator_session": true,
+		"translation_method": "Independent linguistic reasoning only; no machine translation or back-translation service called"
+	},
+	"status": "passed",
+	"scope_note": "Independent i18n-auditor pass over all 4 mobile.session.timeline_* keys (zh-CN) vs en, context roles/notes, call sites, core glossary/style guide, sibling inline_chart_data and core relay.chart.timeline_*: 4 passed unchanged by auditor (auditor edited 0 values); 0 BLOCKER/MAJOR, 0 findings.",
+	"locale": "zh-CN",
+	"namespace": "mobile.session",
+	"independent_from_translator": true,
+	"translator_receipt": "i18n/receipts/timeline-inline-translator-zh-CN-165a4559de11.json",
+	"translator_receipt_sha256": "af717c1333c2f1ba5d443f4e95b3715305e746628a7e769857ddaa2a8dc096e1",
+	"translator_receipt_status": "translated-awaiting-independent-audit",
+	"audit_evidence": "i18n/audits/evidence/zh-CN/mobile.session/timeline-dff0206d4c29/record.json",
+	"audit_evidence_sha256": "7dee80a9bb6e52379cf6996de3897faf46effb6c54962f58e2db267418770a6a",
+	"report": "i18n/audits/evidence/zh-CN/mobile.session/timeline-dff0206d4c29/report.md",
+	"counts": {
+		"keys_reviewed": 4,
+		"passed_unchanged_by_auditor": 4,
+		"fixed_by_auditor_and_passed": 0,
+		"total_passed": 4,
+		"blocker_found": 0,
+		"major_found": 0,
+		"minor_found": 0,
+		"nit_found": 0,
+		"unresolved_blocker_major": 0,
+		"unresolved_minor": 0
+	},
+	"unresolved_blocker_major": 0,
+	"style_inputs": {
+		"repository": "local-operator",
+		"revision": "d5a825aba1ee994e608345d09a3123019758d678",
+		"live_core_head_verified": "d5a825aba1ee994e608345d09a3123019758d678",
+		"worktree": "/Users/damian/local-operator/.worktrees/inline-timeline",
+		"glossary_sha256": "8953b08a9aab2366b0e3f63dc09ae969fc8918a6d38bccd9700d7d27ae9274a5",
+		"style_sha256": "6d9b370681d5d7fa19659240c4286a0617b303c44965b5804f4a763a2df17b52",
+		"glossary_path": "local-operator/i18n/glossary.md",
+		"style_guide_path": "local-operator/i18n/style-guides/zh-CN.md",
+		"hash_verification": "glossary_sha256 and all 11 style_guides_sha256 in mobile-translator.json independently recomputed with hashlib.sha256 over on-disk core files: 12/12 exact matches. Glossary has no dedicated timeline/date/details rows; shared terminology follows core tui.projects.view_timeline and audited relay.chart.timeline_*. Mobile has no repo-local i18n/glossary.md or i18n/style-guides/ (verified absent).",
+		"mobile_style_doc": "docs/i18n.md and AGENTS.md 'Internationalization: mandatory policy' (mobile worktree, lines 184–274 read)"
+	},
+	"namespaces": {
+		"mobile.session": {
+			"source_path": "src/i18n/catalogues/en/mobile.session.json",
+			"target_path": "src/i18n/catalogues/zh-CN/mobile.session.json",
+			"context_path": "src/i18n/catalogues/en/mobile.session.context.json",
+			"key_count": 4,
+			"keys_audited": [
+				"mobile.session.timeline_data",
+				"mobile.session.timeline_date",
+				"mobile.session.timeline_details",
+				"mobile.session.timeline_event"
+			],
+			"counts": {
+				"keys_reviewed": 4,
+				"passed_unchanged_by_auditor": 4,
+				"fixed_by_auditor_and_passed": 0,
+				"total_passed": 4,
+				"blocker_found": 0,
+				"major_found": 0,
+				"minor_found": 0,
+				"nit_found": 0,
+				"unresolved_blocker_major": 0,
+				"unresolved_minor": 0
+			},
+			"unresolved_blocker_major": 0,
+			"status": "passed",
+			"sha256": {
+				"en": "c1d85aaf4139d5a83347f4744fe1255955b9f58476e73685dc50780a7ab416a8",
+				"zh-CN": "23cdc872a6d48d599a9e6abfc4d6f20fc9d80af13d34ba4759a7a765bfd6743f",
+				"context": "c22e487ae231ddbf94696504030e3c2d0c4c5548e8d3462d50883f6dcb41eedb"
+			}
+		}
+	}
+}

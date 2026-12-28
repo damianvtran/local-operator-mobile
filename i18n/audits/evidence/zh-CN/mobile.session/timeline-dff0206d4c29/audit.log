@@ -1,0 +1,52 @@
+# audit.log — assembled execution record for zh-CN mobile.session timeline_* (dff0206d4c29, 2026-12-27)
+# Source: real subprocess captures and tool results recorded in this auditor session (not a live re-run by this file's writer).
+git diff --numstat aaa8d4da..fedf2ad69fcfa43f25d645b01e17afe19062dc57 -- src/i18n/catalogues/zh-CN/mobile.session.json: 4	0	src/i18n/catalogues/zh-CN/mobile.session.json
+sha256 en=c1d85aaf4139d5a83347f4744fe1255955b9f58476e73685dc50780a7ab416a8 context=c22e487ae231ddbf94696504030e3c2d0c4c5548e8d3462d50883f6dcb41eedb target=23cdc872a6d48d599a9e6abfc4d6f20fc9d80af13d34ba4759a7a765bfd6743f record=7dee80a9bb6e52379cf6996de3897faf46effb6c54962f58e2db267418770a6a
+rich.cells.cell_len measurements (via /Users/damian/local-operator/.worktrees/inline-timeline/.venv/bin/python): {"mobile.session.timeline_data": {"cells": 10, "chars": 5, "maxCells": 28}, "mobile.session.timeline_date": {"cells": 4, "chars": 2, "maxCells": 16}, "mobile.session.timeline_event": {"cells": 4, "chars": 2, "maxCells": 16}, "mobile.session.timeline_details": {"cells": 4, "chars": 2, "maxCells": 16}}
+
+$ node scripts/i18n/generate.ts --check (exit 0, 1.75s)
+src/i18n/catalogue.gen.ts is current (2206 keys, 38 namespaces, argument types from en, ar, es, fr, hi, ko, pt, ru, uk, ur, vi, zh-CN)
+
+$ node scripts/i18n/check-strings.ts (exit 0, 56.42s)
+scanner sha256: base=7aef648038ef2cdbd3a952e987eb925be4e932bbb7a072ce06699fb56847e066 head=7aef648038ef2cdbd3a952e987eb925be4e932bbb7a072ce06699fb56847e066
+check-strings: 53 finding(s), all baselined; 0 new; verified historical debt vs 2fb388a0ac0a
+
+$ node node_modules/vitest/vitest.mjs run --maxWorkers=1 --testTimeout=30000 src/i18n (exit 0, wall 55.83s)
+RUN  v5.0.2 /Users/damian/local-operator-mobile/.worktrees/inline-timeline
+
+ ✓ src/i18n/__tests__/physical-edges.test.ts (28 tests) 24429ms
+   ✓ physical-edge guard (3)
+     ✓ has no unexplained physical edge in src/ or app, and no more occurrences than each allowlist entry states 15844ms
+     ✓ keeps every allowlist entry attached to exactly the live findings it counts 8375ms
+ ✓ src/i18n/__tests__/catalogues.test.ts (224 tests) 867ms
+ ✓ src/i18n/__tests__/composed-dir-sites.test.ts (16 tests) 733ms
+   ✓ a composedDir spread never shares its element with a style prop (1)
+     ✓ holds for every spread site under src/ 625ms
+ ✓ src/i18n/__tests__/team-bridge-copy.test.ts (90 tests) 229ms
+ ✓ src/i18n/__tests__/copy-resolution.test.ts (15 tests) 95ms
+ ✓ src/i18n/__tests__/locales.test.ts (4 tests) 26ms
+ ✓ src/i18n/__tests__/bidi-controls.test.ts (10 tests) 30ms
+ ✓ src/i18n/__tests__/time-copy.test.ts (6 tests) 28ms
+ ✓ src/i18n/__tests__/messages.test.ts (18 tests) 23ms
+ ✓ src/i18n/__tests__/runtime.test.ts (16 tests) 74ms
+ ✓ src/i18n/__tests__/expression-literals.test.ts (3 tests) 26ms
+ ✓ src/i18n/__tests__/row-counts.test.ts (4 tests) 22ms
+
+ Test Files  12 passed (12)
+      Tests  434 passed (434)
+   Start at  19:42:49
+   Duration  50.32s (tests 61%, transform 28%, import 11%)
+
+  Transform  transforming modules took 12.26s · 28% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+$ node node_modules/typescript/bin/tsc --noEmit (exit 0, 18.94s)
+(no output)
+$ node node_modules/typescript/bin/tsc --noEmit -p tsconfig.tools.json (exit 0, 3.02s)
+(no output)
