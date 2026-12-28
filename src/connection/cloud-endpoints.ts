@@ -51,6 +51,7 @@ import {
 	CloudError,
 	type CloudSessionSummary,
 	isCloudError,
+	MAX_TIMER_DELAY_MS,
 	openCloudByteStream,
 	RADIENT_CLOUD_ORIGIN,
 	RADIENT_CLOUD_PATH,
@@ -184,7 +185,8 @@ export function cloudErrorToRelayError(cause: unknown): RelayError {
 				code: err.code ?? err.kind,
 				detail: message,
 				envelope: "keep",
-				retry: "same-id",
+				retry: err.retryAfterMs != null ? "after-backoff" : "same-id",
+				retryAfterMs: err.retryAfterMs ?? undefined,
 				surface: "retry",
 			});
 		}
@@ -1360,6 +1362,7 @@ export class CloudSseConnection {
 	private generation = 0;
 	private attempt = 0;
 	private timer: ReturnType<typeof setTimeout> | null = null;
+	private wakeTimer: (() => void) | null = null;
 	private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 	private controller: AbortController | null = null;
 	private reconnectNow = false;
@@ -1414,10 +1417,7 @@ export class CloudSseConnection {
 	reconnect(): void {
 		if (!this.running) return;
 		this.reconnectNow = true;
-		if (this.timer !== null) {
-			clearTimeout(this.timer);
-			this.timer = null;
-		}
+		this.clearBackoffTimer();
 		const reader = this.reader;
 		this.reader = null;
 		if (reader) void reader.cancel().catch(() => undefined);
@@ -1428,10 +1428,7 @@ export class CloudSseConnection {
 		if (!this.running) return;
 		this.running = false;
 		this.generation += 1;
-		if (this.timer !== null) {
-			clearTimeout(this.timer);
-			this.timer = null;
-		}
+		this.clearBackoffTimer();
 		const reader = this.reader;
 		this.reader = null;
 		if (reader) void reader.cancel().catch(() => undefined);
@@ -1442,6 +1439,20 @@ export class CloudSseConnection {
 			attempt: this.attempt,
 			lastEnd: "stopped",
 		});
+	}
+
+	// Cancel both the timer handle and the promise `loop` awaits: clearing only
+	// the handle stranded `loop` forever on an unresolved sleep promise.
+	private clearBackoffTimer(): void {
+		const wake = this.wakeTimer;
+		if (wake) {
+			wake();
+			return;
+		}
+		if (this.timer !== null) {
+			clearTimeout(this.timer);
+			this.timer = null;
+		}
 	}
 
 	private isCurrent(gen: number): boolean {
@@ -1541,16 +1552,31 @@ export class CloudSseConnection {
 				const baseBackoff = isRotation
 					? 250
 					: Math.min(500 * this.attempt, 5_000);
-				const delay =
-					retryAfterMs !== null && retryAfterMs > 0
-						? Math.max(baseBackoff, retryAfterMs)
-						: baseBackoff;
+				// Defense-in-depth timer clamp even if a RelayError was constructed
+				// without going through `retryAfterMsFromValue`: an unclamped delay above
+				// 2^31-1 ms (or Infinity/NaN) fires at ~1 ms and hot-loops 429s.
+				const retryDelay =
+					retryAfterMs !== null &&
+					Number.isFinite(retryAfterMs) &&
+					retryAfterMs > 0
+						? Math.min(retryAfterMs, MAX_TIMER_DELAY_MS)
+						: 0;
+				const delay = Math.max(baseBackoff, retryDelay);
 				retryAfterMs = null;
 				await new Promise<void>((resolve) => {
-					this.timer = setTimeout(() => {
-						this.timer = null;
+					let settled = false;
+					const finish = () => {
+						if (settled) return;
+						settled = true;
+						if (this.timer !== null) {
+							clearTimeout(this.timer);
+							this.timer = null;
+						}
+						this.wakeTimer = null;
 						resolve();
-					}, delay);
+					};
+					this.wakeTimer = finish;
+					this.timer = setTimeout(finish, delay);
 				});
 				if (!this.isCurrent(gen)) return;
 			}

@@ -20,6 +20,13 @@ export const RADIENT_CLOUD_PATH = "/v1/remote-compute/cloud";
 const TRAILING_SLASHES = /\/+$/;
 const DELTA_SECONDS = /^\d+$/;
 
+/**
+ * Largest delay `setTimeout` honours on its signed 32-bit timer field: above
+ * 2^31-1 ms (or `Infinity`), Node, browsers and Hermes fire after ~1 ms instead,
+ * turning a long WAF `Retry-After` into an unthrottled hot loop (PR #178 M1).
+ */
+export const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
+
 export const CLOUD_COMPUTE_MODES = ["cheap", "fast"] as const;
 export type CloudComputeMode = (typeof CLOUD_COMPUTE_MODES)[number];
 
@@ -139,9 +146,19 @@ function retryAfterMsFromValue(
 ): number | null {
 	const raw = rawValue?.trim();
 	if (!raw) return null;
-	if (DELTA_SECONDS.test(raw)) return Number(raw) * 1000;
-	const at = Date.parse(raw);
-	return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
+	let ms: number;
+	if (DELTA_SECONDS.test(raw)) {
+		ms = Number(raw) * 1000;
+	} else {
+		const at = Date.parse(raw);
+		if (!Number.isFinite(at)) return null;
+		ms = at - Date.now();
+	}
+	// Clamp at parse time so CloudError.retryAfterMs and every timer/retryAt
+	// consumer never receive NaN, a negative delay, or a timer-overflowing value.
+	if (!Number.isFinite(ms)) return ms > 0 ? MAX_TIMER_DELAY_MS : null;
+	if (ms <= 0) return 0;
+	return Math.min(ms, MAX_TIMER_DELAY_MS);
 }
 
 function retryAfterMsFrom(headers: Headers | undefined): number | null {
@@ -603,6 +620,7 @@ export function openXhrByteStream(
 			if (settled) return;
 			settled = true;
 			signal?.removeEventListener("abort", onAbort);
+			signal?.removeEventListener("abort", onEarlyAbort);
 			try {
 				xhr.abort();
 			} catch {
@@ -616,6 +634,7 @@ export function openXhrByteStream(
 			released = true;
 			clearTimeout(timer);
 			signal?.removeEventListener("abort", onAbort);
+			signal?.removeEventListener("abort", onEarlyAbort);
 			try {
 				xhr.abort();
 			} catch {
@@ -630,6 +649,23 @@ export function openXhrByteStream(
 
 		function onAbort() {
 			void release();
+		}
+
+		// Before headers arrive there is no stream reader to close: an external
+		// abort must tear down the socket and reject immediately rather than sit
+		// pending until headers or openTimeoutMs (and `release` alone never rejects).
+		function onEarlyAbort() {
+			if (settled || released) return;
+			settled = true;
+			released = true;
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", onEarlyAbort);
+			try {
+				xhr.abort();
+			} catch {
+				// Already torn down.
+			}
+			reject(new CloudError({ kind: "transport" }));
 		}
 
 		stream = new ReadableStream<Uint8Array>({
@@ -659,6 +695,7 @@ export function openXhrByteStream(
 			if (released) return;
 			clearTimeout(timer);
 			signal?.removeEventListener("abort", onAbort);
+			signal?.removeEventListener("abort", onEarlyAbort);
 			const error = new CloudError({ kind, status });
 			if (!settled) {
 				settled = true;
@@ -683,6 +720,7 @@ export function openXhrByteStream(
 			if (released) return;
 			if (xhr.readyState >= 2 && !settled) {
 				clearTimeout(timer);
+				signal?.removeEventListener("abort", onEarlyAbort);
 				if (!responseOriginMatches()) {
 					settled = true;
 					released = true;
@@ -780,6 +818,11 @@ export function openXhrByteStream(
 			reject(new CloudError({ kind: "transport" }));
 			return;
 		}
+		signal?.addEventListener("abort", onEarlyAbort, { once: true });
+		if (signal?.aborted) {
+			onEarlyAbort();
+			return;
+		}
 		try {
 			xhr.open("GET", url);
 			xhr.setRequestHeader("Accept", "text/event-stream");
@@ -788,6 +831,7 @@ export function openXhrByteStream(
 			xhr.send();
 		} catch {
 			clearTimeout(timer);
+			signal?.removeEventListener("abort", onEarlyAbort);
 			settled = true;
 			released = true;
 			reject(new CloudError({ kind: "transport" }));

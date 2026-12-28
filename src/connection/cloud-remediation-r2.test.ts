@@ -19,10 +19,12 @@ import { startCloudSessionFromPrompt } from "@/features/cloud-target/cloud-start
 import { HistoryWindow } from "@/features/session/history-window";
 import { renderFor, t } from "@/i18n";
 import cloudSessionContext from "@/i18n/catalogues/en/mobile.cloud_session.context.json";
+import { RelayError } from "@/relay/errors";
 import {
 	CloudError,
 	type CloudSessionSummary,
 	createCloudClient,
+	MAX_TIMER_DELAY_MS,
 	openCloudByteStream,
 	openXhrByteStream,
 	type XhrLike,
@@ -879,6 +881,425 @@ function listEventsPage(allAsc: readonly Ev[], cursor: string, limit: number) {
 		has_more: next !== "",
 	};
 }
+
+describe("P8 R2 security round-2 delta regressions (S-8..S-11)", () => {
+	afterEach(() => {
+		// Restore spies BEFORE real timers: a setTimeout spy captured under fake
+		// timers would otherwise overwrite native setTimeout in restoreAllMocks.
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+	});
+
+	const STREAM_URL =
+		"https://api.radienthq.com/v1/remote-compute/cloud/sessions/sid-1/stream";
+
+	it("S-8: Retry-After parser clamps numeric seconds, HTTP-dates and non-finite/overflow inputs", async () => {
+		const future400d = new Date(
+			Date.now() + 400 * 24 * 3600 * 1000,
+		).toUTCString();
+		const pastDate = new Date(Date.now() - 60_000).toUTCString();
+		const cases: Array<[string, number]> = [
+			["2592000", MAX_TIMER_DELAY_MS], // 30 days -> > 2^31-1 ms
+			[future400d, MAX_TIMER_DELAY_MS],
+			["9".repeat(30), MAX_TIMER_DELAY_MS],
+			["9".repeat(400), MAX_TIMER_DELAY_MS], // Infinity seconds
+			["0", 0],
+			[pastDate, 0],
+			["not-a-date", 0], // non-HTTP-date NaN -> null on CloudError
+		];
+		for (const [header, expected] of cases) {
+			const client = createCloudClient({
+				accessToken: async () => "tok",
+				fetchImpl: (async () =>
+					jsonRes(
+						429,
+						{ error: { code: "rate_limited" } },
+						{ "Retry-After": header },
+					)) as unknown as typeof fetch,
+			});
+			const err = await client.openStream("sid-1").catch((e: unknown) => e);
+			expect(err).toBeInstanceOf(CloudError);
+			if (header === "not-a-date") {
+				expect((err as CloudError).retryAfterMs).toBeNull();
+			} else {
+				expect((err as CloudError).retryAfterMs).toBe(expected);
+				expect(Number.isFinite((err as CloudError).retryAfterMs)).toBe(true);
+			}
+		}
+
+		// XHR non-2xx path shares the same parser and must also clamp.
+		const xErr = await openXhrByteStream(
+			() =>
+				new ScriptedXhr((x) => {
+					x.status = 429;
+					x.respHeaders["retry-after"] = "2592000";
+					x.responseText = "{}";
+					x.readyState = 2;
+					x.onreadystatechange?.();
+				}),
+			STREAM_URL,
+			"tok",
+			undefined,
+			5000,
+		).catch((e: unknown) => e);
+		expect((xErr as CloudError).retryAfterMs).toBe(MAX_TIMER_DELAY_MS);
+	});
+
+	it.each([
+		["delta-seconds 2592000", "2592000"],
+		["HTTP-date 400 days out", "HTTP_DATE"],
+		["30-digit delta-seconds", "9".repeat(30)],
+	] as const)(
+		"S-8: /stream 429 Retry-After %s never overflows setTimeout or hot-loops (fake timers)",
+		async (_label, rawHeader) => {
+			vi.useFakeTimers();
+			const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+			const streamUrls: string[] = [];
+			const fetchImpl = (async (input: unknown) => {
+				const url =
+					typeof input === "string"
+						? input
+						: input instanceof URL
+							? input.toString()
+							: (input as Request).url;
+				if (url.endsWith("/stream")) streamUrls.push(url);
+				return jsonRes(
+					429,
+					{ error: { code: "rate_limited" } },
+					{
+						"Retry-After":
+							rawHeader === "HTTP_DATE"
+								? new Date(Date.now() + 400 * 24 * 3600 * 1000).toUTCString()
+								: rawHeader,
+					},
+				);
+			}) as unknown as typeof fetch;
+			const client = createCloudClient({
+				accessToken: async () => "tok",
+				fetchImpl,
+			});
+			const conn = new CloudSseConnection(
+				(signal) => client.openStream("sid-1", { signal }),
+				() => {},
+				() => {},
+				() => {},
+			);
+			conn.start();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(streamUrls.length).toBe(1);
+
+			// 5 minutes later: still no reconnect (previously fired every ~1 ms).
+			await vi.advanceTimersByTimeAsync(300_000);
+			expect(streamUrls.length).toBe(1);
+			expect(
+				setTimeoutSpy.mock.calls.some(([, ms]) => ms === MAX_TIMER_DELAY_MS),
+			).toBe(true);
+			for (const [, ms] of setTimeoutSpy.mock.calls) {
+				expect(typeof ms).toBe("number");
+				expect(ms as number).toBeGreaterThan(1);
+				expect(ms as number).toBeLessThanOrEqual(MAX_TIMER_DELAY_MS);
+			}
+
+			// It still honours the clamped ceiling and reconnects once at 2^31-1 ms.
+			await vi.advanceTimersByTimeAsync(MAX_TIMER_DELAY_MS - 300_000 - 1);
+			expect(streamUrls.length).toBe(1);
+			await vi.advanceTimersByTimeAsync(2);
+			expect(streamUrls.length).toBe(2);
+			conn.stop();
+			setTimeoutSpy.mockRestore();
+		},
+	);
+
+	it("S-8: defense-in-depth loop clamp handles direct RelayError retryAfterMs (non-finite / huge / negative)", async () => {
+		vi.useFakeTimers();
+		for (const raw of [
+			Number.POSITIVE_INFINITY,
+			Number.NaN,
+			-5,
+			-Number.POSITIVE_INFINITY,
+			10 ** 14,
+		]) {
+			let calls = 0;
+			const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+			const conn = new CloudSseConnection(
+				async () => {
+					calls += 1;
+					throw new RelayError("rate-limited", "rate limited", {
+						status: 429,
+						retryAfterMs: raw,
+					});
+				},
+				() => {},
+				() => {},
+				() => {},
+			);
+			conn.start();
+			await vi.advanceTimersByTimeAsync(300_000);
+			// Huge finite hint waits at MAX_TIMER_DELAY_MS; non-finite/negative hints fall
+			// back to the bounded 0.5-5s backoff curve (never 1ms or negative).
+			if (Number.isFinite(raw) && raw > 0) {
+				expect(calls).toBe(1);
+			} else {
+				expect(calls).toBeLessThan(150);
+				expect(calls).toBeGreaterThan(1);
+			}
+			for (const [, ms] of setTimeoutSpy.mock.calls) {
+				expect(ms as number).toBeGreaterThanOrEqual(250);
+				expect(ms as number).toBeLessThanOrEqual(MAX_TIMER_DELAY_MS);
+			}
+			conn.stop();
+			setTimeoutSpy.mockRestore();
+		}
+	});
+
+	it("S-8: real-timer sessionStream with 429 Retry-After 2592000 makes <=1 /stream request in 150ms", async () => {
+		const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+		let streamCalls = 0;
+		let totalCalls = 0;
+		const fetchImpl = (async (input: unknown) => {
+			const url =
+				typeof input === "string"
+					? input
+					: input instanceof URL
+						? input.toString()
+						: (input as Request).url;
+			totalCalls += 1;
+			if (url.endsWith("/stream")) streamCalls += 1;
+			return jsonRes(
+				429,
+				{ error: { code: "rate_limited" } },
+				{ "Retry-After": "2592000" },
+			);
+		}) as unknown as typeof fetch;
+		const client = createCloudClient({
+			accessToken: async () => "tok",
+			fetchImpl,
+		});
+		const eps = createCloudEndpoints(client);
+		const h = eps.sessionStream("sid-1", {
+			onFrame: () => {},
+			onState: () => {},
+			onError: () => {},
+		});
+		h.connection.start();
+		await new Promise((r) => setTimeout(r, 150));
+		h.stop();
+		// sessionStream intentionally issues one initial getSession + history alongside /stream.
+		expect(streamCalls).toBeLessThanOrEqual(1);
+		expect(totalCalls).toBeLessThanOrEqual(3);
+		for (const [, ms] of setTimeoutSpy.mock.calls) {
+			if (typeof ms === "number") {
+				expect(ms).toBeGreaterThanOrEqual(0);
+				expect(ms).toBeLessThanOrEqual(MAX_TIMER_DELAY_MS);
+			}
+		}
+	}, 15_000);
+
+	it("S-9: 503 Retry-After is carried on RelayError and honoured at 60s (plus clamped on huge 5xx hints)", async () => {
+		const mapped = cloudErrorToRelayError(
+			new CloudError({
+				kind: "unreachable",
+				status: 503,
+				retryAfterMs: 60_000,
+			}),
+		);
+		expect(mapped.retryAfterMs).toBe(60_000);
+		expect(mapped.retry).toBe("after-backoff");
+		expect(mapped.surface).toBe("retry");
+
+		vi.useFakeTimers();
+		let calls = 0;
+		const fetchImpl = (async () => {
+			calls += 1;
+			return jsonRes(
+				503,
+				{ error: { code: "unavailable" } },
+				{ "Retry-After": "60" },
+			);
+		}) as unknown as typeof fetch;
+		const client = createCloudClient({
+			accessToken: async () => "tok",
+			fetchImpl,
+		});
+		const conn = new CloudSseConnection(
+			(signal) => client.openStream("sid-1", { signal }),
+			() => {},
+			() => {},
+			() => {},
+		);
+		conn.start();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(calls).toBe(1);
+		await vi.advanceTimersByTimeAsync(59_999);
+		expect(calls).toBe(1);
+		await vi.advanceTimersByTimeAsync(2);
+		expect(calls).toBe(2);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(calls).toBe(3);
+		conn.stop();
+
+		// Huge 5xx Retry-After must also be capped at MAX_TIMER_DELAY_MS (no overflow).
+		let hugeCalls = 0;
+		const hugeFetch = (async () => {
+			hugeCalls += 1;
+			return jsonRes(
+				503,
+				{ error: { code: "unavailable" } },
+				{ "Retry-After": "2592000" },
+			);
+		}) as unknown as typeof fetch;
+		const hugeClient = createCloudClient({
+			accessToken: async () => "tok",
+			fetchImpl: hugeFetch,
+		});
+		const hugeConn = new CloudSseConnection(
+			(signal) => hugeClient.openStream("sid-1", { signal }),
+			() => {},
+			() => {},
+			() => {},
+		);
+		hugeConn.start();
+		await vi.advanceTimersByTimeAsync(300_000);
+		expect(hugeCalls).toBe(1);
+		hugeConn.stop();
+	});
+
+	it("S-10: reconnect() during backoff wakes loop immediately (including long Retry-After and double-wake)", async () => {
+		vi.useFakeTimers();
+		let calls = 0;
+		const conn = new CloudSseConnection(
+			async () => {
+				calls += 1;
+				throw new CloudError({
+					kind: "unreachable",
+					status: 503,
+					retryAfterMs: 30_000,
+				});
+			},
+			() => {},
+			() => {},
+			() => {},
+		);
+		conn.start();
+		await vi.advanceTimersByTimeAsync(50);
+		expect(calls).toBe(1);
+
+		conn.reconnect();
+		conn.reconnect(); // second call in same tick must not re-wake or corrupt state
+		await vi.advanceTimersByTimeAsync(10);
+		expect(calls).toBe(2);
+		expect(conn.isRunning).toBe(true);
+		conn.stop();
+		expect(conn.isRunning).toBe(false);
+	});
+
+	it("S-10: stop() during backoff settles sleep and leaves no timer or further opens", async () => {
+		vi.useFakeTimers();
+		let calls = 0;
+		const errors: unknown[] = [];
+		const states: string[] = [];
+		const conn = new CloudSseConnection(
+			async () => {
+				calls += 1;
+				throw new CloudError({ kind: "unreachable", status: 503 });
+			},
+			() => {},
+			(s) => {
+				states.push(s.state);
+			},
+			(e) => errors.push(e),
+		);
+		conn.start();
+		await vi.advanceTimersByTimeAsync(50);
+		expect(calls).toBe(1);
+		expect(conn.isRunning).toBe(true);
+
+		conn.stop();
+		await vi.advanceTimersByTimeAsync(120_000);
+		expect(calls).toBe(1);
+		expect(conn.isRunning).toBe(false);
+		expect(states[states.length - 1]).toBe("closed");
+		expect(errors).toHaveLength(0);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("S-11: openXhrByteStream pre-headers external abort aborts XHR and rejects immediately", async () => {
+		// Deterministic fake-timer proof: settles within the 5ms abort tick and clears openTimeout.
+		vi.useFakeTimers();
+		const holder: { xhr: ScriptedXhr | null } = { xhr: null };
+		let scriptRan = false;
+		class PreHeaderXhr extends ScriptedXhr {
+			constructor() {
+				super(() => {
+					scriptRan = true;
+				});
+				this.readyState = 1;
+			}
+			override abort(): void {
+				super.abort();
+				// Real XHR fires onabort synchronously inside abort().
+				this.onabort?.();
+			}
+		}
+		const ctl = new AbortController();
+		const p = openXhrByteStream(
+			() => {
+				const x = new PreHeaderXhr();
+				holder.xhr = x;
+				return x;
+			},
+			STREAM_URL,
+			"tok",
+			ctl.signal,
+			15_000,
+		);
+		const assertion = expect(p).rejects.toMatchObject({ kind: "transport" });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(scriptRan).toBe(true);
+		expect(holder.xhr?.aborted).toBe(false);
+		ctl.abort();
+		await assertion;
+		expect(holder.xhr?.aborted).toBe(true);
+		expect(vi.getTimerCount()).toBe(0);
+		await vi.advanceTimersByTimeAsync(20_000);
+	});
+
+	it("S-11: real-timer pre-headers abort settles within 200ms (not pending until 15s openTimeout)", async () => {
+		const holder: { xhr: ScriptedXhr | null } = { xhr: null };
+		class PreHeaderXhr extends ScriptedXhr {
+			constructor() {
+				super((x) => {
+					setTimeout(() => ctl.abort(), 5);
+					expect(x.readyState).toBe(1);
+				});
+				this.readyState = 1;
+			}
+		}
+		const ctl = new AbortController();
+		const p = openXhrByteStream(
+			() => {
+				const x = new PreHeaderXhr();
+				holder.xhr = x;
+				return x;
+			},
+			STREAM_URL,
+			"tok",
+			ctl.signal,
+			15_000,
+		);
+		const outcome = await Promise.race([
+			p.then(
+				() => "resolved",
+				() => "rejected",
+			),
+			new Promise<string>((r) =>
+				setTimeout(() => r("still-pending-after-200ms"), 200),
+			),
+		]);
+		expect(outcome).toBe("rejected");
+		expect(holder.xhr?.aborted).toBe(true);
+	}, 5_000);
+});
 
 describe("W2-M1 cross-lane history cursor pagination (RelayEndpoints.history → client.history → HistoryWindow)", () => {
 	it("120 events / 120 daemon message ids with limit=50 reach all 120 unique messages in order, zero overlap, cursor always ev_", async () => {
