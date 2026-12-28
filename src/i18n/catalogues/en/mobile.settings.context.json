@@ -85,7 +85,7 @@
 	},
 	"mobile.settings.section.about": {
 		"role": "heading",
-		"note": "Section header on Settings above the app version and the open-source note. One word."
+		"note": "Section header on Settings above the app version and the licence note. One word."
 	},
 	"mobile.settings.account.signed_in": {
 		"role": "status",
@@ -113,7 +113,7 @@
 	},
 	"mobile.settings.about.blurb": {
 		"role": "help",
-		"note": "Plain-language data note at the end of Settings. 'Local Operator', 'Team Bridge' and 'Radient' are product names; 'MIT' is a licence name; 'relay' is the product's word for the program on the user's computer."
+		"note": "Plain-language data note at the end of Settings. 'Local Operator', 'Team Bridge' and 'Radient' are product names; 'MIT + No Capture License (MITNC-1.1)' is a licence name; 'relay' is the product's word for the program on the user's computer."
 	},
 	"mobile.settings.account.delete": {
 		"role": "button",

@@ -12,7 +12,7 @@
 <p align="center"><i>Drive the Local Operator agent sessions running on your computer from your phone.</i></p>
 
 <p align="center">
-  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/damianvtran/local-operator-mobile"></a>
+  <a href="./LICENSE"><img alt="License: MITNC-1.1" src="https://img.shields.io/badge/License-MITNC--1.1-red.svg"></a>
   <a href="https://github.com/damianvtran/local-operator-mobile/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/damianvtran/local-operator-mobile/ci.yml?branch=main"></a>
   <img alt="Platforms: iOS and Android" src="https://img.shields.io/badge/platform-iOS%20%7C%20Android-lightgrey">
   <img alt="Release: v0.1.6" src="https://img.shields.io/badge/release-v0.1.6-blue">
@@ -173,4 +173,4 @@ The app is a remote control for agents that can run code on your computer, so se
 
 ## License
 
-This project is licensed under the MIT License — see the [LICENSE](./LICENSE) file for details.
+This project is source-available under the MIT + No Capture License (MITNC-1.1) — see the [LICENSE](./LICENSE) file for details.

@@ -688,7 +688,7 @@ plus *Open console* where the remedy lives there.
 | Appearance | System / Light / Dark, plus a small accent choice; theme set is deliberately reduced from the web client's 31 palettes (R19) |
 | Sessions | default model, default working directory, keep-awake reminder for the computer |
 | Privacy | what leaves the phone (nothing but your instructions and the relay's frames), what is stored locally (drafts, caches, tokens), *Clear local data* |
-| Licences | open-source licences (MIT for this app) and the third-party list |
+| Licences | the app's licence (source-available under MITNC-1.1) and the third-party list |
 | About | version, build, *What's new*, diagnostics (copy a redacted log), support link |
 
 **Delete account (store requirement).** App Store Review Guideline 5.1.1(v)

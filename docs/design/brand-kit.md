@@ -380,8 +380,9 @@ ship in the UI.**
 - OFL-1.1 permits bundling, embedding in an installed app, subsetting and
   redistribution including commercially. Two obligations bind: **keep the
   copyright and licence notice with the font files**, and **do not sell the fonts
-  on their own**. Since this repository is **MIT** and ships an app that is free
-  and open source, the second is trivially satisfied; the first is why
+  on their own**. Since this repository is **source-available under MITNC-1.1**
+  and ships an app that is free to download, the second is trivially satisfied;
+  the first is why
   `design/fonts/OFL.txt` carries all three notices verbatim and sits beside
   whatever font files an implementation pass bundles.
 - **Do not rename the families.** The OFL's Reserved Font Name clause is the one

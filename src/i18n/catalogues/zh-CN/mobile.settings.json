@@ -27,7 +27,7 @@
 	"mobile.settings.connection.use": "切换",
 	"mobile.settings.connection.refresh": "刷新",
 	"mobile.settings.about.version": "版本",
-	"mobile.settings.about.blurb": "Local Operator是开源软件（MIT）。智能体会话连接到你的中继。Team Bridge消息和通知注册直接连接到Radient。",
+	"mobile.settings.about.blurb": "Local Operator是源码可见软件，采用MIT + No Capture License (MITNC-1.1)许可。智能体会话连接到你的中继。Team Bridge消息和通知注册直接连接到Radient。",
 	"mobile.settings.account.delete": "删除我的Radient账户",
 	"mobile.settings.account.delete_help": "删除账户需在浏览器中通过Radient Console操作，本应用无法代为删除。此操作会删除账户及其所有隧道，不会影响电脑上的会话。",
 	"mobile.settings.sign_out.title": "退出登录？",

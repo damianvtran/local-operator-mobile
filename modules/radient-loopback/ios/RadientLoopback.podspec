@@ -3,7 +3,7 @@ Pod::Spec.new do |s|
   s.version = '1.0.0'
   s.summary = 'Device-local OAuth callback transport'
   s.description = 'A bounded IPv4 loopback listener for the registered Radient OAuth redirect.'
-  s.license = 'MIT'
+  s.license = { :type => 'LicenseRef-MITNC-1.1', :file => '../../../LICENSE' }
   s.author = 'Local Operator contributors'
   s.homepage = 'https://github.com/damianvtran/local-operator-mobile'
   s.platforms = { :ios => '16.4' }

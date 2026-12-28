@@ -1,6 +1,6 @@
 # Contributing to the Local Operator mobile app
 
-Thank you for your interest in contributing! Bug reports, feature ideas, documentation fixes, design feedback, and code are all welcome. By participating in this project you agree to abide by its [Code of Conduct](CODE_OF_CONDUCT.md), and your contributions are licensed under its [MIT License](LICENSE).
+Thank you for your interest in contributing! Bug reports, feature ideas, documentation fixes, design feedback, and code are all welcome. By participating in this project you agree to abide by its [Code of Conduct](CODE_OF_CONDUCT.md), and your contributions are licensed under its [MIT + No Capture License (MITNC-1.1)](LICENSE).
 
 ## Contributing with Local Operator (Recommended)
 

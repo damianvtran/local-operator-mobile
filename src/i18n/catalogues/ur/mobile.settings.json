@@ -27,7 +27,7 @@
 	"mobile.settings.connection.use": "استعمال کریں",
 	"mobile.settings.connection.refresh": "تازہ کریں",
 	"mobile.settings.about.version": "ورژن",
-	"mobile.settings.about.blurb": "ایجنٹ سیشنز آپ کے ریلے سے منسلک ہوتے ہیں۔ Team Bridge کے پیغامات اور اطلاعات کی رجسٹریشن براہ راست Radient سے منسلک ہوتے ہیں۔ Local Operator اوپن سورس ہے (MIT)۔",
+	"mobile.settings.about.blurb": "ایجنٹ سیشنز آپ کے ریلے سے منسلک ہوتے ہیں۔ Team Bridge کے پیغامات اور اطلاعات کی رجسٹریشن براہ راست Radient سے منسلک ہوتے ہیں۔ Local Operator کا سورس کوڈ MIT + No Capture License (MITNC-1.1) کے تحت دستیاب ہے۔",
 	"mobile.settings.account.delete": "اپنا Radient اکاؤنٹ حذف کریں",
 	"mobile.settings.account.delete_help": "اکاؤنٹ براؤزر میں Radient Console سے حذف ہوتا ہے — یہ ایپ آپ کے لیے ایسا نہیں کر سکتی۔ اکاؤنٹ حذف کرنے سے اس کے تمام ٹنلز بھی حذف ہو جاتے ہیں۔ آپ کے کمپیوٹر پر موجود سیشنز متاثر نہیں ہوتے۔",
 	"mobile.settings.sign_out.title": "سائن آؤٹ کریں؟",

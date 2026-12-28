@@ -122,7 +122,8 @@ once chosen — do not assume one before it lands.
 - **pnpm only** for JavaScript/TypeScript dependencies. Commit `pnpm-lock.yaml`;
   never re-install with npm or Yarn, and never copy a `node_modules` tree.
 - Add a dependency only with a reason recorded in the pull request, and prefer
-  ones with an active maintainer and a compatible licence (this repository is MIT).
+  ones with an active maintainer and a compatible licence (this repository is
+  source-available under MITNC-1.1).
 
 ## Secrets and personal data
 

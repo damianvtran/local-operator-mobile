@@ -31,9 +31,9 @@ WHAT TRAVELS TO YOUR DEVICE
 
 This app is a client for your computer's mobile relay, so the session transcript travels to your device through the tunnel you chose. That includes what the agent writes, what its tools return, and any images or attachments shared in the session. On a Radient tunnel the traffic passes through Radient's edge on the way to your computer. On a tunnel you run yourself, session traffic goes only where you pointed it. When you use Team Bridge in an organization workspace, those channel and direct messages and attachments are routed through Radient. If you enable push notifications, device registration and alert payloads (including conversation names and previews unless turned off in Settings) are routed through Radient and Apple Push Notification service.
 
-FREE AND OPEN SOURCE
+FREE AND SOURCE-AVAILABLE
 
-This app is MIT licensed, and so is the Local Operator agent it talks to. You can inspect the code, build it yourself, or run it through a tunnel you control.
+This app is source-available under the MIT + No Capture License (MITNC-1.1), and so is the Local Operator agent it talks to. You can inspect the code, build it yourself, or run it through a tunnel you control.
 
 REQUIREMENTS
 

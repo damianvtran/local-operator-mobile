@@ -27,7 +27,7 @@
 	"mobile.settings.connection.use": "Use",
 	"mobile.settings.connection.refresh": "Refresh",
 	"mobile.settings.about.version": "Version",
-	"mobile.settings.about.blurb": "Local Operator is open source (MIT). Agent sessions connect to your relay. Team Bridge messages and notification registration connect directly to Radient.",
+	"mobile.settings.about.blurb": "Local Operator is source-available under the MIT + No Capture License (MITNC-1.1). Agent sessions connect to your relay. Team Bridge messages and notification registration connect directly to Radient.",
 	"mobile.settings.account.delete": "Delete my Radient account",
 	"mobile.settings.account.delete_help": "Deleting your account happens in the Radient Console, in the browser — this app cannot do it for you. It deletes the account and every tunnel on it. Sessions on your computer are not touched.",
 	"mobile.settings.sign_out.title": "Sign out?",
