@@ -14,6 +14,10 @@ import {
 	SessionAgeLabel,
 } from "@/features/session/components/session-age-label";
 import { findDocs } from "@/features/session/find";
+import {
+	type DisplayTranscriptEntry,
+	LIVE_INLINE_UI,
+} from "@/features/session/live-inline-ui";
 import { visibleTranscriptEntries } from "@/features/session/projection";
 import { catalogueRereadOnConfig } from "@/features/session/resume-plan";
 import { sessions } from "@/features/session/runtime";
@@ -1337,6 +1341,103 @@ describe("Slice 3A — Wave 1 review regressions (B1, B2, M1–M4)", () => {
 			expect(sessionStreamPool.size).toBe(0);
 			expect(streams[0]?.signal?.aborted).toBe(true);
 			expect(sessions.getState().entries[sid]?.connected).toBe(false);
+		} finally {
+			await act(async () => root.unmount());
+			dom.dispose();
+		}
+	});
+
+	it("keeps a frame's image_grid overlay across a projection_delta that removes inline_ui meta, then clears when the row text changes", async () => {
+		const sid = "inline-ui-delta-retention";
+		const template = BASE_PROJECTION.transcript.find(
+			(entry) => entry.kind === "assistant",
+		);
+		if (!template) throw new Error("Expected an assistant row in the fixture");
+		const answer: TranscriptEntry = {
+			...template,
+			id: "answer",
+			kind: "assistant",
+			text: "Fallback markdown",
+		};
+		const payload = {
+			type: "image_grid",
+			title: "Screenshots",
+			images: [{ src: "/tmp/before.png", label: "Before" }],
+		};
+		const grid = { ...payload, columns: 2 };
+		const card = { version: 1, text: "", widgets: [{ offset: 0, payload }] };
+		const owner = { revision: 1, tunnelId: null, sessionId: sid };
+		sessions.getState().hydrate(
+			sid,
+			{
+				...BASE_PROJECTION,
+				session_id: sid,
+				digest: "inline-delta-digest",
+				transcript: [answer],
+			},
+			owner,
+		);
+		listCapabilities.current = {
+			seed_digest: { available: true },
+			steer_journal_order: { available: true },
+			projection_delta: { available: true },
+		};
+		listCapabilities.liveFrameAt = Date.now();
+		const { streams } = createMockTransport();
+		const dom = installDomShim();
+		const root = createRoot(dom.container as Element);
+		let runtime!: ReturnType<typeof useSessionRuntime>;
+		function Screen() {
+			runtime = useSessionRuntime(sid, true);
+			return null;
+		}
+		const overlay = () =>
+			(
+				runtime.entries.find((entry) => entry.id === "answer") as
+					| DisplayTranscriptEntry
+					| undefined
+			)?.[LIVE_INLINE_UI];
+		try {
+			await act(async () => root.render(createElement(Screen)));
+			await act(async () =>
+				streams[0]?.send(
+					projectionEvent(sid, {
+						version: 1,
+						transcript: [answer],
+						inline_ui: { version: 1, messages: { answer: card } },
+					}),
+				),
+			);
+			expect(overlay()).toEqual([{ kind: "ui", value: grid }]);
+			const removed: ProjectionDeltaPayload = {
+				session_id: sid,
+				base_version: 1,
+				version: 2,
+				remove_meta: ["inline_ui"],
+			};
+			await act(async () =>
+				streams[0]?.send(
+					`event: projection_delta\ndata: ${JSON.stringify(removed)}\n\n`,
+				),
+			);
+			expect(overlay()).toEqual([{ kind: "ui", value: grid }]);
+			const changed: ProjectionDeltaPayload = {
+				session_id: sid,
+				base_version: 2,
+				version: 3,
+				transcript_ops: [
+					{ op: "upsert", row: { ...answer, text: "Edited by delta" } },
+				],
+			};
+			await act(async () =>
+				streams[0]?.send(
+					`event: projection_delta\ndata: ${JSON.stringify(changed)}\n\n`,
+				),
+			);
+			expect(runtime.entries.find((entry) => entry.id === "answer")?.text).toBe(
+				"Edited by delta",
+			);
+			expect(overlay()).toBeUndefined();
 		} finally {
 			await act(async () => root.unmount());
 			dom.dispose();

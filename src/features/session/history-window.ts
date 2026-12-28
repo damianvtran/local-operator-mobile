@@ -427,11 +427,14 @@ export class HistoryWindow {
 		}
 		const pinned = new Set(this.detached.map(rowIdentity));
 		const spine = this.rows.filter((row) => !pinned.has(rowIdentity(row)));
-		// This is a full frame: a shared row without a valid overlay replaces
-		// the previous decorated copy, but rows outside the frame keep their data.
+		// This is a full frame: rows outside the frame keep their data, and an
+		// omitted or partial sidecar on an unchanged row keeps the overlay it
+		// already had. Only an explicit tombstone, replacement envelope or changed
+		// row text (inside withInlineUi) can drop one.
 		const frame = withInlineUi(
 			projection.inline_ui,
 			projection.transcript,
+			this.rows,
 		).filter((row) => !pinned.has(rowIdentity(row)));
 		// The opener is context, never evidence that two capped tails overlap.
 		// Once paging reaches the true beginning it is no longer detached, but
@@ -689,7 +692,9 @@ export class HistoryWindow {
 					if (slots === undefined) accepted.set(rowIdentity(row), [row]);
 					else slots.push(row);
 				}
-				const pageRows = withInlineUi(page.inline_ui, page.entries);
+				// A page that omits the sidecar (or does not address a row) still
+				// keeps the live overlay already accepted for that unchanged row.
+				const pageRows = withInlineUi(page.inline_ui, page.entries, this.rows);
 				const authoritative = pageRows.map((row) => {
 					const held = accepted.get(rowIdentity(row))?.shift();
 					return held && (this.liveAt.get(rowIdentity(row)) ?? 0) > started
