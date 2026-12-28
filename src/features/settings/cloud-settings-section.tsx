@@ -89,14 +89,15 @@ export function CloudSettingsSection() {
 					});
 		}
 		if (freeSeconds < 3600) {
-			// Sub-hour remainder: never claim `0 free compute hours left` while free
-			// compute seconds still remain. `allowance.mixed` names what follows.
+			// Sub-hour remainder (C7): render `allowance.mixed` with the whole-hour
+			// floor and the exact spot rate so copy never claims an hour remains
+			// when only minutes do; when server pricing is null omit the rate line.
 			return cheapRate !== null
 				? t("mobile.cloud_session.allowance.mixed", {
-						hours: 1,
+						hours: Math.floor(freeSeconds / 3600),
 						rate: cheapRate.rate,
 					})
-				: t("mobile.cloud_session.allowance.remaining", { hours: 1 });
+				: null;
 		}
 		return t("mobile.cloud_session.allowance.remaining", {
 			hours: Math.floor(freeSeconds / 3600),

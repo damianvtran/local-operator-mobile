@@ -1561,7 +1561,7 @@ const ROW_MENU_ICON: Record<Exclude<RowMenuActionKey, "pin">, LucideIcon> = {
 /** One entry of the row's long-press menu: the sheet-row idiom the computer
  *  switcher's rows use (glyph, label, the platform touch floor, a colour step
  *  when pressed), so the menu reads as a list of choices rather than a form. */
-export const RowMenuItem = ({
+const RowMenuItem = ({
 	label,
 	testID,
 	Icon,
