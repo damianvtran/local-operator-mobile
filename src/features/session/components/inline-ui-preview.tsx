@@ -1,6 +1,13 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: a decoded payload replaces the whole matrix; positions identify cells even when labels repeat.
 import { createContext, useContext, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import {
+	Platform,
+	Pressable,
+	ScrollView,
+	Text,
+	type TextStyle,
+	View,
+} from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
 import {
@@ -17,9 +24,9 @@ import type {
 	InlineUi,
 	Timeline,
 } from "@/features/session/inline-ui-parts";
-import { activeLocale, t } from "@/i18n";
+import { activeLocale, type TextDirection, t } from "@/i18n";
 import { useTokenColor } from "@/ui/appearance";
-import { TEXT_END_CLASS } from "@/ui/direction";
+import { TEXT_END_CLASS, useDirection } from "@/ui/direction";
 import { HORIZONTAL_SCROLL_PROPS } from "@/ui/horizontal-scroll";
 import { lineBoxPt } from "@/ui/text-scale";
 import { useTextScale } from "@/ui/text-scale-provider";
@@ -291,8 +298,31 @@ function InlineDataDisclosure({
 	);
 }
 
+/**
+ * D1: block alignment must follow the PAGE's inline-start (beside the rail and
+ * inside a text column), while each value's bidi base stays its own so numeric
+ * ranges like "1848–1914" never reverse and Latin labels on an RTL page still
+ * read left-to-right. Web needs an explicit physical CSS `text-align` because
+ * `text-align: start` resolves against `<Text dir="auto">`'s own direction (so a
+ * numeric date under an RTL page would align left). On native, RN swaps
+ * `left`/`right` under an RTL layoutDirection (RCTAttributedTextUtils.mm:198-205,
+ * direction.tsx TEXT_END_CLASS), so native `"left"` lands on physical left
+ * under LTR layout and physical right under RTL layout. `dir` and
+ * `writingDirection` are deliberately NOT set: setting either to the page
+ * direction would change the bidi base of numeric ranges (iOS reads base from
+ * `writingDirection` alone, direction.tsx:181-190).
+ */
+export const timelineInlineStartStyle = (
+	direction: TextDirection,
+	isWeb: boolean,
+): TextStyle => ({
+	textAlign: isWeb && direction === "rtl" ? "right" : "left",
+});
+
 function TimelineRail({ value }: { value: Timeline }) {
 	const { effectiveScale } = useTextScale();
+	const direction = useDirection();
+	const alignStyle = timelineInlineStartStyle(direction, Platform.OS === "web");
 	const highlights = new Set(
 		(value.highlight ?? []).map((label) => label.trim()),
 	);
@@ -306,8 +336,8 @@ function TimelineRail({ value }: { value: Timeline }) {
 				const highlighted = highlights.has(event.label.trim());
 				const description = event.description?.trim();
 				return (
-					// Plain <Text> without dir/style lets each string's own script set
-					// its bidi base while the row's flex direction follows the page.
+					// Explicit page-start textAlign + unset dir/writingDirection lets each
+					// string keep its own bidi base while its block aligns beside the rail.
 					<View key={index} className="flex-row items-stretch gap-3">
 						<View
 							aria-hidden
@@ -330,17 +360,22 @@ function TimelineRail({ value }: { value: Timeline }) {
 						</View>
 						<View className={`min-w-0 flex-1${last ? "" : " pb-5"}`}>
 							<Text
+								style={alignStyle}
 								className={`text-meta text-ink-muted ${highlighted ? "font-semibold text-ink" : ""}`}
 							>
 								{event.date}
 							</Text>
 							<Text
+								style={alignStyle}
 								className={`mt-0.5 text-body-sm ${highlighted ? "font-semibold text-accent" : "font-medium text-ink"}`}
 							>
 								{event.label}
 							</Text>
 							{description ? (
-								<Text className="mt-1 text-body-sm text-ink-muted">
+								<Text
+									className="mt-1 text-body-sm text-ink-muted"
+									style={alignStyle}
+								>
 									{description}
 								</Text>
 							) : null}
@@ -412,6 +447,14 @@ function InlineUiGrid({
 }) {
 	const { header, rows, measures } = data;
 	const locale = activeLocale();
+	const direction = useDirection();
+	// textColumns holds prose/dates beside an inline-start header, not numbers
+	// aligned to TEXT_END_CLASS: pin page inline-start while leaving bidi base auto.
+	const textAlignProps = textColumns
+		? {
+				style: timelineInlineStartStyle(direction, Platform.OS === "web"),
+			}
+		: {};
 	const columnClass = (index: number) =>
 		textColumns
 			? `${index === 0 ? "w-28" : index === 1 ? "w-40" : "w-56"} min-h-7 px-2 py-1.5`
@@ -431,6 +474,7 @@ function InlineUiGrid({
 						{header.map((label, index) => (
 							<Text
 								key={index}
+								{...textAlignProps}
 								className={`${columnClass(index)} ${align(index)} text-body-sm font-medium text-ink`}
 							>
 								{label}
@@ -450,6 +494,7 @@ function InlineUiGrid({
 							return (
 								<View key={j} className={columnClass(j)}>
 									<Text
+										{...textAlignProps}
 										accessibilityLabel={label ? `${label}: ${text}` : undefined}
 										className={`${align(j)} text-body-sm tabular-nums text-ink${emphasisRows?.includes(i) ? " font-semibold" : ""}`}
 									>

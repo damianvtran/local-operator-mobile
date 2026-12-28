@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, memo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,6 +6,7 @@ import { useStore } from "zustand";
 import { resetLocaleSource, setLocaleSource } from "@/i18n";
 import { createConfigStore } from "@/state/config-store";
 import { installDomShim } from "@/testing/dom-shim";
+import { DirectionProvider } from "@/ui/direction";
 import { lineBoxPt } from "@/ui/text-scale";
 import { PALETTE } from "@/ui/tokens.gen";
 import { decodeInlineUi, type Timeline } from "../inline-ui-parts";
@@ -13,6 +15,7 @@ import {
 	InlineUiPreview,
 	inlineUiData,
 	inlineUiPlainText,
+	timelineInlineStartStyle,
 } from "./inline-ui-preview";
 
 // Pre-translation stand-ins ONLY inside this test's t() spy: they prove t() is
@@ -28,6 +31,7 @@ const FR_TIMELINE: Record<string, string> = {
 const host = vi.hoisted(() => ({
 	store: null as unknown as ReturnType<typeof createConfigStore>,
 	language: "en",
+	platformOS: "ios",
 	effectiveScale: 1,
 	plots: [] as unknown[],
 	tKeys: [] as string[],
@@ -81,7 +85,11 @@ vi.mock("react-native", () => {
 		Text: primitive("Text"),
 		Pressable: primitive("Pressable"),
 		ScrollView: primitive("ScrollView"),
-		Platform: { OS: "ios" },
+		Platform: {
+			get OS() {
+				return host.platformOS;
+			},
+		},
 	};
 });
 
@@ -123,6 +131,7 @@ const WHITESPACE_RE = /\s+/;
 const OPACITY_RE = /opacity/;
 const OPACITY_CLASS_RE = /opacity-/;
 const CELL_LABEL_RE = /^(Date|Event|Details): /;
+const DIR_PROP_RE = /\bdir[=:{]/;
 
 type DisclosureProps = {
 	accessibilityRole: string;
@@ -207,9 +216,17 @@ describe("timeline InlineUiPreview", () => {
 
 	beforeEach(() => {
 		dom = installDomShim();
+		(
+			globalThis.document as unknown as Record<string, unknown>
+		).documentElement = {
+			getAttribute: () => null,
+			setAttribute() {},
+			removeAttribute() {},
+		};
 		root = createRoot(dom.container as Element);
 		host.store = createConfigStore({ now: () => 1 });
 		host.language = "en";
+		host.platformOS = "ios";
 		host.effectiveScale = 1;
 		host.plots = [];
 		host.tKeys = [];
@@ -227,9 +244,24 @@ describe("timeline InlineUiPreview", () => {
 
 	const renderData = async (
 		data: ReturnType<typeof inlineUiData>,
-		options: { markReaderResize?: () => void; memoized?: boolean } = {},
+		options: {
+			markReaderResize?: () => void;
+			memoized?: boolean;
+			direction?: "ltr" | "rtl";
+			locale?: string;
+		} = {},
 	) => {
-		const tree = <InlineUiPreview data={data} />;
+		const preview = <InlineUiPreview data={data} />;
+		const tree = options.direction ? (
+			<DirectionProvider
+				direction={options.direction}
+				locale={options.locale ?? (options.direction === "rtl" ? "ar" : "en")}
+			>
+				{preview}
+			</DirectionProvider>
+		) : (
+			preview
+		);
 		const wrapped = options.markReaderResize ? (
 			<ChartDataResizeContext.Provider value={options.markReaderResize}>
 				{tree}
@@ -374,8 +406,11 @@ describe("timeline InlineUiPreview", () => {
 				);
 			}
 			for (const tNode of texts) {
-				// Natural bidi base, full unclamped text, no inline dir/style override.
-				expect("style" in tNode.props).toBe(false);
+				// Explicit page-inline-start alignment; natural bidi base preserved (no
+				// dir, no writingDirection) and full unclamped text.
+				expect(tNode.props.style).toEqual({ textAlign: "left" });
+				const st = tNode.props.style as Record<string, unknown>;
+				expect("writingDirection" in st).toBe(false);
 				expect("dir" in tNode.props).toBe(false);
 				expect("numberOfLines" in tNode.props).toBe(false);
 			}
@@ -572,6 +607,8 @@ describe("timeline InlineUiPreview", () => {
 		expect(valueCell?.props.className).toContain(
 			"web:text-end native:text-right",
 		);
+		// Chart data cells never get the timeline text-column alignment style.
+		expect("style" in (valueCell?.props ?? {})).toBe(false);
 	});
 
 	it("end-to-end decodeInlineUi feeds InlineUiPreview without fallback drift", async () => {
@@ -597,5 +634,143 @@ describe("timeline InlineUiPreview", () => {
 		expect(texts).toContain("1901");
 		expect(texts).toContain("Factories Act");
 		expect(texts).toContain("Consolidated earlier acts");
+	});
+
+	it("resolves page inline-start textAlign per platform and direction without touching bidi base (D1)", () => {
+		// Web CSS text-align is physical and explicit (never `start`, which follows dir=auto).
+		expect(timelineInlineStartStyle("ltr", true)).toEqual({
+			textAlign: "left",
+		});
+		expect(timelineInlineStartStyle("rtl", true)).toEqual({
+			textAlign: "right",
+		});
+		// Native omits writingDirection so base stays NSWritingDirectionNatural.
+		const nLtr = timelineInlineStartStyle("ltr", false);
+		const nRtl = timelineInlineStartStyle("rtl", false);
+		expect(nLtr).toEqual({ textAlign: "left" });
+		expect(nRtl).toEqual({ textAlign: "left" });
+		expect("writingDirection" in nRtl).toBe(false);
+		// Simulate RN's documented iOS layoutDirection left/right swap
+		// (RCTAttributedTextUtils.mm:198-205): native `left` must land on physical
+		// LEFT under LTR and physical RIGHT under RTL (= page inline-start).
+		const afterRnSwap = (ta: string | undefined, rtl: boolean) =>
+			rtl ? (ta === "left" ? "right" : ta === "right" ? "left" : ta) : ta;
+		expect(afterRnSwap(nLtr.textAlign, false)).toBe("left");
+		expect(afterRnSwap(nRtl.textAlign, true)).toBe("right");
+	});
+
+	const bidiMixTimeline = (): Timeline => ({
+		type: "timeline",
+		title: "Mixed scripts and numeric ranges",
+		events: [
+			{
+				date: "1848–1914",
+				label: "Latin Factory Charter",
+				description: "Latin sentence details",
+			},
+			{
+				date: "1802",
+				label: "قانون المصانع الأول",
+				description: "تنظيم ساعات العمل في المصانع",
+			},
+		],
+		highlight: ["Latin Factory Charter"],
+	});
+
+	const railValueTexts = () =>
+		all()
+			.filter((n) => n.props.className === "flex-row items-stretch gap-3")
+			.flatMap((row) =>
+				(row.children[1]?.children ?? []).filter((c) => c.kind === "Text"),
+			);
+
+	it.each([
+		{ direction: "rtl" as const, platform: "web" },
+		{ direction: "rtl" as const, platform: "ios" },
+		{ direction: "ltr" as const, platform: "web" },
+		{ direction: "ltr" as const, platform: "ios" },
+	])(
+		"aligns date/label/description blocks to page inline-start on $direction ($platform) with natural bidi base",
+		async ({ direction, platform }) => {
+			host.platformOS = platform;
+			await renderData(inlineUiData(bidiMixTimeline()), {
+				direction,
+				locale: direction === "rtl" ? "ar" : "en",
+			});
+			const valueTexts = railValueTexts();
+			// 2 dates + 2 labels + 2 descriptions = 6 value <Text>s, none missing style.
+			expect(valueTexts).toHaveLength(6);
+			const expected = timelineInlineStartStyle(direction, platform === "web");
+			for (const node of valueTexts) {
+				expect(node.props.style).toEqual(expected);
+				// Never force dir or writingDirection to page direction: dir="auto" (web)
+				// and natural base (native) keep "1848–1914" in authored order and Latin
+				// labels LTR inside an RTL page.
+				expect("dir" in node.props).toBe(false);
+				expect(
+					(node.props.style as Record<string, unknown>).writingDirection,
+				).toBeUndefined();
+				expect("numberOfLines" in node.props).toBe(false);
+			}
+			expect(valueTexts[0]?.text).toBe("1848–1914");
+			expect(valueTexts[1]?.text).toBe("Latin Factory Charter");
+			expect(valueTexts[3]?.text).toBe("1802");
+			expect(valueTexts[4]?.text).toBe("قانون المصانع الأول");
+		},
+	);
+
+	it("applies page inline-start alignment to textColumns headers and cells but not chart cells", async () => {
+		host.platformOS = "web";
+		const value = bidiMixTimeline();
+		await renderData(inlineUiData(value), { direction: "rtl", locale: "ar" });
+		const disclosure = all().find((n) => n.kind === "Pressable");
+		if (!disclosure) throw new Error("expected disclosure Pressable");
+		await act(async () => {
+			(disclosure.props.onPress as () => void)();
+		});
+		const headers = all().filter(
+			(n) =>
+				n.kind === "Text" &&
+				typeof n.props.className === "string" &&
+				(n.props.className.includes("w-28") ||
+					n.props.className.includes("w-40") ||
+					n.props.className.includes("w-56")) &&
+				n.props.className.includes("font-medium") &&
+				n.props.className.includes("text-body-sm") &&
+				n.props.className.includes("py-1.5"),
+		);
+		expect(headers).toHaveLength(3);
+		for (const h of headers) {
+			expect(h.props.style).toEqual({ textAlign: "right" });
+			expect("dir" in h.props).toBe(false);
+		}
+		// Table cells carry accessibilityLabel "header: value" (Date/التاریخ etc.).
+		const label = "1848–1914";
+		const dateCell = all().find(
+			(n) =>
+				n.kind === "Text" && n.text === label && n.props.accessibilityLabel,
+		);
+		expect(dateCell?.props.style).toEqual({ textAlign: "right" });
+		expect("dir" in (dateCell?.props ?? {})).toBe(false);
+	});
+
+	it("pins TimelineRail source to wire all three text blocks without forcing dir or writingDirection (D1)", () => {
+		const source = readFileSync(
+			new URL("./inline-ui-preview.tsx", import.meta.url),
+			"utf8",
+		);
+		const start = source.indexOf("function TimelineRail");
+		const end = source.indexOf("export function InlineUiPreview");
+		expect(start).toBeGreaterThan(-1);
+		expect(end).toBeGreaterThan(start);
+		const railSource = source.slice(start, end).replace(/\/\/[^\n]*/g, "");
+		expect(railSource).toContain("timelineInlineStartStyle(");
+		// split by the literal yields occurrences + 1: all three <Text>s must have it.
+		expect(railSource.split("style={alignStyle}")).toHaveLength(4);
+		// Forcing page dir/writingDirection on the value Text would reverse LTR
+		// ranges like "1848–1914" under an RTL page (designer control probe).
+		expect(railSource).not.toMatch(DIR_PROP_RE);
+		expect(railSource).not.toContain("writingDirection");
+		expect(railSource).not.toContain("useComposedDir");
 	});
 });
