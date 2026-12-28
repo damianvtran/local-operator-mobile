@@ -767,6 +767,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"« Mode » is the exact French cognate for the Voice Lock mode row label; identical spelling is idiomatic, not an English fallback.",
 		"mobile.session.inline_chart.total":
 			"« Total » is the French word for a sum (stacked-chart tooltip row, donut centre caption), spelled as in English; identical spelling is idiomatic, not an English fallback.",
+		"mobile.session.timeline_date":
+			"« Date » is the exact French word for a timeline date column header, spelled as in English; identical spelling is idiomatic, not an English fallback.",
 		"mobile.session.image_gallery.image":
 			"« Image » is the idiomatic French cognate for the single picture's accessible name, as in mobile.team_bridge.attachment.image.",
 		"mobile.asks.title_fallback":
