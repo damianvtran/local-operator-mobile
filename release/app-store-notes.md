@@ -1,12 +1,9 @@
 ---
-version: 0.3.15
+version: 0.3.16
 ---
 
-New chats can now run on Radient Cloud, even when your computer isn't connected. This release also keeps the composer above the keyboard and fixes inline image grids.
+Reconnecting to your computer now works when Radient asks you to confirm it's you, instead of sending you back to sign in again.
 
-- Radient Cloud sessions: Start new chats on Radient Cloud without a connected computer, at Cheaper or Faster speed.
-- Unreachable computer: If your computer can't be reached when you send, Radient Cloud can continue with your draft, or ask first.
-- Cloud sidebar: Open, resume, and manage cloud sessions next to your computer's.
-- Cloud controls: Switch a sleeping cloud session to Faster from its menu, and set your default speed and fallback in Settings.
-- Inline image grids: Image grids in rich responses stay in place while the answer updates instead of flipping back to plain text.
-- Composer and keyboard: The composer stays above the keyboard with controls and send visible, and returns to its usual size after sending.
+- Confirm it's you: When Radient asks for two-step verification, enter the 6-digit code from your authenticator app right in the app to reconnect to your computer.
+- Recovery codes: Use a recovery code instead, with a clear warning first that it signs out your other Radient sessions.
+- Clear messages: A wrong code, a temporary lock, or an expired sign-in each tell you what happened and what to do next. Your draft stays on this phone.
