@@ -40,5 +40,8 @@
 	"mobile.refusal.computer_sign_in.body": "Ouvrez Local Operator sur cet ordinateur et connectez-vous. Se connecter sur ce téléphone ne résoudra pas le problème.",
 	"mobile.refusal.computer_attention.title": "Local Operator sur {computer} nécessite votre attention.",
 	"mobile.refusal.computer_attention.body": "Ouvrez-le sur cet ordinateur pour terminer la configuration de l’accès depuis un téléphone.",
-	"mobile.refusal.open_console.title": "L’accès depuis un téléphone à {computer} nécessite une modification dans Radient Console."
+	"mobile.refusal.open_console.title": "L’accès depuis un téléphone à {computer} nécessite une modification dans Radient Console.",
+	"mobile.refusal.action.confirm_identity": "Confirmer que c’est vous",
+	"mobile.refusal.stepup.title": "Radient a besoin que vous confirmiez que c’est bien vous.",
+	"mobile.refusal.stepup.body": "Saisissez un code de votre application d’authentification pour continuer à utiliser {computer}."
 }

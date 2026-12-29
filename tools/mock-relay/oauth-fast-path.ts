@@ -57,12 +57,27 @@ export async function createFastPathOAuth(port = 0, receiptPath?: string) {
 		relay_requests: 0,
 	};
 	let sessionMode = "success";
+	/* `session=stepup`: the code endpoint answers the live `401 stepup_required`
+	 * (body and header as observed against api.radienthq.com on 2026-12-28)
+	 * until `/v1/auth/mfa/step-up` accepts a code for this sign-in. Codes are
+	 * fixture-only: `123456` (authenticator) and `ABCD-EFGH` (recovery). */
+	const stepUpCounts = {
+		stepup_required: 0,
+		stepup_attempts: 0,
+		stepup_ok: 0,
+	};
+	let steppedUp = false;
+	let stepUpAttemptsLeft = 10;
 	let tunnelCode: { challenge: string; hostname: string } | undefined;
 	const save = () => {
 		if (receiptPath)
 			writeFileSync(
 				receiptPath,
-				JSON.stringify({ ...counts, ...connectionCounts }, null, 2),
+				JSON.stringify(
+					{ ...counts, ...connectionCounts, ...stepUpCounts },
+					null,
+					2,
+				),
 			);
 	};
 	const server = createServer(async (request, response) => {
@@ -84,6 +99,13 @@ export async function createFastPathOAuth(port = 0, receiptPath?: string) {
 				authorization = undefined;
 				tunnelCode = undefined;
 				sessionMode = "success";
+				steppedUp = false;
+				stepUpAttemptsLeft = 10;
+				Object.assign(stepUpCounts, {
+					stepup_required: 0,
+					stepup_attempts: 0,
+					stepup_ok: 0,
+				});
 				Object.assign(connectionCounts, {
 					session_code: 0,
 					session_token: 0,
@@ -105,7 +127,59 @@ export async function createFastPathOAuth(port = 0, receiptPath?: string) {
 			return;
 		}
 		if (url.pathname === "/receipt") {
-			json({ ...counts, ...connectionCounts });
+			json({ ...counts, ...connectionCounts, ...stepUpCounts });
+			return;
+		}
+		if (url.pathname === "/v1/auth/mfa/step-up" && request.method === "POST") {
+			if (request.headers.authorization !== "Bearer synthetic-access-token") {
+				json({ error: "unauthorized" }, 401);
+				return;
+			}
+			let body = "";
+			for await (const chunk of request) body += chunk;
+			const fields = JSON.parse(body) as Record<string, unknown>;
+			const keys = Object.keys(fields);
+			stepUpCounts.stepup_attempts++;
+			save();
+			if (
+				keys.length !== 1 ||
+				!["code", "recovery_code"].includes(keys[0] ?? "")
+			) {
+				json({ code: "invalid_request" }, 400);
+				return;
+			}
+			if (stepUpAttemptsLeft <= 0) {
+				response.writeHead(429, {
+					"content-type": "application/json",
+					"retry-after": "300",
+				});
+				response.end(JSON.stringify({ code: "mfa_locked" }));
+				return;
+			}
+			if (fields.code === "123456" || fields.recovery_code === "ABCD-EFGH") {
+				steppedUp = true;
+				stepUpAttemptsLeft = 10;
+				stepUpCounts.stepup_ok++;
+				save();
+				json({
+					msg: "ok",
+					result: {
+						method: fields.code ? "totp" : "recovery_code",
+						stepup_fresh_until: "2026-12-28T12:15:00Z",
+						recovery_codes_left: fields.code ? 8 : 7,
+					},
+				});
+				return;
+			}
+			stepUpAttemptsLeft--;
+			json(
+				{
+					code: "invalid_code",
+					error: "That code is not valid.",
+					attempts_left: stepUpAttemptsLeft,
+				},
+				401,
+			);
 			return;
 		}
 		if (url.pathname === "/authorize") {
@@ -244,6 +318,26 @@ export async function createFastPathOAuth(port = 0, receiptPath?: string) {
 			}
 			connectionCounts.session_code++;
 			save();
+			if (sessionMode === "stepup" && !steppedUp) {
+				tunnelCode = undefined;
+				stepUpCounts.stepup_required++;
+				save();
+				response.writeHead(401, {
+					"content-type": "application/json",
+					"www-authenticate":
+						'Bearer error="insufficient_user_authentication", max_age="900"',
+				});
+				response.end(
+					JSON.stringify({
+						code: "stepup_required",
+						error: "Confirm it's you to continue.",
+						message: "Confirm it's you to continue.",
+						max_age: 900,
+						methods: ["totp", "recovery_code"],
+					}),
+				);
+				return;
+			}
 			if (sessionMode === "inactive") {
 				tunnelCode = undefined;
 				const refusal = refusalContract.cases.find(

@@ -37,5 +37,21 @@
 	"mobile.signin.mfa.enrollment_body_generic": "आपके संगठन के लिए दो-चरणीय सत्यापन ज़रूरी है। ऑथेंटिकेटर ऐप सेट अप करने और फिर से कनेक्ट करने के लिए Radient में साइन इन करें।",
 	"mobile.signin.mfa.reauth_title": "दो-चरणीय सत्यापन के साथ साइन इन करें",
 	"mobile.signin.mfa.reauth_body": "{org_name} के लिए दो-चरणीय सत्यापन से प्रमाणित साइन-इन ज़रूरी है। फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर कोड के साथ दोबारा साइन इन करें।",
-	"mobile.signin.mfa.reauth_body_generic": "आपके संगठन के लिए दो-चरणीय सत्यापन से प्रमाणित साइन-इन ज़रूरी है। फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर कोड के साथ दोबारा साइन इन करें।"
+	"mobile.signin.mfa.reauth_body_generic": "आपके संगठन के लिए दो-चरणीय सत्यापन से प्रमाणित साइन-इन ज़रूरी है। फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर कोड के साथ दोबारा साइन इन करें।",
+	"mobile.signin.stepup.title": "पुष्टि करें कि यह आप हैं",
+	"mobile.signin.stepup.body": "{computer} से फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर ऐप का 6 अंकों का कोड डालें।",
+	"mobile.signin.stepup.recovery_body": "दो-चरणीय सत्यापन सेट करते समय सहेजे गए रिकवरी कोड में से कोई एक डालें। हर कोड सिर्फ़ एक बार काम करता है।",
+	"mobile.signin.stepup.code_label": "ऑथेंटिकेटर कोड",
+	"mobile.signin.stepup.recovery_label": "रिकवरी कोड",
+	"mobile.signin.stepup.use_recovery": "रिकवरी कोड इस्तेमाल करें",
+	"mobile.signin.stepup.use_code": "ऑथेंटिकेटर कोड इस्तेमाल करें",
+	"mobile.signin.stepup.submit": "पुष्टि करें",
+	"mobile.signin.stepup.wrong_code": "वह कोड काम नहीं किया। बहुत ज़्यादा गलत कोड डालने पर आप Radient से साइन आउट हो जाएँगे।",
+	"mobile.signin.stepup.wrong_code_left": "वह कोड काम नहीं किया। {attempts, plural, one {Radient आपको साइन आउट करे, उससे पहले आपके पास # और कोशिश बची है।} other {Radient आपको साइन आउट करे, उससे पहले आपके पास # और कोशिशें बची हैं।}}",
+	"mobile.signin.stepup.code_used": "वह कोड पहले ही इस्तेमाल हो चुका है। अपने ऑथेंटिकेटर ऐप में अगले कोड का इंतज़ार करें।",
+	"mobile.signin.stepup.locked_minutes": "बहुत ज़्यादा कोशिशें हुईं। {minutes, plural, one {# मिनट} other {# मिनट}} बाद फिर से कोशिश करें।",
+	"mobile.signin.stepup.locked": "बहुत ज़्यादा कोशिशें हुईं। कुछ मिनट रुकें, फिर से कोशिश करें।",
+	"mobile.signin.stepup.network": "Radient तक नहीं पहुँच सके। अपना कनेक्शन जाँचें, फिर से कोशिश करें।",
+	"mobile.signin.stepup.unavailable": "Radient अभी जवाब नहीं दे रहा है। थोड़ी देर में फिर से कोशिश करें।",
+	"mobile.signin.stepup.rejected": "Radient उस कोड की पुष्टि नहीं कर सका। फिर से कोशिश करें।"
 }

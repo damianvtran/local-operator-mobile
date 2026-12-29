@@ -37,5 +37,21 @@
 	"mobile.signin.mfa.enrollment_body_generic": "Ваша организация требует двухэтапной проверки. Войдите в Radient, чтобы настроить приложение-аутентификатор и снова подключиться.",
 	"mobile.signin.mfa.reauth_title": "Войдите с двухэтапной проверкой",
 	"mobile.signin.mfa.reauth_body": "{org_name} требует входа, подтверждённого двухэтапной проверкой. Войдите снова с кодом из приложения-аутентификатора, чтобы восстановить подключение.",
-	"mobile.signin.mfa.reauth_body_generic": "Ваша организация требует входа, подтверждённого двухэтапной проверкой. Войдите снова с кодом из приложения-аутентификатора, чтобы восстановить подключение."
+	"mobile.signin.mfa.reauth_body_generic": "Ваша организация требует входа, подтверждённого двухэтапной проверкой. Войдите снова с кодом из приложения-аутентификатора, чтобы восстановить подключение.",
+	"mobile.signin.stepup.title": "Подтвердите, что это вы",
+	"mobile.signin.stepup.body": "Введите 6-значный код из приложения-аутентификатора, чтобы снова подключиться к {computer}.",
+	"mobile.signin.stepup.recovery_body": "Введите один из резервных кодов, сохранённых при настройке двухэтапной проверки. Каждый код действует только один раз.",
+	"mobile.signin.stepup.code_label": "Код аутентификатора",
+	"mobile.signin.stepup.recovery_label": "Резервный код",
+	"mobile.signin.stepup.use_recovery": "Использовать резервный код",
+	"mobile.signin.stepup.use_code": "Использовать код аутентификатора",
+	"mobile.signin.stepup.submit": "Подтвердить",
+	"mobile.signin.stepup.wrong_code": "Код не подошёл. После слишком большого числа неверных кодов Radient завершит ваш вход.",
+	"mobile.signin.stepup.wrong_code_left": "Код не подошёл. {attempts, plural, one {Осталась # попытка, после чего Radient завершит ваш вход.} few {Осталось # попытки, после чего Radient завершит ваш вход.} many {Осталось # попыток, после чего Radient завершит ваш вход.} other {Осталось # попытки, после чего Radient завершит ваш вход.}}",
+	"mobile.signin.stepup.code_used": "Этот код уже использован. Дождитесь следующего кода в приложении-аутентификаторе.",
+	"mobile.signin.stepup.locked_minutes": "Слишком много попыток. Повторите через {minutes, plural, one {# минуту} few {# минуты} many {# минут} other {# минуты}}.",
+	"mobile.signin.stepup.locked": "Слишком много попыток. Подождите несколько минут и повторите.",
+	"mobile.signin.stepup.network": "Не удалось связаться с Radient. Проверьте подключение и повторите.",
+	"mobile.signin.stepup.unavailable": "Radient сейчас не отвечает. Повторите чуть позже.",
+	"mobile.signin.stepup.rejected": "Radient не удалось подтвердить этот код. Повторите."
 }

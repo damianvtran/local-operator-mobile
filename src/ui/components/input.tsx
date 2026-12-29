@@ -78,6 +78,9 @@ export type InputProps = {
 	 *  the wire (the find sheet's 256, the desktop route's own `q` bound), so a
 	 *  paste is cut the way typing is rather than refused later. */
 	maxLength?: number;
+	/** A one-time code field: the number pad, and the platform's code autofill
+	 *  (`oneTimeCode` / `sms-otp`) offered instead of a password suggestion. */
+	oneTimeCode?: boolean;
 	testID: string;
 };
 
@@ -100,6 +103,7 @@ export const Input = ({
 	maxLength,
 	mono = false,
 	direction,
+	oneTimeCode = false,
 	testID,
 }: InputProps) => {
 	const inputRef = useRef<TextInput | null>(null);
@@ -167,6 +171,13 @@ export const Input = ({
 							importantForAutofill: "no" as const,
 							autoComplete: "off" as const,
 							autoCorrect: false,
+						}
+					: {})}
+				{...(oneTimeCode
+					? {
+							keyboardType: "number-pad" as const,
+							textContentType: "oneTimeCode" as const,
+							autoComplete: "sms-otp" as const,
 						}
 					: {})}
 				autoFocus={autoFocus}

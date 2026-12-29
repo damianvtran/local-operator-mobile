@@ -37,5 +37,21 @@
 	"mobile.signin.mfa.enrollment_body_generic": "Tổ chức của bạn yêu cầu xác minh hai bước. Đăng nhập vào Radient để thiết lập ứng dụng xác thực và kết nối lại.",
 	"mobile.signin.mfa.reauth_title": "Đăng nhập bằng xác minh hai bước",
 	"mobile.signin.mfa.reauth_body": "{org_name} yêu cầu lần đăng nhập được xác minh hai bước. Đăng nhập lại bằng mã từ ứng dụng xác thực để kết nối lại.",
-	"mobile.signin.mfa.reauth_body_generic": "Tổ chức của bạn yêu cầu lần đăng nhập được xác minh hai bước. Đăng nhập lại bằng mã từ ứng dụng xác thực để kết nối lại."
+	"mobile.signin.mfa.reauth_body_generic": "Tổ chức của bạn yêu cầu lần đăng nhập được xác minh hai bước. Đăng nhập lại bằng mã từ ứng dụng xác thực để kết nối lại.",
+	"mobile.signin.stepup.title": "Xác nhận đó là bạn",
+	"mobile.signin.stepup.body": "Nhập mã 6 chữ số từ ứng dụng xác thực để kết nối lại với {computer}.",
+	"mobile.signin.stepup.recovery_body": "Nhập một trong các mã khôi phục bạn đã lưu khi thiết lập xác minh hai bước. Mỗi mã chỉ dùng được một lần.",
+	"mobile.signin.stepup.code_label": "Mã xác thực",
+	"mobile.signin.stepup.recovery_label": "Mã khôi phục",
+	"mobile.signin.stepup.use_recovery": "Dùng mã khôi phục",
+	"mobile.signin.stepup.use_code": "Dùng mã xác thực",
+	"mobile.signin.stepup.submit": "Xác nhận",
+	"mobile.signin.stepup.wrong_code": "Mã đó không đúng. Nhập sai quá nhiều lần sẽ khiến bạn bị đăng xuất khỏi Radient.",
+	"mobile.signin.stepup.wrong_code_left": "Mã đó không đúng. {attempts, plural, other {Bạn còn # lần thử trước khi Radient đăng xuất bạn.}}",
+	"mobile.signin.stepup.code_used": "Mã đó đã được dùng. Hãy chờ mã tiếp theo trong ứng dụng xác thực.",
+	"mobile.signin.stepup.locked_minutes": "Quá nhiều lần thử. Hãy thử lại sau {minutes, plural, other {# phút}}.",
+	"mobile.signin.stepup.locked": "Quá nhiều lần thử. Hãy chờ vài phút rồi thử lại.",
+	"mobile.signin.stepup.network": "Không thể kết nối tới Radient. Hãy kiểm tra kết nối rồi thử lại.",
+	"mobile.signin.stepup.unavailable": "Radient hiện không phản hồi. Hãy thử lại sau giây lát.",
+	"mobile.signin.stepup.rejected": "Radient không thể xác nhận mã đó. Hãy thử lại."
 }

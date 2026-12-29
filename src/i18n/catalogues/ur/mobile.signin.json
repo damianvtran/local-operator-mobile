@@ -37,5 +37,21 @@
 	"mobile.signin.mfa.enrollment_body_generic": "آپ کی تنظیم کو دو مرحلوں کی تصدیق درکار ہے۔ آتھنٹیکیٹر ایپ سیٹ اپ کرنے اور دوبارہ منسلک ہونے کے لیے Radient میں سائن ان کریں۔",
 	"mobile.signin.mfa.reauth_title": "دو مرحلوں کی تصدیق کے ساتھ سائن ان کریں",
 	"mobile.signin.mfa.reauth_body": "{org_name} کو ایسا سائن ان درکار ہے جو دو مرحلوں کی تصدیق کے ساتھ مکمل ہوا ہو۔ دوبارہ منسلک ہونے کے لیے اپنے آتھنٹیکیٹر کوڈ کے ساتھ پھر سے سائن ان کریں۔",
-	"mobile.signin.mfa.reauth_body_generic": "آپ کی تنظیم کو ایسا سائن ان درکار ہے جو دو مرحلوں کی تصدیق کے ساتھ مکمل ہوا ہو۔ دوبارہ منسلک ہونے کے لیے اپنے آتھنٹیکیٹر کوڈ کے ساتھ پھر سے سائن ان کریں۔"
+	"mobile.signin.mfa.reauth_body_generic": "آپ کی تنظیم کو ایسا سائن ان درکار ہے جو دو مرحلوں کی تصدیق کے ساتھ مکمل ہوا ہو۔ دوبارہ منسلک ہونے کے لیے اپنے آتھنٹیکیٹر کوڈ کے ساتھ پھر سے سائن ان کریں۔",
+	"mobile.signin.stepup.title": "تصدیق کریں کہ یہ آپ ہیں",
+	"mobile.signin.stepup.body": "{computer} سے دوبارہ منسلک ہونے کے لیے اپنی آتھنٹیکیٹر ایپ کا 6 ہندسوں والا کوڈ درج کریں۔",
+	"mobile.signin.stepup.recovery_body": "دو مرحلوں کی تصدیق سیٹ کرتے وقت محفوظ کیے گئے ریکوری کوڈز میں سے کوئی ایک درج کریں۔ ہر کوڈ صرف ایک بار کام کرتا ہے۔",
+	"mobile.signin.stepup.code_label": "آتھنٹیکیٹر کوڈ",
+	"mobile.signin.stepup.recovery_label": "ریکوری کوڈ",
+	"mobile.signin.stepup.use_recovery": "ریکوری کوڈ استعمال کریں",
+	"mobile.signin.stepup.use_code": "آتھنٹیکیٹر کوڈ استعمال کریں",
+	"mobile.signin.stepup.submit": "تصدیق کریں",
+	"mobile.signin.stepup.wrong_code": "یہ کوڈ کام نہیں کیا۔ بہت زیادہ غلط کوڈز درج کرنے پر آپ Radient سے سائن آؤٹ ہو جائیں گے۔",
+	"mobile.signin.stepup.wrong_code_left": "یہ کوڈ کام نہیں کیا۔ {attempts, plural, one {Radient کے سائن آؤٹ کرنے سے پہلے آپ کے پاس # اور کوشش باقی ہے۔} other {Radient کے سائن آؤٹ کرنے سے پہلے آپ کے پاس # اور کوششیں باقی ہیں۔}}",
+	"mobile.signin.stepup.code_used": "یہ کوڈ پہلے ہی استعمال ہو چکا ہے۔ اپنی آتھنٹیکیٹر ایپ میں اگلے کوڈ کا انتظار کریں۔",
+	"mobile.signin.stepup.locked_minutes": "بہت زیادہ کوششیں ہو گئیں۔ {minutes, plural, one {# منٹ} other {# منٹ}} بعد دوبارہ کوشش کریں۔",
+	"mobile.signin.stepup.locked": "بہت زیادہ کوششیں ہو گئیں۔ چند منٹ انتظار کریں، پھر دوبارہ کوشش کریں۔",
+	"mobile.signin.stepup.network": "اس وقت Radient تک رسائی نہیں ہو سکی۔ اپنا کنکشن چیک کریں، پھر دوبارہ کوشش کریں۔",
+	"mobile.signin.stepup.unavailable": "اس وقت Radient جواب نہیں دے رہا۔ تھوڑی دیر میں دوبارہ کوشش کریں۔",
+	"mobile.signin.stepup.rejected": "اس کوڈ کی تصدیق Radient نہیں کر سکا۔ دوبارہ کوشش کریں۔"
 }

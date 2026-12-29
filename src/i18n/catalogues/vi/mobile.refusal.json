@@ -40,5 +40,8 @@
 	"mobile.refusal.computer_sign_in.body": "Hãy mở Local Operator trên máy đó và đăng nhập. Đăng nhập trên điện thoại này sẽ không khắc phục được.",
 	"mobile.refusal.computer_attention.title": "Local Operator trên {computer} cần bạn xử lý.",
 	"mobile.refusal.computer_attention.body": "Hãy mở ứng dụng trên máy đó để hoàn tất thiết lập truy cập từ điện thoại.",
-	"mobile.refusal.open_console.title": "Truy cập từ điện thoại vào {computer} cần được điều chỉnh trong Radient Console."
+	"mobile.refusal.open_console.title": "Truy cập từ điện thoại vào {computer} cần được điều chỉnh trong Radient Console.",
+	"mobile.refusal.action.confirm_identity": "Xác nhận đó là bạn",
+	"mobile.refusal.stepup.title": "Radient cần bạn xác nhận đó là bạn.",
+	"mobile.refusal.stepup.body": "Nhập mã từ ứng dụng xác thực để tiếp tục dùng {computer}."
 }

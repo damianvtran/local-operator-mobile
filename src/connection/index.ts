@@ -27,6 +27,7 @@ export * from "./radient-mfa-copy";
 export * from "./radient-oauth";
 export * from "./storage";
 export * from "./tunnel-session";
+export * from "./tunnel-step-up";
 
 // All app paths (test, connect, save and restore) enter through this public
 // boundary. Keep the pinned, Node-runnable proof validator platform-independent:

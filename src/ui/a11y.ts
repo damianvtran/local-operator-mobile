@@ -624,6 +624,12 @@ export const CONTROL = {
 	refusalAddCredit: "refusal-add-credit",
 	refusalRefreshList: "refusal-refresh-list",
 	refusalActionRetry: "refusal-action-retry",
+	/** "Confirm it's you" on a two-step confirmation refusal. */
+	refusalConfirmIdentity: "refusal-confirm-identity",
+	/** The two-step confirmation sheet's controls (`step-up-sheet.tsx`). */
+	stepUpCode: "step-up-code",
+	stepUpSubmit: "step-up-submit",
+	stepUpToggleMethod: "step-up-toggle-method",
 	/** The "How to turn it on" help sheet. */
 	refusalHowToSheet: "refusal-how-to-sheet",
 	/** Set-up screen: "Using a terminal?", which reveals the create/attach
@@ -1169,6 +1175,8 @@ export const SURFACE = {
 	teamBridgeMessageActionsSheet: "team-bridge-message-actions-sheet",
 	blockSheet: "safety-block-sheet",
 	reportSheet: "safety-report-sheet",
+	/** The two-step confirmation sheet for a tunnel mint (`step-up-sheet.tsx`). */
+	stepUpSheet: "step-up-sheet",
 	reportForm: "safety-report-form",
 	/** The selected tint a row holds while its actions sheet is open. */
 	teamBridgeMessageActionsTint: "team-bridge-message-actions-tint",

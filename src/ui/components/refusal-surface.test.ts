@@ -139,8 +139,8 @@ describe("no refusal-surface string carries a command, in any locale (#261 M1)",
 		expect(locales.length).toBeGreaterThanOrEqual(8);
 		for (const locale of locales) {
 			const strings = refusalStrings(locale);
-			// mobile.refusal (42) + mobile.computers.refusal.* (24).
-			expect(strings, locale).toHaveLength(66);
+			// mobile.refusal (45) + mobile.computers.refusal.* (24).
+			expect(strings, locale).toHaveLength(69);
 			expect(
 				strings.filter(([, value]) => COMMAND.test(value)),
 				locale,

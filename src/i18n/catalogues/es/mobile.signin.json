@@ -37,5 +37,21 @@
 	"mobile.signin.mfa.enrollment_body_generic": "Tu organización requiere verificación en dos pasos. Inicia sesión en Radient para configurar una app de autenticación y volver a conectarte.",
 	"mobile.signin.mfa.reauth_title": "Inicia sesión con verificación en dos pasos",
 	"mobile.signin.mfa.reauth_body": "{org_name} requiere un inicio de sesión verificado en dos pasos. Vuelve a iniciar sesión con el código de tu app de autenticación para reconectarte.",
-	"mobile.signin.mfa.reauth_body_generic": "Tu organización requiere un inicio de sesión verificado en dos pasos. Vuelve a iniciar sesión con el código de tu app de autenticación para reconectarte."
+	"mobile.signin.mfa.reauth_body_generic": "Tu organización requiere un inicio de sesión verificado en dos pasos. Vuelve a iniciar sesión con el código de tu app de autenticación para reconectarte.",
+	"mobile.signin.stepup.title": "Confirma que eres tú",
+	"mobile.signin.stepup.body": "Introduce el código de 6 dígitos de tu app de autenticación para reconectarte a {computer}.",
+	"mobile.signin.stepup.recovery_body": "Introduce uno de los códigos de recuperación que guardaste al configurar la verificación en dos pasos. Cada código solo funciona una vez.",
+	"mobile.signin.stepup.code_label": "Código de autenticación",
+	"mobile.signin.stepup.recovery_label": "Código de recuperación",
+	"mobile.signin.stepup.use_recovery": "Usar un código de recuperación",
+	"mobile.signin.stepup.use_code": "Usar un código de autenticación",
+	"mobile.signin.stepup.submit": "Confirmar",
+	"mobile.signin.stepup.wrong_code": "Ese código no funcionó. Demasiados códigos incorrectos cierran tu sesión de Radient.",
+	"mobile.signin.stepup.wrong_code_left": "Ese código no funcionó. {attempts, plural, one {Te queda # intento antes de que Radient cierre tu sesión.} other {Te quedan # intentos antes de que Radient cierre tu sesión.}}",
+	"mobile.signin.stepup.code_used": "Ese código ya se usó. Espera el siguiente código en tu app de autenticación.",
+	"mobile.signin.stepup.locked_minutes": "Demasiados intentos. Vuelve a intentarlo en {minutes, plural, one {# minuto} other {# minutos}}.",
+	"mobile.signin.stepup.locked": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+	"mobile.signin.stepup.network": "No se pudo conectar con Radient. Revisa tu conexión y vuelve a intentarlo.",
+	"mobile.signin.stepup.unavailable": "Radient no responde en este momento. Vuelve a intentarlo en un momento.",
+	"mobile.signin.stepup.rejected": "Radient no pudo confirmar ese código. Vuelve a intentarlo."
 }

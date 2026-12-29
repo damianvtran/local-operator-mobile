@@ -51,6 +51,7 @@ import {
 import { AppState, Platform } from "react-native";
 import { useStore } from "zustand";
 import {
+	clearStepUpRequired,
 	createRelayClient,
 	type DiscoveredComputer,
 	type DiscoveryResult,
@@ -58,9 +59,13 @@ import {
 	type RadientTokens,
 	type RouteProfile,
 	SecureStoreUnavailableError,
+	submitTunnelStepUp,
 	type TunnelSession,
 	TunnelSessionError,
 	TunnelSessionManager,
+	type TunnelStepUpChallenge,
+	TunnelStepUpError,
+	type TunnelStepUpSecret,
 	validateCustomBaseUrl,
 	validateRadientHostname,
 } from "@/connection";
@@ -190,6 +195,7 @@ import {
 	radientUnauthorizedSurface,
 	radientUnreachableError,
 	refusalFromError,
+	stepUpFromRelayError,
 	transientCopy,
 	tunnelSessionRelayError,
 } from "./refusal";
@@ -510,6 +516,20 @@ export type Connection = {
 	 *  route or grant (used when handing off from per-org Team Bridge MFA cards
 	 *  to `/sign-in`). */
 	setMfaRequirement: (mfa: RadientMfaRequirement | null) => void;
+	/** The tunnel mint's `401 stepup_required` for the current computer, while
+	 *  it is the refusal on screen; `open` is whether its sheet shows. */
+	stepUp: StepUpPrompt | null;
+	/** Confirms with one code, then re-runs the route ONCE. Rejects with a
+	 *  `TunnelStepUpError` the sheet renders (wrong code, locked, network); a
+	 *  `reauth` answer instead closes the sheet onto the normal sign-in. */
+	submitStepUp: (secret: TunnelStepUpSecret) => Promise<void>;
+	/** Hides the sheet; the refusal's "Confirm it's you" reopens it. */
+	dismissStepUp: () => void;
+};
+
+export type StepUpPrompt = {
+	challenge: TunnelStepUpChallenge;
+	open: boolean;
 };
 
 const ConnectionContext = createContext<Connection | null>(null);
@@ -692,6 +712,28 @@ export const ConnectionProvider = ({
 		SignInDiagnostic[]
 	>([]);
 	const [lastError, setLastError] = useState<RelayError | null>(null);
+	/* The step-up prompt, with what confirming it needs that the sheet must not
+	 *  hold: the host the confirmation is for and the route's retry. */
+	const [stepUp, setStepUpState] = useState<StepUpPrompt | null>(null);
+	const stepUpRef = useRef<{
+		hostname: string;
+		retry: (() => Promise<void>) | null;
+	} | null>(null);
+	const setStepUp = useCallback(
+		(
+			next: {
+				hostname: string;
+				challenge: TunnelStepUpChallenge;
+				retry: (() => Promise<void>) | null;
+			} | null,
+		) => {
+			stepUpRef.current = next
+				? { hostname: next.hostname, retry: next.retry }
+				: null;
+			setStepUpState(next ? { challenge: next.challenge, open: true } : null);
+		},
+		[],
+	);
 	const [diagnosticError, setDiagnosticError] =
 		useState<DiagnosticError | null>(null);
 	/** Records Diagnostics' cause; see `Connection.diagnosticError`. */
@@ -1012,6 +1054,16 @@ export const ConnectionProvider = ({
 			setLastError(error);
 			recordDiagnostic(error);
 			retryRef.current = retry ?? null;
+			/* Any refusal replaces the prompt: it exists only while the mint's
+			 *  `stepup_required` is the cause on screen, and opens in place over
+			 *  whichever screen raised it, so no draft or navigation is lost. */
+			const challenge = stepUpFromRelayError(error);
+			const route = connectionStore.getState().route;
+			setStepUp(
+				challenge && route?.mode === "radient"
+					? { hostname: route.hostname, challenge, retry: retry ?? null }
+					: null,
+			);
 			connectionStore.getState().noteFailure({
 				surface: error.surface,
 				/* `displayableMessage`, NOT `error.detail`.
@@ -1036,7 +1088,7 @@ export const ConnectionProvider = ({
 				sessionStreamPool.clearAll();
 			}
 		},
-		[recordDiagnostic, revokeAuthorization],
+		[recordDiagnostic, revokeAuthorization, setStepUp],
 	);
 
 	/** Drops every in-flight manual refresh token on route retirement so a new
@@ -1875,6 +1927,7 @@ export const ConnectionProvider = ({
 			configStore.getState().reset();
 			setLastError(null);
 			setDiagnosticError(null);
+			setStepUp(null);
 			retryRef.current = null;
 			routeRetryRef.current = null;
 			connectionStore.getState().startRoute(route);
@@ -1945,7 +1998,7 @@ export const ConnectionProvider = ({
 				routeKey,
 			};
 		},
-		[stopStream, stopConfig, cancelColdStale, resetListRefresh],
+		[stopStream, stopConfig, cancelColdStale, resetListRefresh, setStepUp],
 	);
 
 	/** Everything a route needs once its credentials are valid. */
@@ -3128,6 +3181,10 @@ export const ConnectionProvider = ({
 		listStore.getState().reset();
 		resetListRefresh();
 		configStore.getState().reset();
+		/* A recorded `stepup_required` belongs to the signed-out sign-in; the
+		 *  next one starts with a clean answer from the server. */
+		setStepUp(null);
+		clearStepUpRequired();
 		const revision = connectionStore.getState().revision;
 		// Enqueue both side effects before yielding. A new native selection waits
 		// for the clear; a new same-origin login queues behind the final logout.
@@ -3143,8 +3200,76 @@ export const ConnectionProvider = ({
 		stopConfig,
 		resetListRefresh,
 		retireAuthorization,
+		setStepUp,
 		holdRadientTokens,
 	]);
+
+	const submitStepUp = useCallback(
+		async (secret: TunnelStepUpSecret): Promise<void> => {
+			const prompt = stepUpRef.current;
+			if (!prompt) return;
+			let access: string | null;
+			try {
+				access = (await usableOauth())?.access ?? null;
+			} catch (error) {
+				if (
+					error instanceof RadientAuthError &&
+					error.failure === "invalid_grant"
+				)
+					access = null;
+				else
+					throw new TunnelStepUpError(
+						"network",
+						"Radient credentials could not be renewed",
+					);
+			}
+			if (stepUpRef.current !== prompt) return;
+			try {
+				if (access === null)
+					throw new TunnelStepUpError("reauth", "no Radient sign-in");
+				await submitTunnelStepUp({
+					hostname: prompt.hostname,
+					oauthAccessToken: access,
+					secret,
+				});
+			} catch (error) {
+				if (
+					error instanceof TunnelStepUpError &&
+					error.failure === "reauth" &&
+					stepUpRef.current === prompt
+				) {
+					/* No `sid` on this sign-in (or no sign-in): only a full Radient
+					 *  sign-in can be confirmed, so this is the ordinary sign-in
+					 *  refusal, with the route's own retry kept. */
+					noteError(
+						tunnelSessionRelayError(
+							new TunnelSessionError(
+								"oauth",
+								"sign in with Radient again",
+								error.status,
+							),
+						),
+						prompt.retry ?? undefined,
+					);
+					return;
+				}
+				throw error;
+			}
+			if (stepUpRef.current !== prompt) return;
+			setStepUp(null);
+			/* The ONE retry the contract allows: the route re-mints with the
+			 *  freshly stamped sign-in. If it is refused again, that refusal is
+			 *  raised like any other and nothing loops. */
+			await prompt.retry?.();
+		},
+		[noteError, setStepUp, usableOauth],
+	);
+
+	const dismissStepUp = useCallback(() => {
+		setStepUpState((current) =>
+			current ? { ...current, open: false } : current,
+		);
+	}, []);
 
 	const retry = useCallback(async () => {
 		// A response hook can raise a refusal without a stream error ever
@@ -3892,6 +4017,9 @@ export const ConnectionProvider = ({
 			refusal,
 			mfaRequirement,
 			setMfaRequirement,
+			stepUp,
+			submitStepUp,
+			dismissStepUp,
 		}),
 		[
 			connectCustomQuiet,
@@ -3928,6 +4056,9 @@ export const ConnectionProvider = ({
 			refusal,
 			mfaRequirement,
 			setMfaRequirement,
+			stepUp,
+			submitStepUp,
+			dismissStepUp,
 		],
 	);
 

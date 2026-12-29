@@ -69,7 +69,10 @@ export type RefusalKind =
  *  structurally, so the design system still does not import the protocol layer;
  *  `src/features/auth/refusal.ts` builds values of this shape. */
 export type RefusalSurfaceAction =
-	| { id: "retry" | "refresh-list" | "how-to" | "sign-in"; label: string }
+	| {
+			id: "retry" | "refresh-list" | "how-to" | "sign-in" | "confirm-identity";
+			label: string;
+	  }
 	| {
 			id: "open-billing" | "add-credit" | "open-console";
 			label: string;
@@ -112,6 +115,7 @@ const ACTION_ID: Record<RefusalSurfaceAction["id"], string> = {
 	"open-console": REGION.connectionErrorConsoleLink,
 	/* Same control id as the default sign-in refusal button. */
 	"sign-in": CONTROL.refusalRetry,
+	"confirm-identity": CONTROL.refusalConfirmIdentity,
 };
 
 export type RefusalSurfaceProps = {
@@ -287,6 +291,12 @@ export const RefusalSurface = ({
 				return;
 			case "sign-in":
 				onSignIn?.();
+				return;
+			/* Re-runs the route, which meets the host's recorded step-up answer
+			 *  without a request and reopens the confirmation sheet: every screen
+			 *  already wires Retry, so none needs a handler of its own. */
+			case "confirm-identity":
+				onRetry?.();
 				return;
 			default:
 				if (Platform.OS !== "android") onOpenUrl(item.url);

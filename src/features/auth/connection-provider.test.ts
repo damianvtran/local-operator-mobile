@@ -21,6 +21,7 @@ import {
 	startupAuthorizationLifecycle,
 } from "@/connection/startup-authorization";
 import { memorySecureStore, SecureStorage } from "@/connection/storage";
+import { clearStepUpRequired } from "@/connection/tunnel-session";
 import { agentAvatarCache } from "@/features/agent-avatar/agent-avatar";
 import {
 	ConnectionProvider,
@@ -428,6 +429,9 @@ async function relay(
 		failCode?: boolean;
 		/** Drops the session code request's connection: a pick made offline. */
 		dropCode?: boolean;
+		/** Answers the session code request with the live `401 stepup_required`
+		 *  until `POST /v1/auth/mfa/step-up` accepts `123456`. */
+		stepUp?: boolean;
 		/** Drops the account token refresh's connection: Radient unreachable on
 		 *  a cold start (PR #261 U9). */
 		dropOauthRefresh?: boolean;
@@ -490,6 +494,8 @@ async function relay(
 	/* Whether the session code request fails NOW: starts at `options.failCode`, and a
 	 *  test can lift it to retry the same pick against a recovered control plane. */
 	let failCode = options.failCode ?? false;
+	let stepUpPending = options.stepUp ?? false;
+	let stepUpAnswer: "check" | "reauth" = "check";
 	const refreshFailures: { status: number; retryAfter?: number }[] = [];
 	const openCatalogue = new Set<ServerResponse>();
 	let listSeed = options.listSeed ?? "valid";
@@ -500,9 +506,9 @@ async function relay(
 	const server = createServer(async (request, response) => {
 		const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
 		events.push(`${request.method} ${path}`);
-		for await (const _chunk of request) {
-			/* Drain the real request body before answering. */
-		}
+		/* Drain the real request body before answering; the step-up reads it. */
+		let requestBody = "";
+		for await (const chunk of request) requestBody += chunk;
 		const json = (value: unknown, status = 200) => {
 			response.writeHead(status, { "content-type": "application/json" });
 			response.end(JSON.stringify(value));
@@ -598,8 +604,34 @@ async function relay(
 			json({ msg: "ok", result: options.tunnels ?? [] });
 			return;
 		}
+		if (path === "/v1/auth/mfa/step-up") {
+			if (stepUpAnswer === "reauth") {
+				json({ code: "reauth_required" }, 403);
+				return;
+			}
+			const fields = JSON.parse(requestBody) as { code?: string };
+			if (fields.code !== "123456") {
+				json({ code: "invalid_code", attempts_left: 9 }, 401);
+				return;
+			}
+			stepUpPending = false;
+			json({ msg: "ok", result: { method: "totp", recovery_codes_left: 8 } });
+			return;
+		}
 		if (path === "/v1/tunnels/session/code") {
 			codeReceived.resolve();
+			if (stepUpPending) {
+				json(
+					{
+						code: "stepup_required",
+						error: "Confirm it's you to continue.",
+						max_age: 900,
+						methods: ["totp", "recovery_code"],
+					},
+					401,
+				);
+				return;
+			}
 			if (options.holdCode) await releaseCode.promise;
 			if (options.dropCode) {
 				request.socket.destroy();
@@ -986,6 +1018,10 @@ async function relay(
 		},
 		allowCode: () => {
 			failCode = false;
+		},
+		/** The step-up answers `403 reauth_required` from now on. */
+		stepUpReauth: () => {
+			stepUpAnswer = "reauth";
 		},
 		/** The relay refuses (`true`) or accepts (`false`) this phone from now on. */
 		refuseRelay: (refuses: boolean) => {
@@ -4335,6 +4371,86 @@ describe("PR #122 round-1 remediation: the provider's side of the switcher", () 
 		});
 		expect(connectionStore.getState().surface).toBe("sign-in");
 		expect(mock.events).not.toContain("POST /v1/tunnels/session/code");
+	});
+
+	it("a mint's stepup_required confirms in place: no sign-in, no revoke, no redial, one retry after the code (stepup)", async () => {
+		clearStepUpRequired();
+		const mock = await relay({ tunnels: [tunnel], stepUp: true });
+		transport(mock.origin);
+		await mount();
+		await act(async () => {
+			await latest.signInWithRadient();
+		});
+		const first = connectionStore.getState().computers[0];
+		if (!first) throw new Error("no computer");
+		await act(async () => {
+			await latest.selectComputer(first);
+		});
+		await until(() => latest.stepUp !== null);
+		const codes = () =>
+			mock.events.filter((event) => event === "POST /v1/tunnels/session/code")
+				.length;
+		const minted = codes();
+		expect(connectionStore.getState().surface).toBe("diagnostic");
+		expect(latest.refusal?.copy?.cause).toBe("stepup-required");
+		expect(latest.refusal?.kind).not.toBe("sign-in");
+		expect(latest.stepUp).toEqual({
+			challenge: { maxAgeSeconds: 900, methods: ["totp", "recovery_code"] },
+			open: true,
+		});
+		/* The grant the confirmation needs is kept: no revoke, still signed in. */
+		expect(latest.radientSignedIn).toBe(true);
+		/* Dismiss, then the refusal's "Confirm it's you" (its Retry) reopens the
+		 *  sheet from the recorded answer, without asking /session/code again. */
+		act(() => latest.dismissStepUp());
+		expect(latest.stepUp?.open).toBe(false);
+		await act(async () => {
+			await latest.retry();
+		});
+		await until(() => latest.stepUp?.open === true);
+		expect(codes()).toBe(minted);
+		/* A wrong code re-prompts with the server's count; nothing retries. */
+		let wrong: unknown;
+		await act(async () => {
+			wrong = await latest.submitStepUp({ code: "000000" }).catch((e) => e);
+		});
+		expect(wrong).toMatchObject({ failure: "invalid-code", attemptsLeft: 9 });
+		expect(latest.stepUp?.open).toBe(true);
+		expect(codes()).toBe(minted);
+		/* The right code: the ONE retry mints and the route goes live. */
+		await act(async () => {
+			await latest.submitStepUp({ code: "123456" });
+		});
+		await until(() => connectionStore.getState().phase === "live");
+		expect(latest.stepUp).toBeNull();
+		expect(codes()).toBe(minted + 1);
+		expect(
+			mock.events.filter((event) => event === "POST /v1/auth/mfa/step-up"),
+		).toHaveLength(2);
+		clearStepUpRequired();
+	});
+
+	it("a step-up answered reauth_required lands on the ordinary sign-in (stepup)", async () => {
+		clearStepUpRequired();
+		const mock = await relay({ tunnels: [tunnel], stepUp: true });
+		transport(mock.origin);
+		await mount();
+		await act(async () => {
+			await latest.signInWithRadient();
+		});
+		const first = connectionStore.getState().computers[0];
+		if (!first) throw new Error("no computer");
+		await act(async () => {
+			await latest.selectComputer(first);
+		});
+		await until(() => latest.stepUp !== null);
+		mock.stepUpReauth();
+		await act(async () => {
+			await latest.submitStepUp({ code: "123456" });
+		});
+		expect(latest.stepUp).toBeNull();
+		expect(connectionStore.getState().surface).toBe("sign-in");
+		clearStepUpRequired();
 	});
 
 	it("keeps the saved name when switching back from an own address, where discovery is empty (Q2)", async () => {

@@ -37,5 +37,21 @@
 	"mobile.signin.mfa.enrollment_body_generic": "تفرض مؤسستك التحقق بخطوتين. سجّل الدخول إلى Radient لإعداد تطبيق مصادقة وإعادة الاتصال.",
 	"mobile.signin.mfa.reauth_title": "تسجيل الدخول بالتحقق بخطوتين",
 	"mobile.signin.mfa.reauth_body": "تفرض المؤسسة {org_name} تسجيل دخول موثّقًا بالتحقق بخطوتين. سجّل الدخول مجددًا باستخدام رمز تطبيق المصادقة لإعادة الاتصال.",
-	"mobile.signin.mfa.reauth_body_generic": "تفرض مؤسستك تسجيل دخول موثّقًا بالتحقق بخطوتين. سجّل الدخول مجددًا باستخدام رمز تطبيق المصادقة لإعادة الاتصال."
+	"mobile.signin.mfa.reauth_body_generic": "تفرض مؤسستك تسجيل دخول موثّقًا بالتحقق بخطوتين. سجّل الدخول مجددًا باستخدام رمز تطبيق المصادقة لإعادة الاتصال.",
+	"mobile.signin.stepup.title": "تأكيد هويتك",
+	"mobile.signin.stepup.body": "أدخِل الرمز المكوَّن من 6 أرقام من تطبيق المصادقة لإعادة الاتصال بـ {computer}.",
+	"mobile.signin.stepup.recovery_body": "أدخِل أحد رموز الاسترداد التي حفظتها عند إعداد التحقق بخطوتين. يعمل كل رمز مرة واحدة فقط.",
+	"mobile.signin.stepup.code_label": "رمز المصادقة",
+	"mobile.signin.stepup.recovery_label": "رمز الاسترداد",
+	"mobile.signin.stepup.use_recovery": "استخدام رمز استرداد",
+	"mobile.signin.stepup.use_code": "استخدام رمز المصادقة",
+	"mobile.signin.stepup.submit": "تأكيد",
+	"mobile.signin.stepup.wrong_code": "لم ينجح هذا الرمز. إدخال رموز خاطئة كثيرة يؤدي إلى تسجيل خروجك من Radient.",
+	"mobile.signin.stepup.wrong_code_left": "لم ينجح هذا الرمز. {attempts, plural, zero {لم تتبقَّ لديك أي محاولات قبل أن تسجّل Radient خروجك.} one {تتبقّى لديك محاولة واحدة قبل أن تسجّل Radient خروجك.} two {تتبقّى لديك محاولتان قبل أن تسجّل Radient خروجك.} few {تتبقّى لديك # محاولات قبل أن تسجّل Radient خروجك.} many {تتبقّى لديك # محاولة قبل أن تسجّل Radient خروجك.} other {تتبقّى لديك # محاولة قبل أن تسجّل Radient خروجك.}}",
+	"mobile.signin.stepup.code_used": "تم استخدام هذا الرمز من قبل. انتظر الرمز التالي في تطبيق المصادقة.",
+	"mobile.signin.stepup.locked_minutes": "محاولات كثيرة جدًا. أعِد المحاولة بعد {minutes, plural, zero {# دقائق} one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.",
+	"mobile.signin.stepup.locked": "محاولات كثيرة جدًا. انتظر بضع دقائق ثم أعِد المحاولة.",
+	"mobile.signin.stepup.network": "تعذّر الوصول إلى Radient. تحقّق من اتصالك ثم أعِد المحاولة.",
+	"mobile.signin.stepup.unavailable": "لا تستجيب Radient الآن. أعِد المحاولة بعد قليل.",
+	"mobile.signin.stepup.rejected": "تعذّر على Radient تأكيد هذا الرمز. أعِد المحاولة."
 }
