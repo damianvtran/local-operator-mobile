@@ -43,5 +43,5 @@
 	"mobile.refusal.open_console.title": "Radient Console에서 {computer}의 휴대폰 접근 설정을 바꿔야 해요.",
 	"mobile.refusal.action.confirm_identity": "본인 확인하기",
 	"mobile.refusal.stepup.title": "Radient에서 본인 확인이 필요해요.",
-	"mobile.refusal.stepup.body": "{computer}을(를) 계속 사용하려면 인증 앱의 코드를 입력하세요."
+	"mobile.refusal.stepup.body": "인증 앱의 코드를 입력해 {computer}에 다시 연결하세요."
 }

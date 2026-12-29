@@ -9,7 +9,9 @@ export function stepUpErrorSentence(error: unknown): string {
 	switch (error.failure) {
 		case "invalid-code":
 			if (error.replayed) return t("mobile.signin.stepup.code_used");
-			return error.attemptsLeft !== undefined
+			/* 0 says nothing usable: at zero the sign-in is already revoked and the
+			 *  next answer is `reauth_required`, so show the plain warning. */
+			return error.attemptsLeft !== undefined && error.attemptsLeft > 0
 				? t("mobile.signin.stepup.wrong_code_left", {
 						attempts: error.attemptsLeft,
 					})

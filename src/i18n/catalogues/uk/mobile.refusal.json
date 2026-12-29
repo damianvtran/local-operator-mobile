@@ -43,5 +43,5 @@
 	"mobile.refusal.open_console.title": "Доступ із телефона для {computer} потребує зміни в Radient Console.",
 	"mobile.refusal.action.confirm_identity": "Підтвердити, що це ви",
 	"mobile.refusal.stepup.title": "Radient просить підтвердити, що це ви.",
-	"mobile.refusal.stepup.body": "Введіть код із застосунку-автентифікатора, щоб і далі користуватися {computer}."
+	"mobile.refusal.stepup.body": "Введіть код із застосунку-автентифікатора, щоб знову підключитися до {computer}."
 }

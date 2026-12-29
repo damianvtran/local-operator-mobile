@@ -45,13 +45,14 @@
 	"mobile.signin.stepup.recovery_label": "Резервный код",
 	"mobile.signin.stepup.use_recovery": "Использовать резервный код",
 	"mobile.signin.stepup.use_code": "Использовать код аутентификатора",
-	"mobile.signin.stepup.submit": "Подтвердить",
-	"mobile.signin.stepup.wrong_code": "Код не подошёл. После слишком большого числа неверных кодов Radient завершит ваш вход.",
-	"mobile.signin.stepup.wrong_code_left": "Код не подошёл. {attempts, plural, one {Осталась # попытка, после чего Radient завершит ваш вход.} few {Осталось # попытки, после чего Radient завершит ваш вход.} many {Осталось # попыток, после чего Radient завершит ваш вход.} other {Осталось # попытки, после чего Radient завершит ваш вход.}}",
+	"mobile.signin.stepup.submit": "Подтвердить код",
+	"mobile.signin.stepup.wrong_code": "Код не подошёл. После слишком многих неверных кодов Radient выполнит выход.",
+	"mobile.signin.stepup.wrong_code_left": "Код не подошёл. {attempts, plural, one {Осталась # попытка до выхода из Radient.} few {Осталось # попытки до выхода из Radient.} many {Осталось # попыток до выхода из Radient.} other {Осталось # попытки до выхода из Radient.}}",
 	"mobile.signin.stepup.code_used": "Этот код уже использован. Дождитесь следующего кода в приложении-аутентификаторе.",
 	"mobile.signin.stepup.locked_minutes": "Слишком много попыток. Повторите через {minutes, plural, one {# минуту} few {# минуты} many {# минут} other {# минуты}}.",
 	"mobile.signin.stepup.locked": "Слишком много попыток. Подождите несколько минут и повторите.",
 	"mobile.signin.stepup.network": "Не удалось связаться с Radient. Проверьте подключение и повторите.",
 	"mobile.signin.stepup.unavailable": "Radient сейчас не отвечает. Повторите чуть позже.",
-	"mobile.signin.stepup.rejected": "Radient не удалось подтвердить этот код. Повторите."
+	"mobile.signin.stepup.rejected": "Radient не удалось подтвердить этот код. Повторите.",
+	"mobile.signin.stepup.recovery_warning": "Код восстановления завершит другие ваши сеансы Radient и отзовёт разрешения и доверенные браузеры. Чтобы подтвердить личность только на этом телефоне, используйте код из приложения-аутентификатора."
 }

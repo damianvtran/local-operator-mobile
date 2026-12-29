@@ -350,47 +350,73 @@ function describeEnvelope(value: unknown): string | null {
  *  60 s lag on the second only costs one extra prompt. */
 export const STEPUP_NEGATIVE_CACHE_MS = 60_000;
 
-/** Per HOST, not per manager: a route switch builds a new manager, and the
- *  foreground warm-up, the live list's renewal and a Retry each mint through
- *  whichever manager is current — all of them must share the one answer
- *  rather than each re-asking `/session/code` while a prompt is open. */
+/** Per HOST and SIGN-IN, not per manager: a route switch builds a new manager,
+ *  and the foreground warm-up, the live list's renewal and a Retry each mint
+ *  through whichever manager is current — all of them must share the one
+ *  answer rather than each re-asking `/session/code` while a prompt is open.
+ *  The OAuth token is part of the key because the answer belongs to that
+ *  sign-in: a new sign-in (or an hourly rotation, at the cost of one request)
+ *  is asked afresh rather than refused from an older sign-in's record. */
 const stepUpPending = new Map<
 	string,
 	{ error: TunnelSessionError; until: number }
 >();
 
+/** Bumped by every clear. A mint records its `stepup_required` only if no
+ *  clear happened while it was in flight: a pre-confirmation answer landing
+ *  after a successful step-up would otherwise re-arm the record and refuse
+ *  the retry locally — and the reader's next try could spend a single-use
+ *  recovery code on a sign-in that was already confirmed. */
+const stepUpEpochs = new Map<string, number>();
+let stepUpGlobalEpoch = 0;
+
 const hostKey = (hostname: string): string => hostname.toLowerCase();
+
+/** FNV-1a: the record must not keep the token itself, only tell two apart. */
+function tokenFingerprint(token: string): string {
+	let hash = 0x811c9dc5;
+	for (let index = 0; index < token.length; index += 1) {
+		hash ^= token.charCodeAt(index);
+		hash = Math.imul(hash, 0x01000193);
+	}
+	return (hash >>> 0).toString(36);
+}
+
+const recordKey = (hostname: string, token: string): string =>
+	`${hostKey(hostname)}\u0000${tokenFingerprint(token)}`;
+
+function stepUpEpoch(hostname: string): string {
+	return `${stepUpGlobalEpoch}.${stepUpEpochs.get(hostKey(hostname)) ?? 0}`;
+}
 
 function pendingStepUp(
 	hostname: string,
+	token: string,
 	now: number,
 ): TunnelSessionError | null {
-	const entry = stepUpPending.get(hostKey(hostname));
+	const key = recordKey(hostname, token);
+	const entry = stepUpPending.get(key);
 	if (!entry) return null;
 	if (entry.until <= now) {
-		stepUpPending.delete(hostKey(hostname));
+		stepUpPending.delete(key);
 		return null;
 	}
 	return entry.error;
 }
 
-/** Records a `stepup_required` answer for `hostname`. */
-export function noteStepUpRequired(
-	hostname: string,
-	error: TunnelSessionError,
-	now: number = Date.now(),
-): void {
-	stepUpPending.set(hostKey(hostname), {
-		error,
-		until: now + STEPUP_NEGATIVE_CACHE_MS,
-	});
-}
-
-/** Forgets a recorded `stepup_required` for `hostname` (after a successful
- *  step-up, or with no host to drop every entry: sign-out, tests). */
+/** Forgets every recorded `stepup_required` for `hostname` (after a
+ *  successful step-up), or with no host every record (sign-out, a revoked
+ *  authorization, tests). */
 export function clearStepUpRequired(hostname?: string): void {
-	if (hostname === undefined) stepUpPending.clear();
-	else stepUpPending.delete(hostKey(hostname));
+	if (hostname === undefined) {
+		stepUpPending.clear();
+		stepUpGlobalEpoch += 1;
+		return;
+	}
+	const host = hostKey(hostname);
+	stepUpEpochs.set(host, (stepUpEpochs.get(host) ?? 0) + 1);
+	for (const key of [...stepUpPending.keys()])
+		if (key.startsWith(`${host}\u0000`)) stepUpPending.delete(key);
 }
 
 /** Builds the app's session shape from a token response. `refresh_expires_in` is
@@ -428,8 +454,9 @@ export async function mintTunnelSession(
 	deps: TunnelSessionDeps = {},
 ): Promise<TunnelSession> {
 	const now = deps.now ?? (() => Date.now());
-	const pending = pendingStepUp(input.hostname, now());
+	const pending = pendingStepUp(input.hostname, input.oauthAccessToken, now());
 	if (pending) throw pending;
+	const epoch = stepUpEpoch(input.hostname);
 	const cryptoDeps = deps.crypto ?? {};
 	const pkce = await createPkcePair(cryptoDeps);
 	const state = await randomState(cryptoDeps);
@@ -450,8 +477,15 @@ export async function mintTunnelSession(
 			input.oauthAccessToken,
 		);
 	} catch (error) {
-		if (error instanceof TunnelSessionError && error.failure === "stepup")
-			noteStepUpRequired(input.hostname, error, now());
+		if (
+			error instanceof TunnelSessionError &&
+			error.failure === "stepup" &&
+			stepUpEpoch(input.hostname) === epoch
+		)
+			stepUpPending.set(recordKey(input.hostname, input.oauthAccessToken), {
+				error,
+				until: now() + STEPUP_NEGATIVE_CACHE_MS,
+			});
 		throw error;
 	}
 
@@ -650,6 +684,10 @@ export interface TunnelSessionManagerDeps extends TunnelSessionDeps {
 	 *  cannot leave the store behind the manager. */
 	persist?: (session: TunnelSession) => Promise<void>;
 	initial?: TunnelSession | null;
+	/** A PROACTIVE re-mint (the day-25 one, while the handle still works) met
+	 *  `stepup_required`. The current session keeps serving; this raises the
+	 *  confirmation without blocking. Only an expired handle blocks. */
+	onStepUpRequired?: (error: TunnelSessionError) => void;
 }
 
 /**
@@ -868,8 +906,22 @@ export class TunnelSessionManager {
 			// tunnel version and revocation. Never extend/trust the expired handle.
 			session = await this.remint(signal);
 		}
-		if (needsRemint(session, this.deps.now))
-			session = await this.remint(signal);
+		if (needsRemint(session, this.deps.now)) {
+			try {
+				session = await this.remint(signal);
+			} catch (error) {
+				/* The handle still has days left: a confirmation is not a reason to
+				 *  stop the reader now. Ask without blocking and keep serving; the
+				 *  per-host record holds the re-ask to one request a minute. */
+				if (
+					!(error instanceof TunnelSessionError) ||
+					error.failure !== "stepup" ||
+					!this.deps.onStepUpRequired
+				)
+					throw error;
+				this.deps.onStepUpRequired(error);
+			}
+		}
 		if (grantNeedsRefresh(session, this.deps.now))
 			session = await this.refresh(signal);
 		return session;

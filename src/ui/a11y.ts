@@ -2036,6 +2036,9 @@ export const state = (options: {
  * one of them is a place the flows and this file must agree.
  */
 export const REGION = {
+	/** The two-step confirmation sheet's recovery-code warning and refusal. */
+	stepUpRecoveryWarning: "step-up-recovery-warning",
+	stepUpError: "step-up-error",
 	settingsGuard: "settings-section-guard",
 	settingsVoiceLock: "settings-section-voice-lock",
 	transcriptHistory: "transcript-history",

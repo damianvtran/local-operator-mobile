@@ -496,6 +496,9 @@ async function relay(
 	let failCode = options.failCode ?? false;
 	let stepUpPending = options.stepUp ?? false;
 	let stepUpAnswer: "check" | "reauth" = "check";
+	/* Holds the NEXT step-up answer until released (a refusal raised while a
+	 *  confirmation is in flight). */
+	let stepUpHold: ReturnType<typeof deferred> | null = null;
 	const refreshFailures: { status: number; retryAfter?: number }[] = [];
 	const openCatalogue = new Set<ServerResponse>();
 	let listSeed = options.listSeed ?? "valid";
@@ -605,6 +608,11 @@ async function relay(
 			return;
 		}
 		if (path === "/v1/auth/mfa/step-up") {
+			if (stepUpHold) {
+				const hold = stepUpHold;
+				stepUpHold = null;
+				await hold.promise;
+			}
 			if (stepUpAnswer === "reauth") {
 				json({ code: "reauth_required" }, 403);
 				return;
@@ -1018,6 +1026,11 @@ async function relay(
 		},
 		allowCode: () => {
 			failCode = false;
+		},
+		/** Holds the next step-up answer; resolve the returned deferred to send it. */
+		holdNextStepUp: () => {
+			stepUpHold = deferred();
+			return stepUpHold;
 		},
 		/** The step-up answers `403 reauth_required` from now on. */
 		stepUpReauth: () => {
@@ -4427,6 +4440,89 @@ describe("PR #122 round-1 remediation: the provider's side of the switcher", () 
 		expect(
 			mock.events.filter((event) => event === "POST /v1/auth/mfa/step-up"),
 		).toHaveLength(2);
+		clearStepUpRequired();
+	});
+
+	it("a confirmation that succeeds after the prompt was re-raised still closes it and retries (stepup, review R-MINOR-4)", async () => {
+		clearStepUpRequired();
+		const mock = await relay({ tunnels: [tunnel], stepUp: true });
+		transport(mock.origin);
+		await mount();
+		await act(async () => {
+			await latest.signInWithRadient();
+		});
+		const first = connectionStore.getState().computers[0];
+		if (!first) throw new Error("no computer");
+		await act(async () => {
+			await latest.selectComputer(first);
+		});
+		await until(() => latest.stepUp !== null);
+		const hold = mock.holdNextStepUp();
+		let submitted: Promise<void> = Promise.resolve();
+		act(() => {
+			submitted = latest.submitStepUp({ code: "123456" });
+		});
+		await until(() => mock.events.includes("POST /v1/auth/mfa/step-up"));
+		/* A Retry while the confirmation is in flight re-runs the route, which
+		 *  re-raises the prompt from the record: a NEW prompt object. */
+		await act(async () => {
+			await latest.retry();
+		});
+		await until(() => latest.stepUp?.open === true);
+		hold.resolve();
+		await act(async () => {
+			await submitted;
+		});
+		await until(() => connectionStore.getState().phase === "live");
+		expect(latest.stepUp).toBeNull();
+		clearStepUpRequired();
+	});
+
+	it("a proactive day-25 re-mint asks in place without a refusal and re-mints after the code (stepup, review R-MINOR-3)", async () => {
+		clearStepUpRequired();
+		const mock = await relay({ tunnels: [tunnel], stepUp: true });
+		transport(mock.origin);
+		await mount();
+		await act(async () => {
+			await latest.signInWithRadient();
+		});
+		const first = connectionStore.getState().computers[0];
+		if (!first) throw new Error("no computer");
+		const now = Date.now();
+		const day = 24 * 60 * 60 * 1000;
+		const aged: TunnelSession = {
+			grant: "synthetic-grant-aged",
+			grantExpiresAt: now + 200_000,
+			refreshHandle: "synthetic-handle-aged",
+			refreshExpiresAt: now + 4 * day,
+			hostname: first.hostname,
+			tunnelId: first.tunnelId,
+			mintedAt: now - 26 * day,
+		};
+		await act(async () => {
+			/* The provider's pick takes a pre-adopted session (the restore path);
+			 *  the context type exposes only the one-argument form. */
+			const pick = latest.selectComputer as (
+				computer: DiscoveredComputer,
+				options: { preAdoptedSession: TunnelSession },
+			) => Promise<void>;
+			await pick(first, { preAdoptedSession: aged });
+		});
+		await until(() => connectionStore.getState().phase === "live");
+		await until(() => latest.stepUp?.open === true);
+		/* Still live: no refusal surface for a handle with days left. */
+		expect(connectionStore.getState().surface).toBeNull();
+		expect(latest.refusal).toBeNull();
+		const codes = () =>
+			mock.events.filter((event) => event === "POST /v1/tunnels/session/code")
+				.length;
+		const before = codes();
+		await act(async () => {
+			await latest.submitStepUp({ code: "123456" });
+		});
+		expect(latest.stepUp).toBeNull();
+		expect(codes()).toBe(before + 1);
+		expect(connectionStore.getState().phase).toBe("live");
 		clearStepUpRequired();
 	});
 

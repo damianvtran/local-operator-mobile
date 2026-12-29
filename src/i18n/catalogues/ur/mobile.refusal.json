@@ -43,5 +43,5 @@
 	"mobile.refusal.open_console.title": "{computer} کی فون کی رسائی کے لیے Radient Console میں ایک تبدیلی ضروری ہے۔",
 	"mobile.refusal.action.confirm_identity": "تصدیق کریں کہ یہ آپ ہیں",
 	"mobile.refusal.stepup.title": "آپ کی شناخت کی تصدیق Radient کو درکار ہے۔",
-	"mobile.refusal.stepup.body": "{computer} کا استعمال جاری رکھنے کے لیے اپنی آتھنٹیکیٹر ایپ کا کوڈ درج کریں۔"
+	"mobile.refusal.stepup.body": "{computer} سے دوبارہ منسلک ہونے کے لیے اپنی آتھنٹیکیٹر ایپ کا کوڈ درج کریں۔"
 }

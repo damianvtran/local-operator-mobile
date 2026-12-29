@@ -43,5 +43,5 @@
 	"mobile.refusal.open_console.title": "Phone access for {computer} needs a change in your Radient Console.",
 	"mobile.refusal.action.confirm_identity": "Confirm it's you",
 	"mobile.refusal.stepup.title": "Radient needs you to confirm it's you.",
-	"mobile.refusal.stepup.body": "Enter a code from your authenticator app to keep using {computer}."
+	"mobile.refusal.stepup.body": "Enter a code from your authenticator app to reconnect to {computer}."
 }

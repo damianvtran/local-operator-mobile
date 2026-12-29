@@ -45,13 +45,14 @@
 	"mobile.signin.stepup.recovery_label": "رمز الاسترداد",
 	"mobile.signin.stepup.use_recovery": "استخدام رمز استرداد",
 	"mobile.signin.stepup.use_code": "استخدام رمز المصادقة",
-	"mobile.signin.stepup.submit": "تأكيد",
+	"mobile.signin.stepup.submit": "تأكيد الرمز",
 	"mobile.signin.stepup.wrong_code": "لم ينجح هذا الرمز. إدخال رموز خاطئة كثيرة يؤدي إلى تسجيل خروجك من Radient.",
 	"mobile.signin.stepup.wrong_code_left": "لم ينجح هذا الرمز. {attempts, plural, zero {لم تتبقَّ لديك أي محاولات قبل أن تسجّل Radient خروجك.} one {تتبقّى لديك محاولة واحدة قبل أن تسجّل Radient خروجك.} two {تتبقّى لديك محاولتان قبل أن تسجّل Radient خروجك.} few {تتبقّى لديك # محاولات قبل أن تسجّل Radient خروجك.} many {تتبقّى لديك # محاولة قبل أن تسجّل Radient خروجك.} other {تتبقّى لديك # محاولة قبل أن تسجّل Radient خروجك.}}",
 	"mobile.signin.stepup.code_used": "تم استخدام هذا الرمز من قبل. انتظر الرمز التالي في تطبيق المصادقة.",
-	"mobile.signin.stepup.locked_minutes": "محاولات كثيرة جدًا. أعِد المحاولة بعد {minutes, plural, zero {# دقائق} one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.",
+	"mobile.signin.stepup.locked_minutes": "محاولات كثيرة جدًا. أعِد المحاولة بعد {minutes, plural, zero {# دقيقة} one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.",
 	"mobile.signin.stepup.locked": "محاولات كثيرة جدًا. انتظر بضع دقائق ثم أعِد المحاولة.",
 	"mobile.signin.stepup.network": "تعذّر الوصول إلى Radient. تحقّق من اتصالك ثم أعِد المحاولة.",
 	"mobile.signin.stepup.unavailable": "لا تستجيب Radient الآن. أعِد المحاولة بعد قليل.",
-	"mobile.signin.stepup.rejected": "تعذّر على Radient تأكيد هذا الرمز. أعِد المحاولة."
+	"mobile.signin.stepup.rejected": "تعذّر على Radient تأكيد هذا الرمز. أعِد المحاولة.",
+	"mobile.signin.stepup.recovery_warning": "يؤدي استخدام رمز الاسترداد إلى تسجيل خروجك من جلسات Radient الأخرى وإلغاء الأذونات والمتصفحات الموثوقة. لتأكيد هويتك على هذا الهاتف فقط، استخدم رمز تطبيق المصادقة بدلًا من ذلك."
 }

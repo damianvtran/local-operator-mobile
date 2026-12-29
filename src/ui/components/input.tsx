@@ -79,7 +79,7 @@ export type InputProps = {
 	 *  paste is cut the way typing is rather than refused later. */
 	maxLength?: number;
 	/** A one-time code field: the number pad, and the platform's code autofill
-	 *  (`oneTimeCode` / `sms-otp`) offered instead of a password suggestion. */
+	 *  (`one-time-code`) offered instead of a password suggestion. */
 	oneTimeCode?: boolean;
 	testID: string;
 };
@@ -176,8 +176,9 @@ export const Input = ({
 				{...(oneTimeCode
 					? {
 							keyboardType: "number-pad" as const,
-							textContentType: "oneTimeCode" as const,
-							autoComplete: "sms-otp" as const,
+							/* RN maps it per platform: iOS `oneTimeCode`, Android
+							 *  `sms-otp`, web `autocomplete="one-time-code"`. */
+							autoComplete: "one-time-code" as const,
 						}
 					: {})}
 				autoFocus={autoFocus}

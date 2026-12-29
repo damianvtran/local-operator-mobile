@@ -185,7 +185,7 @@
 	},
 	"mobile.signin.stepup.submit": {
 		"role": "button",
-		"note": "Primary button that sends the typed code to Radient. Short verb."
+		"note": "Primary button that sends the typed code to Radient. Short: \"confirm\" + \"code\"."
 	},
 	"mobile.signin.stepup.wrong_code": {
 		"role": "status",
@@ -218,5 +218,9 @@
 	"mobile.signin.stepup.rejected": {
 		"role": "status",
 		"note": "Error for any other refusal of the code by Radient. \"Radient\" stays verbatim in Latin script."
+	},
+	"mobile.signin.stepup.recovery_warning": {
+		"role": "status",
+		"note": "Warning shown above the Confirm button only after the reader switched to a recovery code, before they submit it. Using a recovery code ends the reader's OTHER Radient sessions, app grants and trusted browsers (not only this phone). The second sentence offers the authenticator code as the alternative that affects only this phone. \"Radient\" stays verbatim in Latin script."
 	}
 }

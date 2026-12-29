@@ -45,13 +45,14 @@
 	"mobile.signin.stepup.recovery_label": "Резервний код",
 	"mobile.signin.stepup.use_recovery": "Використати резервний код",
 	"mobile.signin.stepup.use_code": "Використати код автентифікатора",
-	"mobile.signin.stepup.submit": "Підтвердити",
-	"mobile.signin.stepup.wrong_code": "Код не підійшов. Після забагатьох неправильних кодів Radient завершить ваш вхід.",
-	"mobile.signin.stepup.wrong_code_left": "Код не підійшов. {attempts, plural, one {Залишилася # спроба, після чого Radient завершить ваш вхід.} few {Залишилося # спроби, після чого Radient завершить ваш вхід.} many {Залишилося # спроб, після чого Radient завершить ваш вхід.} other {Залишилося # спроби, після чого Radient завершить ваш вхід.}}",
+	"mobile.signin.stepup.submit": "Підтвердити код",
+	"mobile.signin.stepup.wrong_code": "Код не підійшов. Якщо ввести забагато неправильних кодів, Radient виконає вихід.",
+	"mobile.signin.stepup.wrong_code_left": "Код не підійшов. {attempts, plural, one {Залишилася # спроба до виходу з Radient.} few {Залишилося # спроби до виходу з Radient.} many {Залишилося # спроб до виходу з Radient.} other {Залишилося # спроби до виходу з Radient.}}",
 	"mobile.signin.stepup.code_used": "Цей код уже використано. Дочекайтеся наступного коду в застосунку-автентифікаторі.",
 	"mobile.signin.stepup.locked_minutes": "Забагато спроб. Спробуйте ще раз через {minutes, plural, one {# хвилину} few {# хвилини} many {# хвилин} other {# хвилини}}.",
 	"mobile.signin.stepup.locked": "Забагато спроб. Зачекайте кілька хвилин і спробуйте ще раз.",
 	"mobile.signin.stepup.network": "Не вдалося зв’язатися з Radient. Перевірте підключення і спробуйте ще раз.",
 	"mobile.signin.stepup.unavailable": "Radient зараз не відповідає. Спробуйте трохи згодом.",
-	"mobile.signin.stepup.rejected": "Radient не вдалося підтвердити цей код. Спробуйте ще раз."
+	"mobile.signin.stepup.rejected": "Radient не вдалося підтвердити цей код. Спробуйте ще раз.",
+	"mobile.signin.stepup.recovery_warning": "Код відновлення завершить інші ваші сеанси Radient і відкличе дозволи та довірені браузери. Щоб підтвердити особу лише на цьому телефоні, використайте код автентифікатора."
 }

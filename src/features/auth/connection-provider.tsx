@@ -960,6 +960,8 @@ export const ConnectionProvider = ({
 			/* A rotation cached for the session that just ended must never be handed
 			 * to the next one (review round 1, R1-n2). */
 			refreshAccountTokens.clear();
+			/* A recorded `stepup_required` belongs to the sign-in being revoked. */
+			clearStepUpRequired();
 			return startupAuthorizationLifecycle.revoke(afterRevoke).then(
 				() => true,
 				() => {
@@ -2825,6 +2827,26 @@ export const ConnectionProvider = ({
 					// The existing writer tolerates locked-keychain failures. The
 					// manager keeps the refreshed session in memory for this warm wake.
 					persist: (session) => writeStoredTunnelSession(session),
+					/* The day-25 re-mint met a confirmation while the handle still
+					 *  works: ask in place without a refusal, keep the live route, and
+					 *  on success re-mint in place rather than re-running the route.
+					 *  An open or dismissed prompt for this host is left as it is, so
+					 *  per-request renewals cannot reopen a sheet the reader closed. */
+					onStepUpRequired: (error) => {
+						if (!admission?.isCurrent()) return;
+						if (stepUpRef.current?.hostname === computer.hostname) return;
+						setStepUp({
+							hostname: computer.hostname,
+							challenge: error.stepUp ?? { maxAgeSeconds: null, methods: [] },
+							retry: async () => {
+								if (!admission?.isCurrent()) return;
+								await manager.remint().catch(() => {
+									/* A failure here is the next request's to raise, through
+									 *  the ordinary renewal path and its refusal surfaces. */
+								});
+							},
+						});
+					},
 				});
 				managerRef.current = manager;
 				if (adopted) {
@@ -2941,6 +2963,7 @@ export const ConnectionProvider = ({
 			noteError,
 			recordDiagnostic,
 			revokeAuthorization,
+			setStepUp,
 			usableOauth,
 		],
 	);
@@ -3255,12 +3278,17 @@ export const ConnectionProvider = ({
 				}
 				throw error;
 			}
-			if (stepUpRef.current !== prompt) return;
+			/* Confirmed: the stamp is on the SIGN-IN, so it answers whichever
+			 *  prompt is current now — a refusal raised while this request was
+			 *  in flight (a redial, a route switch) must close and retry too,
+			 *  not stay open over a confirmed sign-in. */
+			const current = stepUpRef.current;
+			if (!current) return;
 			setStepUp(null);
 			/* The ONE retry the contract allows: the route re-mints with the
 			 *  freshly stamped sign-in. If it is refused again, that refusal is
 			 *  raised like any other and nothing loops. */
-			await prompt.retry?.();
+			await current.retry?.();
 		},
 		[noteError, setStepUp, usableOauth],
 	);

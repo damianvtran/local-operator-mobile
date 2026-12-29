@@ -177,6 +177,6 @@
 	},
 	"mobile.refusal.stepup.body": {
 		"role": "help",
-		"note": "Follows 'Radient needs you to confirm it's you.' {computer} is the computer's name. The code comes from the authenticator app the reader set up for two-step verification (use the same term as mobile.signin.mfa.*). Do not suggest signing in again."
+		"note": "Follows 'Radient needs you to confirm it's you.' {computer} is the computer's name. Uses the same verb as the sheet body mobile.signin.stepup.body (\"reconnect to {computer}\"). The code comes from the authenticator app the reader set up for two-step verification (use the same term as mobile.signin.mfa.*). Do not suggest signing in again."
 	}
 }

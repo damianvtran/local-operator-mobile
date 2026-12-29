@@ -43,5 +43,5 @@
 	"mobile.refusal.open_console.title": "{computer}的手机访问需要在Radient Console中进行更改。",
 	"mobile.refusal.action.confirm_identity": "确认是你本人",
 	"mobile.refusal.stepup.title": "Radient需要你确认是本人操作。",
-	"mobile.refusal.stepup.body": "请输入身份验证器中的验证码，以继续使用{computer}。"
+	"mobile.refusal.stepup.body": "输入身份验证器中的验证码，重新连接到{computer}。"
 }

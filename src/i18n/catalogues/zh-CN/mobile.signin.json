@@ -45,13 +45,14 @@
 	"mobile.signin.stepup.recovery_label": "恢复码",
 	"mobile.signin.stepup.use_recovery": "改用恢复码",
 	"mobile.signin.stepup.use_code": "改用身份验证器验证码",
-	"mobile.signin.stepup.submit": "确认",
-	"mobile.signin.stepup.wrong_code": "该验证码无效。输错次数过多将使你退出Radient登录。",
-	"mobile.signin.stepup.wrong_code_left": "该验证码无效。{attempts, plural, other {你还可以再试 # 次，之后Radient将使你退出登录。}}",
+	"mobile.signin.stepup.submit": "确认验证码",
+	"mobile.signin.stepup.wrong_code": "验证码无效。错误次数过多时，Radient会将你退出登录。",
+	"mobile.signin.stepup.wrong_code_left": "验证码无效。{attempts, plural, other {再输错 # 次，Radient就会将你退出登录。}}",
 	"mobile.signin.stepup.code_used": "该验证码已被使用。请等待身份验证器显示下一个验证码。",
 	"mobile.signin.stepup.locked_minutes": "尝试次数过多。请在{minutes, plural, other {# 分钟}}后重试。",
 	"mobile.signin.stepup.locked": "尝试次数过多。请等待几分钟后重试。",
 	"mobile.signin.stepup.network": "无法连接到Radient。请检查网络连接后重试。",
 	"mobile.signin.stepup.unavailable": "Radient目前没有响应。请稍后重试。",
-	"mobile.signin.stepup.rejected": "Radient无法确认该验证码。请重试。"
+	"mobile.signin.stepup.rejected": "Radient无法确认该验证码。请重试。",
+	"mobile.signin.stepup.recovery_warning": "使用恢复码会让你退出其他Radient会话、授权和受信任的浏览器。如果只想在这部手机上确认是你本人，请改用身份验证器验证码。"
 }

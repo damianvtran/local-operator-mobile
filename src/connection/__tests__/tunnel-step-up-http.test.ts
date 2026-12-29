@@ -165,4 +165,81 @@ describe("mock relay: tunnel mint behind a two-step confirmation", () => {
 			await server.close();
 		}
 	});
+
+	it("case D: a pre-step-up answer landing after the confirmation does not re-arm the record", async () => {
+		const server = await createFastPathOAuth();
+		try {
+			await fetch(
+				`${server.origin}/control?mode=success&session=stepup&holdCode=true`,
+			);
+			const access = await signIn(server.origin);
+			const manager = new TunnelSessionManager({
+				oauthAccessToken: async () => access,
+				apiBase: server.origin,
+			});
+			const input = { tunnelId: "fixture-tunnel", hostname: HOST };
+			/* The mint reaches the server before the confirmation and is held. */
+			const late = manager.mint(input);
+			const arrived = async () =>
+				(await fetch(`${server.origin}/receipt`).then((r) => r.json()))
+					.stepup_required === 1;
+			for (let tick = 0; tick < 100 && !(await arrived()); tick += 1)
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			await submitTunnelStepUp(
+				{
+					hostname: HOST,
+					oauthAccessToken: access,
+					secret: { code: "123456" },
+				},
+				{ apiBase: server.origin },
+			);
+			await fetch(`${server.origin}/release-code`);
+			await expect(late).rejects.toMatchObject({ failure: "stepup" });
+			/* The retry reaches the server and mints: no local refusal. */
+			const session = await manager.mint(input);
+			expect(session.hostname).toBe(HOST);
+			const receipt = await fetch(`${server.origin}/receipt`).then((r) =>
+				r.json(),
+			);
+			expect(receipt).toMatchObject({
+				session_code: 2,
+				stepup_required: 1,
+				stepup_ok: 1,
+				session_pkce_verified: 1,
+			});
+		} finally {
+			await server.close();
+		}
+	});
+
+	it("case E: another sign-in's token is not refused from this sign-in's record", async () => {
+		const server = await createFastPathOAuth();
+		try {
+			await fetch(`${server.origin}/control?mode=success&session=stepup`);
+			const access = await signIn(server.origin);
+			const input = { tunnelId: "fixture-tunnel", hostname: HOST };
+			const managerFor = (token: string) =>
+				new TunnelSessionManager({
+					oauthAccessToken: async () => token,
+					apiBase: server.origin,
+				});
+			await expect(managerFor(access).mint(input)).rejects.toMatchObject({
+				failure: "stepup",
+			});
+			await expect(managerFor(access).mint(input)).rejects.toMatchObject({
+				failure: "stepup",
+			});
+			/* A different token goes to the server (this fixture accepts one
+			 *  bearer, so its answer is the plain 401), instead of the record. */
+			await expect(
+				managerFor("another-sign-in").mint(input),
+			).rejects.toMatchObject({ failure: "oauth", status: 401 });
+			const receipt = await fetch(`${server.origin}/receipt`).then((r) =>
+				r.json(),
+			);
+			expect(receipt).toMatchObject({ session_code: 1, stepup_required: 1 });
+		} finally {
+			await server.close();
+		}
+	});
 });

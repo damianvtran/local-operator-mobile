@@ -41,11 +41,11 @@
 	"mobile.signin.stepup.title": "본인 확인",
 	"mobile.signin.stepup.body": "{computer}에 다시 연결하려면 인증 앱의 6자리 코드를 입력하세요.",
 	"mobile.signin.stepup.recovery_body": "2단계 인증을 설정할 때 저장한 복구 코드 중 하나를 입력하세요. 각 코드는 한 번만 사용할 수 있어요.",
-	"mobile.signin.stepup.code_label": "인증 코드",
+	"mobile.signin.stepup.code_label": "인증 앱 코드",
 	"mobile.signin.stepup.recovery_label": "복구 코드",
 	"mobile.signin.stepup.use_recovery": "복구 코드 사용",
 	"mobile.signin.stepup.use_code": "인증 앱 코드 사용",
-	"mobile.signin.stepup.submit": "확인",
+	"mobile.signin.stepup.submit": "코드 확인",
 	"mobile.signin.stepup.wrong_code": "코드가 맞지 않아요. 잘못된 코드를 너무 많이 입력하면 Radient에서 로그아웃돼요.",
 	"mobile.signin.stepup.wrong_code_left": "코드가 맞지 않아요. {attempts, plural, other {#번 더 틀리면 Radient에서 로그아웃돼요.}}",
 	"mobile.signin.stepup.code_used": "이미 사용한 코드예요. 인증 앱에 다음 코드가 표시될 때까지 기다리세요.",
@@ -53,5 +53,6 @@
 	"mobile.signin.stepup.locked": "시도 횟수가 너무 많아요. 몇 분 기다린 후 다시 시도하세요.",
 	"mobile.signin.stepup.network": "Radient에 연결할 수 없어요. 연결 상태를 확인한 후 다시 시도하세요.",
 	"mobile.signin.stepup.unavailable": "지금은 Radient 서버가 응답하지 않아요. 잠시 후 다시 시도하세요.",
-	"mobile.signin.stepup.rejected": "Radient에서 코드를 확인하지 못했어요. 다시 시도하세요."
+	"mobile.signin.stepup.rejected": "Radient에서 코드를 확인하지 못했어요. 다시 시도하세요.",
+	"mobile.signin.stepup.recovery_warning": "복구 코드를 사용하면 다른 Radient 세션, 권한, 신뢰할 수 있는 브라우저에서 모두 로그아웃돼요. 이 휴대폰에서만 본인 확인을 하려면 인증 앱 코드를 사용하세요."
 }

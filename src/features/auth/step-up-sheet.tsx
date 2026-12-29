@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { AccessibilityInfo, Text, View } from "react-native";
 import {
 	TunnelStepUpError,
 	type TunnelStepUpSecret,
 } from "@/connection/tunnel-step-up";
 import { t } from "@/i18n";
-import { CONTROL, SURFACE } from "@/ui/a11y";
+import { CONTROL, REGION, SURFACE } from "@/ui/a11y";
+import { Alert } from "@/ui/components/alert";
 import { Button } from "@/ui/components/button";
 import { Input } from "@/ui/components/input";
 import { Sheet } from "@/ui/components/sheet";
@@ -63,14 +64,25 @@ export function StepUpSheetView({
 	const [lockedUntil, setLockedUntil] = useState<number | null>(null);
 	const visible = stepUp?.open === true;
 
+	/* When the server's wait ends, the lock sentence is no longer true: clear it
+	 *  with the lock, so the field and Confirm come back together. */
 	useEffect(() => {
 		if (lockedUntil === null) return;
 		const timer = setTimeout(
-			() => setLockedUntil(null),
+			() => {
+				setLockedUntil(null);
+				setError(null);
+			},
 			Math.max(0, lockedUntil - Date.now()),
 		);
 		return () => clearTimeout(timer);
 	}, [lockedUntil]);
+
+	/* iOS VoiceOver ignores `accessibilityLiveRegion`; announce the refusal so a
+	 *  reader who cannot see the field turn red still hears why. */
+	useEffect(() => {
+		if (error) AccessibilityInfo.announceForAccessibility(error);
+	}, [error]);
 
 	/* A new prompt starts clean: neither the last code nor its error carries
 	 *  into a different refusal. */
@@ -89,7 +101,8 @@ export function StepUpSheetView({
 		stepUp.challenge.methods.includes("recovery_code");
 	const ready =
 		method === "totp" ? SIX_DIGITS.test(value) : value.trim().length > 0;
-	const canSubmit = ready && !busy && lockedUntil === null;
+	const locked = lockedUntil !== null;
+	const canSubmit = ready && !busy && !locked;
 
 	const submit = async () => {
 		if (!canSubmit) return;
@@ -126,7 +139,43 @@ export function StepUpSheetView({
 			visible={visible}
 			onClose={dismissStepUp}
 			title={t("mobile.signin.stepup.title")}
+			titleDir={composedDir}
+			titleLines={2}
+			returnFocusTestID={CONTROL.refusalConfirmIdentity}
 			testID={SURFACE.stepUpSheet}
+			footer={
+				/* Pinned outside the scroll region (`Sheet`'s three-region rule): the
+				 * refusal and Confirm stay above the keyboard on a short phone,
+				 * where the body scrolls under them. */
+				<View className="gap-2">
+					{method === "recovery" ? (
+						<Alert
+							severity="warning"
+							bodyDir={composedDir}
+							testID={REGION.stepUpRecoveryWarning}
+						>
+							{t("mobile.signin.stepup.recovery_warning")}
+						</Alert>
+					) : null}
+					{error ? (
+						<Alert
+							severity="error"
+							bodyDir={composedDir}
+							testID={REGION.stepUpError}
+						>
+							{error}
+						</Alert>
+					) : null}
+					<Button
+						testID={CONTROL.stepUpSubmit}
+						label={t("mobile.signin.stepup.submit")}
+						labelDir={composedDir}
+						disabled={!canSubmit}
+						loading={busy}
+						onPress={() => void submit()}
+					/>
+				</View>
+			}
 		>
 			<View className="gap-3">
 				<Text {...composedDir} className="text-body text-ink">
@@ -153,26 +202,9 @@ export function StepUpSheetView({
 					mono
 					direction="ltr"
 					invalid={error !== null}
-					disabled={busy}
+					disabled={busy || locked}
 					returnKeyType="done"
 					onSubmitEditing={() => void submit()}
-				/>
-				{error ? (
-					<Text
-						{...composedDir}
-						accessibilityRole="alert"
-						className="text-body-sm text-danger"
-					>
-						{error}
-					</Text>
-				) : null}
-				<Button
-					testID={CONTROL.stepUpSubmit}
-					label={t("mobile.signin.stepup.submit")}
-					labelDir={composedDir}
-					disabled={!canSubmit}
-					loading={busy}
-					onPress={() => void submit()}
 				/>
 				{recoveryAllowed ? (
 					<Button
@@ -190,7 +222,8 @@ export function StepUpSheetView({
 								current === "totp" ? "recovery" : "totp",
 							);
 							setValue("");
-							setError(null);
+							/* A lock outlives the switch; only a code's own error clears. */
+							if (!locked) setError(null);
 						}}
 					/>
 				) : null}

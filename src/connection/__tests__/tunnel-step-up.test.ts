@@ -266,6 +266,110 @@ describe("a recorded stepup_required stands in for the next mint (negative cache
 		await expect(second).rejects.toMatchObject({ failure: "stepup" });
 		expect(calls).toHaveLength(1);
 	});
+
+	it("is per sign-in: a different OAuth token asks again (review R-MINOR-2)", async () => {
+		const { calls, fetchImpl } = recording(() => json(STEPUP_BODY, 401));
+		const deps = { fetchImpl, apiBase: API, crypto: fakeCrypto() };
+		const input = { tunnelId: "tun_1", hostname: HOST, oauthAccessToken: "a" };
+		await expect(mintTunnelSession(input, deps)).rejects.toMatchObject({
+			failure: "stepup",
+		});
+		await expect(mintTunnelSession(input, deps)).rejects.toMatchObject({
+			failure: "stepup",
+		});
+		expect(calls).toHaveLength(1);
+		await expect(
+			mintTunnelSession({ ...input, oauthAccessToken: "b" }, deps),
+		).rejects.toMatchObject({ failure: "stepup" });
+		expect(calls).toHaveLength(2);
+		/* A revoke drops every record: the same token asks again. */
+		clearStepUpRequired();
+		await expect(mintTunnelSession(input, deps)).rejects.toMatchObject({
+			failure: "stepup",
+		});
+		expect(calls).toHaveLength(3);
+	});
+
+	it("a pre-confirmation answer landing after a clear does not re-arm the record (review R-MINOR-1)", async () => {
+		for (const clear of [
+			() => clearStepUpRequired(HOST),
+			() => clearStepUpRequired(),
+		]) {
+			clearStepUpRequired();
+			let release: () => void = () => {};
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			let held = true;
+			const { calls, fetchImpl } = recording(async (path) => {
+				if (!path.endsWith("/session/code")) return json(TOKENS);
+				if (held) {
+					held = false;
+					await gate;
+					return json(STEPUP_BODY, 401);
+				}
+				return json({ msg: "ok", result: { code: "c" } });
+			});
+			const deps = { fetchImpl, apiBase: API, crypto: fakeCrypto() };
+			const input = {
+				tunnelId: "tun_1",
+				hostname: HOST,
+				oauthAccessToken: "at",
+			};
+			const late = mintTunnelSession(input, deps);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			clear();
+			release();
+			await expect(late).rejects.toMatchObject({ failure: "stepup" });
+			await expect(mintTunnelSession(input, deps)).resolves.toMatchObject({
+				grant: "grant",
+			});
+			expect(
+				calls.filter((call) => call.path.endsWith("/session/code")),
+			).toHaveLength(2);
+		}
+	});
+
+	it("a proactive day-25 re-mint keeps serving and asks without blocking; an expired handle still blocks (review R-MINOR-3)", async () => {
+		const now = 10 * 86_400_000;
+		const { calls, fetchImpl } = recording(() => json(STEPUP_BODY, 401));
+		const aged: TunnelSession = {
+			grant: "old",
+			grantExpiresAt: now + 200_000,
+			refreshHandle: "h",
+			refreshExpiresAt: now + 5 * 86_400_000,
+			hostname: HOST,
+			tunnelId: "tun_1",
+			mintedAt: now - 26 * 86_400_000,
+		};
+		const asked: TunnelSessionError[] = [];
+		const manager = new TunnelSessionManager({
+			oauthAccessToken: async () => "at",
+			initial: aged,
+			fetchImpl,
+			apiBase: API,
+			crypto: fakeCrypto(),
+			now: () => now,
+			onStepUpRequired: (error) => asked.push(error),
+		});
+		await expect(manager.usableSession()).resolves.toBe(aged);
+		await expect(manager.usableSession()).resolves.toBe(aged);
+		expect(asked).toHaveLength(2);
+		expect(asked[0]).toMatchObject({ failure: "stepup" });
+		expect(calls).toHaveLength(1);
+		const expired = new TunnelSessionManager({
+			oauthAccessToken: async () => "at",
+			initial: { ...aged, refreshExpiresAt: now - 1 },
+			fetchImpl,
+			apiBase: API,
+			crypto: fakeCrypto(),
+			now: () => now,
+			onStepUpRequired: (error) => asked.push(error),
+		});
+		await expect(expired.usableSession()).rejects.toMatchObject({
+			failure: "stepup",
+		});
+	});
 });
 
 describe("submitTunnelStepUp", () => {

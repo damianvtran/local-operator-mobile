@@ -49,7 +49,7 @@ describe("the stepup refusal", () => {
 		expect(view?.copy).toMatchObject({
 			cause: "stepup-required",
 			title: "Radient needs you to confirm it's you.",
-			body: "Enter a code from your authenticator app to keep using Studio Mac.",
+			body: "Enter a code from your authenticator app to reconnect to Studio Mac.",
 			actions: [{ id: "confirm-identity", label: "Confirm it's you" }],
 		});
 		/* No "Sign in" action anywhere on it. */
@@ -98,6 +98,14 @@ describe("stepUpErrorSentence", () => {
 			),
 		).toBe(
 			"That code didn't work. You can try 1 more time before Radient signs you out.",
+		);
+		/* 0 is not a count to show: the plain warning instead. */
+		expect(
+			stepUpErrorSentence(
+				new TunnelStepUpError("invalid-code", "x", { attemptsLeft: 0 }),
+			),
+		).toBe(
+			"That code didn't work. Too many wrong codes sign you out of Radient.",
 		);
 		expect(
 			stepUpErrorSentence(new TunnelStepUpError("invalid-code", "x")),

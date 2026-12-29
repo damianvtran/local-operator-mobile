@@ -43,5 +43,5 @@
 	"mobile.refusal.open_console.title": "Truy cập từ điện thoại vào {computer} cần được điều chỉnh trong Radient Console.",
 	"mobile.refusal.action.confirm_identity": "Xác nhận đó là bạn",
 	"mobile.refusal.stepup.title": "Radient cần bạn xác nhận đó là bạn.",
-	"mobile.refusal.stepup.body": "Nhập mã từ ứng dụng xác thực để tiếp tục dùng {computer}."
+	"mobile.refusal.stepup.body": "Nhập mã từ ứng dụng xác thực để kết nối lại với {computer}."
 }

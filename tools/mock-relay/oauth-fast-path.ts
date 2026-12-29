@@ -67,6 +67,11 @@ export async function createFastPathOAuth(port = 0, receiptPath?: string) {
 		stepup_ok: 0,
 	};
 	let steppedUp = false;
+	/* `holdCode=true`: the next session code answer is DECIDED on arrival but
+	 * sent only on `/release-code`, so a proof can land a pre-step-up answer
+	 * after a step-up succeeded (the late-answer race). */
+	let holdCode = false;
+	let releaseCode: (() => void) | undefined;
 	let stepUpAttemptsLeft = 10;
 	let tunnelCode: { challenge: string; hostname: string } | undefined;
 	const save = () => {
@@ -117,6 +122,13 @@ export async function createFastPathOAuth(port = 0, receiptPath?: string) {
 			sessionMode = url.searchParams.get("session") ?? sessionMode;
 			mode = url.searchParams.get("mode") ?? mode;
 			hold = url.searchParams.get("hold") === "true";
+			holdCode = url.searchParams.get("holdCode") === "true";
+			json({ ok: true });
+			return;
+		}
+		if (url.pathname === "/release-code") {
+			releaseCode?.();
+			releaseCode = undefined;
 			json({ ok: true });
 			return;
 		}
@@ -322,6 +334,12 @@ export async function createFastPathOAuth(port = 0, receiptPath?: string) {
 				tunnelCode = undefined;
 				stepUpCounts.stepup_required++;
 				save();
+				if (holdCode) {
+					holdCode = false;
+					await new Promise<void>((resolve) => {
+						releaseCode = resolve;
+					});
+				}
 				response.writeHead(401, {
 					"content-type": "application/json",
 					"www-authenticate":
@@ -432,6 +450,7 @@ export async function createFastPathOAuth(port = 0, receiptPath?: string) {
 		close: () =>
 			new Promise<void>((resolve) => {
 				release?.();
+				releaseCode?.();
 				server.closeAllConnections();
 				server.close(() => resolve());
 			}),

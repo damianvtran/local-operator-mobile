@@ -43,5 +43,5 @@
 	"mobile.refusal.open_console.title": "يتطلب الوصول عبر الهاتف إلى {computer} تغييرًا في Radient Console الخاص بك.",
 	"mobile.refusal.action.confirm_identity": "تأكيد هويتك",
 	"mobile.refusal.stepup.title": "تحتاج Radient إلى أن تؤكد هويتك.",
-	"mobile.refusal.stepup.body": "أدخِل رمزًا من تطبيق المصادقة لمواصلة استخدام {computer}."
+	"mobile.refusal.stepup.body": "أدخِل رمزًا من تطبيق المصادقة لإعادة الاتصال بـ {computer}."
 }

@@ -45,13 +45,14 @@
 	"mobile.signin.stepup.recovery_label": "Código de recuperación",
 	"mobile.signin.stepup.use_recovery": "Usar un código de recuperación",
 	"mobile.signin.stepup.use_code": "Usar un código de autenticación",
-	"mobile.signin.stepup.submit": "Confirmar",
+	"mobile.signin.stepup.submit": "Confirmar código",
 	"mobile.signin.stepup.wrong_code": "Ese código no funcionó. Demasiados códigos incorrectos cierran tu sesión de Radient.",
-	"mobile.signin.stepup.wrong_code_left": "Ese código no funcionó. {attempts, plural, one {Te queda # intento antes de que Radient cierre tu sesión.} other {Te quedan # intentos antes de que Radient cierre tu sesión.}}",
+	"mobile.signin.stepup.wrong_code_left": "Ese código no funcionó. {attempts, plural, one {Te queda # intento antes de que Radient cierre tu sesión.} many {Te quedan # intentos antes de que Radient cierre tu sesión.} other {Te quedan # intentos antes de que Radient cierre tu sesión.}}",
 	"mobile.signin.stepup.code_used": "Ese código ya se usó. Espera el siguiente código en tu app de autenticación.",
-	"mobile.signin.stepup.locked_minutes": "Demasiados intentos. Vuelve a intentarlo en {minutes, plural, one {# minuto} other {# minutos}}.",
+	"mobile.signin.stepup.locked_minutes": "Demasiados intentos. Vuelve a intentarlo en {minutes, plural, one {# minuto} many {# minutos} other {# minutos}}.",
 	"mobile.signin.stepup.locked": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
 	"mobile.signin.stepup.network": "No se pudo conectar con Radient. Revisa tu conexión y vuelve a intentarlo.",
 	"mobile.signin.stepup.unavailable": "Radient no responde en este momento. Vuelve a intentarlo en un momento.",
-	"mobile.signin.stepup.rejected": "Radient no pudo confirmar ese código. Vuelve a intentarlo."
+	"mobile.signin.stepup.rejected": "Radient no pudo confirmar ese código. Vuelve a intentarlo.",
+	"mobile.signin.stepup.recovery_warning": "Usar un código de recuperación cierra tus otras sesiones de Radient, autorizaciones y navegadores de confianza. Para confirmar que eres tú solo en este teléfono, usa tu código de autenticación."
 }
