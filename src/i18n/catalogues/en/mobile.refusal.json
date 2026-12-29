@@ -40,5 +40,8 @@
 	"mobile.refusal.computer_sign_in.body": "Open Local Operator there and sign in. Signing in on this phone won't fix it.",
 	"mobile.refusal.computer_attention.title": "Local Operator on {computer} needs attention.",
 	"mobile.refusal.computer_attention.body": "Open it there to finish setting up phone access.",
-	"mobile.refusal.open_console.title": "Phone access for {computer} needs a change in your Radient Console."
+	"mobile.refusal.open_console.title": "Phone access for {computer} needs a change in your Radient Console.",
+	"mobile.refusal.action.confirm_identity": "Confirm it's you",
+	"mobile.refusal.stepup.title": "Radient needs you to confirm it's you.",
+	"mobile.refusal.stepup.body": "Enter a code from your authenticator app to reconnect to {computer}."
 }

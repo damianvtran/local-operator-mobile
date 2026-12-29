@@ -40,5 +40,8 @@
 	"mobile.refusal.computer_sign_in.body": "Відкрийте там Local Operator і увійдіть. Вхід на цьому телефоні цього не виправить.",
 	"mobile.refusal.computer_attention.title": "Local Operator на {computer} потребує уваги.",
 	"mobile.refusal.computer_attention.body": "Відкрийте його там, щоб завершити налаштування доступу із телефона.",
-	"mobile.refusal.open_console.title": "Доступ із телефона для {computer} потребує зміни в Radient Console."
+	"mobile.refusal.open_console.title": "Доступ із телефона для {computer} потребує зміни в Radient Console.",
+	"mobile.refusal.action.confirm_identity": "Підтвердити, що це ви",
+	"mobile.refusal.stepup.title": "Radient просить підтвердити, що це ви.",
+	"mobile.refusal.stepup.body": "Введіть код із застосунку-автентифікатора, щоб знову підключитися до {computer}."
 }

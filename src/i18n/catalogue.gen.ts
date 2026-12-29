@@ -1244,6 +1244,7 @@ export type CatalogueKey =
 	| "mobile.projects.write_receipt"
 	| "mobile.projects.write_unknown_note"
 	| "mobile.refusal.action.add_credit"
+	| "mobile.refusal.action.confirm_identity"
 	| "mobile.refusal.action.how_to"
 	| "mobile.refusal.action.open_billing"
 	| "mobile.refusal.action.open_console"
@@ -1275,6 +1276,8 @@ export type CatalogueKey =
 	| "mobile.refusal.relay_stopped.title"
 	| "mobile.refusal.relay_wait.body"
 	| "mobile.refusal.relay_wait.title"
+	| "mobile.refusal.stepup.body"
+	| "mobile.refusal.stepup.title"
 	| "mobile.refusal.suspended.body"
 	| "mobile.refusal.suspended.title"
 	| "mobile.refusal.terminal.label"
@@ -1868,6 +1871,23 @@ export type CatalogueKey =
 	| "mobile.signin.stage_starting"
 	| "mobile.signin.stage_unavailable"
 	| "mobile.signin.start"
+	| "mobile.signin.stepup.body"
+	| "mobile.signin.stepup.code_label"
+	| "mobile.signin.stepup.code_used"
+	| "mobile.signin.stepup.locked"
+	| "mobile.signin.stepup.locked_minutes"
+	| "mobile.signin.stepup.network"
+	| "mobile.signin.stepup.recovery_body"
+	| "mobile.signin.stepup.recovery_label"
+	| "mobile.signin.stepup.recovery_warning"
+	| "mobile.signin.stepup.rejected"
+	| "mobile.signin.stepup.submit"
+	| "mobile.signin.stepup.title"
+	| "mobile.signin.stepup.unavailable"
+	| "mobile.signin.stepup.use_code"
+	| "mobile.signin.stepup.use_recovery"
+	| "mobile.signin.stepup.wrong_code"
+	| "mobile.signin.stepup.wrong_code_left"
 	| "mobile.signin.superseded"
 	| "mobile.signin.title"
 	| "mobile.signin.try_anyway"
@@ -3330,6 +3350,7 @@ export type NoParamKey =
 	| "mobile.projects.title"
 	| "mobile.projects.write_unknown_note"
 	| "mobile.refusal.action.add_credit"
+	| "mobile.refusal.action.confirm_identity"
 	| "mobile.refusal.action.how_to"
 	| "mobile.refusal.action.open_billing"
 	| "mobile.refusal.action.open_console"
@@ -3352,6 +3373,7 @@ export type NoParamKey =
 	| "mobile.refusal.relay_refused.body"
 	| "mobile.refusal.relay_stopped.body"
 	| "mobile.refusal.relay_wait.body"
+	| "mobile.refusal.stepup.title"
 	| "mobile.refusal.suspended.body"
 	| "mobile.refusal.terminal.label"
 	| "mobile.refusal.terminal.toggle"
@@ -3838,6 +3860,20 @@ export type NoParamKey =
 	| "mobile.signin.stage_starting"
 	| "mobile.signin.stage_unavailable"
 	| "mobile.signin.start"
+	| "mobile.signin.stepup.code_label"
+	| "mobile.signin.stepup.code_used"
+	| "mobile.signin.stepup.locked"
+	| "mobile.signin.stepup.network"
+	| "mobile.signin.stepup.recovery_body"
+	| "mobile.signin.stepup.recovery_label"
+	| "mobile.signin.stepup.recovery_warning"
+	| "mobile.signin.stepup.rejected"
+	| "mobile.signin.stepup.submit"
+	| "mobile.signin.stepup.title"
+	| "mobile.signin.stepup.unavailable"
+	| "mobile.signin.stepup.use_code"
+	| "mobile.signin.stepup.use_recovery"
+	| "mobile.signin.stepup.wrong_code"
 	| "mobile.signin.superseded"
 	| "mobile.signin.title"
 	| "mobile.signin.try_anyway"
@@ -5389,6 +5425,7 @@ export type MessageParams = {
 	"mobile.projects.write_receipt": { subject: string | number; action: string; kind: string };
 	"mobile.projects.write_unknown_note": NoParams;
 	"mobile.refusal.action.add_credit": NoParams;
+	"mobile.refusal.action.confirm_identity": NoParams;
 	"mobile.refusal.action.how_to": NoParams;
 	"mobile.refusal.action.open_billing": NoParams;
 	"mobile.refusal.action.open_console": NoParams;
@@ -5420,6 +5457,8 @@ export type MessageParams = {
 	"mobile.refusal.relay_stopped.title": { computer: string | number };
 	"mobile.refusal.relay_wait.body": NoParams;
 	"mobile.refusal.relay_wait.title": { computer: string | number };
+	"mobile.refusal.stepup.body": { computer: string | number };
+	"mobile.refusal.stepup.title": NoParams;
 	"mobile.refusal.suspended.body": NoParams;
 	"mobile.refusal.suspended.title": { computer: string | number };
 	"mobile.refusal.terminal.label": NoParams;
@@ -6013,6 +6052,23 @@ export type MessageParams = {
 	"mobile.signin.stage_starting": NoParams;
 	"mobile.signin.stage_unavailable": NoParams;
 	"mobile.signin.start": NoParams;
+	"mobile.signin.stepup.body": { computer: string | number };
+	"mobile.signin.stepup.code_label": NoParams;
+	"mobile.signin.stepup.code_used": NoParams;
+	"mobile.signin.stepup.locked": NoParams;
+	"mobile.signin.stepup.locked_minutes": { minutes: number };
+	"mobile.signin.stepup.network": NoParams;
+	"mobile.signin.stepup.recovery_body": NoParams;
+	"mobile.signin.stepup.recovery_label": NoParams;
+	"mobile.signin.stepup.recovery_warning": NoParams;
+	"mobile.signin.stepup.rejected": NoParams;
+	"mobile.signin.stepup.submit": NoParams;
+	"mobile.signin.stepup.title": NoParams;
+	"mobile.signin.stepup.unavailable": NoParams;
+	"mobile.signin.stepup.use_code": NoParams;
+	"mobile.signin.stepup.use_recovery": NoParams;
+	"mobile.signin.stepup.wrong_code": NoParams;
+	"mobile.signin.stepup.wrong_code_left": { attempts: number };
 	"mobile.signin.superseded": NoParams;
 	"mobile.signin.title": NoParams;
 	"mobile.signin.try_anyway": NoParams;
@@ -7701,6 +7757,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.projects.write_receipt": "{kind, select, project {{action, select, created {Created} completed {Completed} reopened {Reopened} added {Added} updated {Updated} removed {Removed} deleted {Deleted} other {Updated}} {subject}.} milestone {{action, select, created {Created} completed {Completed} reopened {Reopened} added {Added} updated {Updated} removed {Removed} deleted {Deleted} other {Updated}} milestone {subject}.} other {{action, select, created {Created} completed {Completed} reopened {Reopened} added {Added} updated {Updated} removed {Removed} deleted {Deleted} other {Updated}} {subject}.}}",
 	"mobile.projects.write_unknown_note": "We couldn't reach your computer, so we can't tell whether that was saved. Check the project before trying again.",
 	"mobile.refusal.action.add_credit": "Add credit",
+	"mobile.refusal.action.confirm_identity": "Confirm it's you",
 	"mobile.refusal.action.how_to": "How to turn it on",
 	"mobile.refusal.action.open_billing": "Open Radient billing",
 	"mobile.refusal.action.open_console": "Open Radient Console",
@@ -7732,6 +7789,8 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.refusal.relay_stopped.title": "Local Operator isn't running on {computer}.",
 	"mobile.refusal.relay_wait.body": "Try again in a moment.",
 	"mobile.refusal.relay_wait.title": "{computer} is still starting up.",
+	"mobile.refusal.stepup.body": "Enter a code from your authenticator app to reconnect to {computer}.",
+	"mobile.refusal.stepup.title": "Radient needs you to confirm it's you.",
 	"mobile.refusal.suspended.body": "Your computer reconnects by itself — if this lasts, open Local Operator on it, then tap Retry.",
 	"mobile.refusal.suspended.title": "Radient paused phone access for {computer}.",
 	"mobile.refusal.terminal.label": "On that computer",
@@ -8325,6 +8384,23 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.signin.stage_starting": "Starting sign-in",
 	"mobile.signin.stage_unavailable": "Sign-in unavailable",
 	"mobile.signin.start": "Sign in with Radient",
+	"mobile.signin.stepup.body": "Enter the 6-digit code from your authenticator app to reconnect to {computer}.",
+	"mobile.signin.stepup.code_label": "Authenticator code",
+	"mobile.signin.stepup.code_used": "That code was already used. Wait for the next code in your authenticator app.",
+	"mobile.signin.stepup.locked": "Too many attempts. Wait a few minutes, then try again.",
+	"mobile.signin.stepup.locked_minutes": "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+	"mobile.signin.stepup.network": "Couldn't reach Radient. Check your connection, then try again.",
+	"mobile.signin.stepup.recovery_body": "Enter one of the recovery codes you saved when you set up two-step verification. Each code works only once.",
+	"mobile.signin.stepup.recovery_label": "Recovery code",
+	"mobile.signin.stepup.recovery_warning": "Using a recovery code signs out your other Radient sessions, grants and trusted browsers. To confirm it's you only on this phone, use your authenticator code instead.",
+	"mobile.signin.stepup.rejected": "Radient couldn't confirm that code. Try again.",
+	"mobile.signin.stepup.submit": "Confirm code",
+	"mobile.signin.stepup.title": "Confirm it's you",
+	"mobile.signin.stepup.unavailable": "Radient isn't responding right now. Try again in a moment.",
+	"mobile.signin.stepup.use_code": "Use an authenticator code",
+	"mobile.signin.stepup.use_recovery": "Use a recovery code",
+	"mobile.signin.stepup.wrong_code": "That code didn't work. Too many wrong codes sign you out of Radient.",
+	"mobile.signin.stepup.wrong_code_left": "That code didn't work. {attempts, plural, one {You can try # more time before Radient signs you out.} other {You can try # more times before Radient signs you out.}}",
 	"mobile.signin.superseded": "Another sign-in started.",
 	"mobile.signin.title": "Sign in",
 	"mobile.signin.try_anyway": "Try again anyway",
@@ -9998,6 +10074,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.projects.write_receipt": { role: "status", note: "One-line success receipt. THREE PARAMETERS, all supplied by the screen: {action} is a stable CODE (created, completed, reopened, added, updated, removed, deleted) and never a rendered word — the catalogue turns it into the verb; {subject} is the BARE NAME of the thing acted on (user text, never a phrase such as 'milestone X', because a phrase composed in one language cannot be ordered or inflected by another); {kind} is a stable CODE for WHAT the subject names (project, milestone, other). Each locale supplies its own noun and its own word order — English verb-first, French naming the thing first with the participle last — which is why the action arms are repeated inside every kind arm: a locale has to be free to move the verb. other catches an unknown kind or an unknown action code. Ends with a full stop." },
 	"mobile.projects.write_unknown_note": { role: "status", note: "Shown when a write got no answer. Must state that the outcome is UNKNOWN, never that nothing was saved." },
 	"mobile.refusal.action.add_credit": { role: "button", note: "Button that opens the Radient billing page where the reader tops up their balance. No final full stop." },
+	"mobile.refusal.action.confirm_identity": { role: "button", note: "Button on the connection-failure screen when Radient needs the reader to confirm their identity with a two-step verification code before this phone can reach their computer. Opens a sheet where they type the code. Same idea as the sheet title mobile.signin.stepup.title; may use your language's button form (infinitive or imperative). Never say \"sign in\": signing in again does not fix this." },
 	"mobile.refusal.action.how_to": { role: "button", note: "Button that opens a short help sheet explaining how to turn on phone access from the desktop app. Sentence case, no final full stop." },
 	"mobile.refusal.action.open_billing": { role: "button", note: "Button that opens the billing page of the Radient web console in the browser. No final full stop." },
 	"mobile.refusal.action.open_console": { role: "button", note: "Button that opens the Radient Console (a web page) in the browser. No final full stop. \"Radient Console\" is the product name of Radient's hosted web console: keep it verbatim (Latin script, capital C, one ASCII space); localize only the surrounding sentence." },
@@ -10029,6 +10106,8 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.refusal.relay_stopped.title": { role: "heading", note: "Shown when the computer is reachable but the Local Operator app is not running on it. {computer} is the computer's name." },
 	"mobile.refusal.relay_wait.body": { role: "help", note: "Follows the still-starting headline; a Retry button sits below." },
 	"mobile.refusal.relay_wait.title": { role: "heading", note: "Shown when Local Operator on the computer answered but is still starting up. {computer} is the computer's name, \"Your computer\", or an address." },
+	"mobile.refusal.stepup.body": { role: "help", note: "Follows 'Radient needs you to confirm it's you.' {computer} is the computer's name. Uses the same verb as the sheet body mobile.signin.stepup.body (\"reconnect to {computer}\"). The code comes from the authenticator app the reader set up for two-step verification (use the same term as mobile.signin.mfa.*). Do not suggest signing in again." },
+	"mobile.refusal.stepup.title": { role: "heading", note: "Headline on the connection-failure screen (it names a cause and a remedy, never a status code) when Radient accepts the reader's sign-in but needs a fresh two-step verification code before this phone can reach their computer. \"Radient\" is the product name: keep it verbatim in Latin script. Plain language: never \"MFA\", \"TOTP\" or \"step-up\"." },
 	"mobile.refusal.suspended.body": { role: "help", note: "Follows the paused-phone-access headline. The computer side reconnects on its own; the phone does not retry by itself, so the reader taps the Retry button (use the same word as mobile.refusal.action.retry). Keep the dash or your language's equivalent pause." },
 	"mobile.refusal.suspended.title": { role: "heading", note: "Shown when Radient has paused this computer's phone access for a moment although billing is fine; it normally clears on its own. {computer} is the computer's name. Lead with what happened." },
 	"mobile.refusal.terminal.label": { role: "meta", note: "Small upper-case label above a copyable terminal command shown inside the \"Using a terminal?\" disclosure. The command itself is never translated." },
@@ -10622,6 +10701,23 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.signin.stage_starting": { role: "status", note: "Sign-in support disclosure. Human-readable stage or show/hide control; no credential, URL, token, code or state value." },
 	"mobile.signin.stage_unavailable": { role: "status", note: "Sign-in support disclosure. Human-readable stage or show/hide control; no credential, URL, token, code or state value." },
 	"mobile.signin.start": { role: "button", note: "Primary button on the first-run welcome screen and the sign-in screen that starts the browser hand-off. 'Radient' is the brand: keep it in Latin script. Used at two call sites." },
+	"mobile.signin.stepup.body": { role: "help", note: "Instruction under the sheet title when the reader enters an authenticator code. {computer} is the computer's name. \"6\" is the number of digits in the code: keep the digit." },
+	"mobile.signin.stepup.code_label": { role: "meta", note: "Label of the text field for the 6-digit code from the authenticator app. Short." },
+	"mobile.signin.stepup.code_used": { role: "status", note: "Error when the code was correct but had already been used. Authenticator apps show a new code every 30 seconds or so; the reader waits for the next one." },
+	"mobile.signin.stepup.locked": { role: "status", note: "Error when Radient locked code entry after too many attempts and did not say how long to wait." },
+	"mobile.signin.stepup.locked_minutes": { role: "status", note: "Error when Radient locked code entry after too many attempts and said how long to wait. {minutes} is a whole number of minutes (rounded up). ICU plural: keep the {minutes, plural, ...} structure and the # in every arm; add the plural arms your language needs." },
+	"mobile.signin.stepup.network": { role: "status", note: "Error when this phone could not reach Radient to check the code (no network). The reader can tap Confirm again. \"Radient\" stays verbatim in Latin script." },
+	"mobile.signin.stepup.recovery_body": { role: "help", note: "Instruction under the sheet title after the reader switched to a recovery code (a one-time backup code saved when two-step verification was set up). Each recovery code can be used once." },
+	"mobile.signin.stepup.recovery_label": { role: "meta", note: "Label of the text field for a recovery code (one-time backup code). Short." },
+	"mobile.signin.stepup.recovery_warning": { role: "status", note: "Warning shown above the Confirm button only after the reader switched to a recovery code, before they submit it. Using a recovery code ends the reader's OTHER Radient sessions, app grants and trusted browsers (not only this phone). The second sentence offers the authenticator code as the alternative that affects only this phone. \"Radient\" stays verbatim in Latin script." },
+	"mobile.signin.stepup.rejected": { role: "status", note: "Error for any other refusal of the code by Radient. \"Radient\" stays verbatim in Latin script." },
+	"mobile.signin.stepup.submit": { role: "button", note: "Primary button that sends the typed code to Radient. Short: \"confirm\" + \"code\"." },
+	"mobile.signin.stepup.title": { role: "heading", note: "Title of the sheet where the reader types a two-step verification code so this phone can keep reaching their computer. Imperative heading, no final full stop. Same wording as mobile.refusal.action.confirm_identity where your language allows." },
+	"mobile.signin.stepup.unavailable": { role: "status", note: "Error when Radient answered but could not check the code right now (a server problem). Same wording family as mobile.refusal.radient_unreachable.title. \"Radient\" stays verbatim in Latin script." },
+	"mobile.signin.stepup.use_code": { role: "button", note: "Quiet button that switches the sheet back from a recovery code to the authenticator code." },
+	"mobile.signin.stepup.use_recovery": { role: "button", note: "Quiet button that switches the sheet from the authenticator code to a recovery code, for a reader without their authenticator app." },
+	"mobile.signin.stepup.wrong_code": { role: "status", note: "Error under the code field when Radient refused the code and did not say how many tries remain. The second sentence warns that repeated wrong codes end the reader's Radient sign-in. \"Radient\" stays verbatim in Latin script." },
+	"mobile.signin.stepup.wrong_code_left": { role: "status", note: "Error under the code field when Radient refused the code and said how many more wrong codes it accepts before it signs the reader out. {attempts} is a whole number. ICU plural: keep the {attempts, plural, ...} structure and the # in the arms; add the plural arms your language needs. \"Radient\" stays verbatim in Latin script." },
 	"mobile.signin.superseded": { role: "status", note: "The current user-initiated sign-in lost authorization ownership without a newer sign-in owning the UI." },
 	"mobile.signin.title": { role: "heading", note: "Screen title of the Radient re-authentication route. Verb phrase, no punctuation." },
 	"mobile.signin.try_anyway": { role: "button", note: "Quiet button in the 'sign-in unavailable' state that retries the browser hand-off even though this build probably cannot complete it. Short imperative." },
@@ -12309,6 +12405,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {{action, select, created {تم إنشاء} completed {تم إكمال} reopened {تمت إعادة فتح} added {تمت إضافة} updated {تم تحديث} removed {تمت إزالة} deleted {تم حذف} other {تم تحديث}} المشروع «{subject}».} milestone {{action, select, created {تم إنشاء} completed {تم إكمال} reopened {تمت إعادة فتح} added {تمت إضافة} updated {تم تحديث} removed {تمت إزالة} deleted {تم حذف} other {تم تحديث}} المعلم «{subject}».} other {{action, select, created {تم إنشاء} completed {تم إكمال} reopened {تمت إعادة فتح} added {تمت إضافة} updated {تم تحديث} removed {تمت إزالة} deleted {تم حذف} other {تم تحديث}} «{subject}».}}",
 		"mobile.projects.write_unknown_note": "تعذّر الوصول إلى الكمبيوتر، لذا لا نعرف ما إذا كان الحفظ قد تم. يُرجى التحقق من المشروع قبل إعادة المحاولة.",
 		"mobile.refusal.action.add_credit": "إضافة رصيد",
+		"mobile.refusal.action.confirm_identity": "تأكيد هويتك",
 		"mobile.refusal.action.how_to": "كيفية التشغيل",
 		"mobile.refusal.action.open_billing": "فتح فوترة Radient",
 		"mobile.refusal.action.open_console": "فتح Radient Console",
@@ -12340,6 +12437,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "Local Operator غير قيد التشغيل على {computer}.",
 		"mobile.refusal.relay_wait.body": "يُرجى إعادة المحاولة بعد قليل.",
 		"mobile.refusal.relay_wait.title": "لا يزال {computer} في مرحلة بدء التشغيل.",
+		"mobile.refusal.stepup.body": "أدخِل رمزًا من تطبيق المصادقة لإعادة الاتصال بـ {computer}.",
+		"mobile.refusal.stepup.title": "تحتاج Radient إلى أن تؤكد هويتك.",
 		"mobile.refusal.suspended.body": "يعيد الكمبيوتر الاتصال تلقائيًا — وإذا استمر ذلك، يُرجى فتح Local Operator عليه ثم الضغط على «إعادة المحاولة».",
 		"mobile.refusal.suspended.title": "أوقفت Radient الوصول عبر الهاتف إلى {computer} مؤقتًا.",
 		"mobile.refusal.terminal.label": "على ذلك الكمبيوتر",
@@ -12933,6 +13032,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "جارٍ بدء تسجيل الدخول",
 		"mobile.signin.stage_unavailable": "تسجيل الدخول غير متاح",
 		"mobile.signin.start": "تسجيل الدخول عبر Radient",
+		"mobile.signin.stepup.body": "أدخِل الرمز المكوَّن من 6 أرقام من تطبيق المصادقة لإعادة الاتصال بـ {computer}.",
+		"mobile.signin.stepup.code_label": "رمز المصادقة",
+		"mobile.signin.stepup.code_used": "تم استخدام هذا الرمز من قبل. انتظر الرمز التالي في تطبيق المصادقة.",
+		"mobile.signin.stepup.locked": "محاولات كثيرة جدًا. انتظر بضع دقائق ثم أعِد المحاولة.",
+		"mobile.signin.stepup.locked_minutes": "محاولات كثيرة جدًا. أعِد المحاولة بعد {minutes, plural, zero {# دقيقة} one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.",
+		"mobile.signin.stepup.network": "تعذّر الوصول إلى Radient. تحقّق من اتصالك ثم أعِد المحاولة.",
+		"mobile.signin.stepup.recovery_body": "أدخِل أحد رموز الاسترداد التي حفظتها عند إعداد التحقق بخطوتين. يعمل كل رمز مرة واحدة فقط.",
+		"mobile.signin.stepup.recovery_label": "رمز الاسترداد",
+		"mobile.signin.stepup.recovery_warning": "يؤدي استخدام رمز الاسترداد إلى تسجيل خروجك من جلسات Radient الأخرى وإلغاء الأذونات والمتصفحات الموثوقة. لتأكيد هويتك على هذا الهاتف فقط، استخدم رمز تطبيق المصادقة بدلًا من ذلك.",
+		"mobile.signin.stepup.rejected": "تعذّر على Radient تأكيد هذا الرمز. أعِد المحاولة.",
+		"mobile.signin.stepup.submit": "تأكيد الرمز",
+		"mobile.signin.stepup.title": "تأكيد هويتك",
+		"mobile.signin.stepup.unavailable": "لا تستجيب Radient الآن. أعِد المحاولة بعد قليل.",
+		"mobile.signin.stepup.use_code": "استخدام رمز المصادقة",
+		"mobile.signin.stepup.use_recovery": "استخدام رمز استرداد",
+		"mobile.signin.stepup.wrong_code": "لم ينجح هذا الرمز. إدخال رموز خاطئة كثيرة يؤدي إلى تسجيل خروجك من Radient.",
+		"mobile.signin.stepup.wrong_code_left": "لم ينجح هذا الرمز. {attempts, plural, zero {لم تتبقَّ لديك أي محاولات قبل أن تسجّل Radient خروجك.} one {تتبقّى لديك محاولة واحدة قبل أن تسجّل Radient خروجك.} two {تتبقّى لديك محاولتان قبل أن تسجّل Radient خروجك.} few {تتبقّى لديك # محاولات قبل أن تسجّل Radient خروجك.} many {تتبقّى لديك # محاولة قبل أن تسجّل Radient خروجك.} other {تتبقّى لديك # محاولة قبل أن تسجّل Radient خروجك.}}",
 		"mobile.signin.superseded": "بدأ تسجيل دخول آخر.",
 		"mobile.signin.title": "تسجيل الدخول",
 		"mobile.signin.try_anyway": "إعادة المحاولة على أي حال",
@@ -14604,6 +14720,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {Proyecto {subject} {action, select, created {creado} completed {completado} reopened {reabierto} added {añadido} updated {actualizado} removed {quitado} deleted {eliminado} other {actualizado}}.} milestone {Hito {subject} {action, select, created {creado} completed {completado} reopened {reabierto} added {añadido} updated {actualizado} removed {quitado} deleted {eliminado} other {actualizado}}.} other {{subject} {action, select, created {creado} completed {completado} reopened {reabierto} added {añadido} updated {actualizado} removed {quitado} deleted {eliminado} other {actualizado}}.}}",
 		"mobile.projects.write_unknown_note": "No pudimos llegar a tu máquina, así que no sabemos si se guardó. Revisa el proyecto antes de volver a intentarlo.",
 		"mobile.refusal.action.add_credit": "Añadir crédito",
+		"mobile.refusal.action.confirm_identity": "Confirmar que eres tú",
 		"mobile.refusal.action.how_to": "Cómo activarlo",
 		"mobile.refusal.action.open_billing": "Abrir la facturación de Radient",
 		"mobile.refusal.action.open_console": "Abrir Radient Console",
@@ -14635,6 +14752,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "Local Operator no se está ejecutando en {computer}.",
 		"mobile.refusal.relay_wait.body": "Inténtalo de nuevo en un momento.",
 		"mobile.refusal.relay_wait.title": "{computer} todavía se está iniciando.",
+		"mobile.refusal.stepup.body": "Introduce un código de tu app de autenticación para reconectarte a {computer}.",
+		"mobile.refusal.stepup.title": "Radient necesita que confirmes que eres tú.",
 		"mobile.refusal.suspended.body": "Tu máquina se volverá a conectar sola; si esto continúa, abre Local Operator en ella y luego toca Reintentar.",
 		"mobile.refusal.suspended.title": "Radient pausó el acceso desde el teléfono a {computer}.",
 		"mobile.refusal.terminal.label": "En esa máquina",
@@ -15228,6 +15347,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "Iniciando sesión",
 		"mobile.signin.stage_unavailable": "Inicio de sesión no disponible",
 		"mobile.signin.start": "Iniciar sesión con Radient",
+		"mobile.signin.stepup.body": "Introduce el código de 6 dígitos de tu app de autenticación para reconectarte a {computer}.",
+		"mobile.signin.stepup.code_label": "Código de autenticación",
+		"mobile.signin.stepup.code_used": "Ese código ya se usó. Espera el siguiente código en tu app de autenticación.",
+		"mobile.signin.stepup.locked": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+		"mobile.signin.stepup.locked_minutes": "Demasiados intentos. Vuelve a intentarlo en {minutes, plural, one {# minuto} many {# minutos} other {# minutos}}.",
+		"mobile.signin.stepup.network": "No se pudo conectar con Radient. Revisa tu conexión y vuelve a intentarlo.",
+		"mobile.signin.stepup.recovery_body": "Introduce uno de los códigos de recuperación que guardaste al configurar la verificación en dos pasos. Cada código solo funciona una vez.",
+		"mobile.signin.stepup.recovery_label": "Código de recuperación",
+		"mobile.signin.stepup.recovery_warning": "Usar un código de recuperación cierra tus otras sesiones de Radient, autorizaciones y navegadores de confianza. Para confirmar que eres tú solo en este teléfono, usa tu código de autenticación.",
+		"mobile.signin.stepup.rejected": "Radient no pudo confirmar ese código. Vuelve a intentarlo.",
+		"mobile.signin.stepup.submit": "Confirmar código",
+		"mobile.signin.stepup.title": "Confirma que eres tú",
+		"mobile.signin.stepup.unavailable": "Radient no responde en este momento. Vuelve a intentarlo en un momento.",
+		"mobile.signin.stepup.use_code": "Usar un código de autenticación",
+		"mobile.signin.stepup.use_recovery": "Usar un código de recuperación",
+		"mobile.signin.stepup.wrong_code": "Ese código no funcionó. Demasiados códigos incorrectos cierran tu sesión de Radient.",
+		"mobile.signin.stepup.wrong_code_left": "Ese código no funcionó. {attempts, plural, one {Te queda # intento antes de que Radient cierre tu sesión.} many {Te quedan # intentos antes de que Radient cierre tu sesión.} other {Te quedan # intentos antes de que Radient cierre tu sesión.}}",
 		"mobile.signin.superseded": "Se inició otro acceso.",
 		"mobile.signin.title": "Iniciar sesión",
 		"mobile.signin.try_anyway": "Reintentar de todos modos",
@@ -16899,6 +17035,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {Projet {subject} {action, select, created {créé} completed {terminé} reopened {rouvert} added {ajouté} updated {mis à jour} removed {retiré} deleted {supprimé} other {mis à jour}}.} milestone {Jalon {subject} {action, select, created {créé} completed {terminé} reopened {rouvert} added {ajouté} updated {mis à jour} removed {retiré} deleted {supprimé} other {mis à jour}}.} other {{subject} {action, select, created {créé} completed {terminé} reopened {rouvert} added {ajouté} updated {mis à jour} removed {retiré} deleted {supprimé} other {mis à jour}}.}}",
 		"mobile.projects.write_unknown_note": "Impossible de joindre votre ordinateur : nous ne savons pas si la modification a été enregistrée. Vérifiez le projet avant de réessayer.",
 		"mobile.refusal.action.add_credit": "Ajouter du crédit",
+		"mobile.refusal.action.confirm_identity": "Confirmer que c’est vous",
 		"mobile.refusal.action.how_to": "Comment l’activer",
 		"mobile.refusal.action.open_billing": "Ouvrir la facturation Radient",
 		"mobile.refusal.action.open_console": "Ouvrir Radient Console",
@@ -16930,6 +17067,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "Local Operator n’est pas ouvert sur {computer}.",
 		"mobile.refusal.relay_wait.body": "Réessayez dans un instant.",
 		"mobile.refusal.relay_wait.title": "{computer} est encore en train de démarrer.",
+		"mobile.refusal.stepup.body": "Saisissez un code de votre application d’authentification pour vous reconnecter à {computer}.",
+		"mobile.refusal.stepup.title": "Radient a besoin que vous confirmiez que c’est bien vous.",
 		"mobile.refusal.suspended.body": "Votre ordinateur va se reconnecter tout seul — si cela dure, ouvrez Local Operator sur cet ordinateur, puis touchez Réessayer.",
 		"mobile.refusal.suspended.title": "Radient a mis en pause l’accès depuis un téléphone à {computer}.",
 		"mobile.refusal.terminal.label": "Sur cet ordinateur",
@@ -17523,6 +17662,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "Connexion en cours",
 		"mobile.signin.stage_unavailable": "Connexion indisponible",
 		"mobile.signin.start": "Se connecter avec Radient",
+		"mobile.signin.stepup.body": "Saisissez le code à 6 chiffres de votre application d’authentification pour vous reconnecter à {computer}.",
+		"mobile.signin.stepup.code_label": "Code d’authentification",
+		"mobile.signin.stepup.code_used": "Ce code a déjà été utilisé. Attendez le prochain code dans votre application d’authentification.",
+		"mobile.signin.stepup.locked": "Trop de tentatives. Patientez quelques minutes, puis réessayez.",
+		"mobile.signin.stepup.locked_minutes": "Trop de tentatives. Réessayez dans {minutes, plural, one {# minute} many {# minutes} other {# minutes}}.",
+		"mobile.signin.stepup.network": "Impossible de joindre Radient. Vérifiez votre connexion, puis réessayez.",
+		"mobile.signin.stepup.recovery_body": "Saisissez l’un des codes de récupération enregistrés lors de la configuration de la validation en deux étapes. Chaque code ne fonctionne qu’une seule fois.",
+		"mobile.signin.stepup.recovery_label": "Code de récupération",
+		"mobile.signin.stepup.recovery_warning": "Utiliser un code de récupération déconnecte vos autres sessions Radient, autorisations et navigateurs de confiance. Pour confirmer que c’est vous uniquement sur ce téléphone, utilisez plutôt votre code d’authentification.",
+		"mobile.signin.stepup.rejected": "Radient n’a pas pu confirmer ce code. Réessayez.",
+		"mobile.signin.stepup.submit": "Confirmer le code",
+		"mobile.signin.stepup.title": "Confirmer que c’est vous",
+		"mobile.signin.stepup.unavailable": "Radient ne répond pas pour le moment. Réessayez dans un instant.",
+		"mobile.signin.stepup.use_code": "Utiliser un code d’authentification",
+		"mobile.signin.stepup.use_recovery": "Utiliser un code de récupération",
+		"mobile.signin.stepup.wrong_code": "Ce code n’a pas fonctionné. Trop de codes erronés vous déconnectent de Radient.",
+		"mobile.signin.stepup.wrong_code_left": "Ce code n’a pas fonctionné. {attempts, plural, one {Il vous reste # essai avant que Radient ne vous déconnecte.} many {Il vous reste # essais avant que Radient ne vous déconnecte.} other {Il vous reste # essais avant que Radient ne vous déconnecte.}}",
 		"mobile.signin.superseded": "Une autre connexion a démarré.",
 		"mobile.signin.title": "Connexion",
 		"mobile.signin.try_anyway": "Réessayer quand même",
@@ -19194,6 +19350,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {“{subject}” प्रोजेक्ट {action, select, created {बनाया गया} completed {पूरा किया गया} reopened {फिर खोला गया} added {जोड़ा गया} updated {अपडेट किया गया} removed {हटाया गया} deleted {मिटाया गया} other {अपडेट किया गया}}।} milestone {“{subject}” पड़ाव {action, select, created {बनाया गया} completed {पूरा किया गया} reopened {फिर खोला गया} added {जोड़ा गया} updated {अपडेट किया गया} removed {हटाया गया} deleted {मिटाया गया} other {अपडेट किया गया}}।} other {“{subject}” {action, select, created {बनाया गया} completed {पूरा किया गया} reopened {फिर खोला गया} added {जोड़ा गया} updated {अपडेट किया गया} removed {हटाया गया} deleted {मिटाया गया} other {अपडेट किया गया}}।}}",
 		"mobile.projects.write_unknown_note": "आपके कंप्यूटर तक नहीं पहुँच सके, इसलिए यह नहीं बता सकते कि वह सहेजा गया या नहीं। दोबारा कोशिश करने से पहले प्रोजेक्ट जाँच लें।",
 		"mobile.refusal.action.add_credit": "क्रेडिट जोड़ें",
+		"mobile.refusal.action.confirm_identity": "पुष्टि करें कि यह आप हैं",
 		"mobile.refusal.action.how_to": "इसे कैसे चालू करें",
 		"mobile.refusal.action.open_billing": "Radient बिलिंग खोलें",
 		"mobile.refusal.action.open_console": "Radient Console खोलें",
@@ -19225,6 +19382,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "{computer} पर Local Operator नहीं चल रहा है।",
 		"mobile.refusal.relay_wait.body": "थोड़ी देर में फिर से कोशिश करें।",
 		"mobile.refusal.relay_wait.title": "{computer} अभी शुरू हो रहा है।",
+		"mobile.refusal.stepup.body": "{computer} से फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर ऐप का कोड डालें।",
+		"mobile.refusal.stepup.title": "Radient को पुष्टि चाहिए कि यह आप ही हैं।",
 		"mobile.refusal.suspended.body": "आपका कंप्यूटर अपने आप फिर से जुड़ जाएगा — अगर ऐसा ही बना रहे, तो उस पर Local Operator खोलें, फिर “फिर से कोशिश करें” पर टैप करें।",
 		"mobile.refusal.suspended.title": "Radient ने फ़िलहाल {computer} के लिए फ़ोन एक्सेस रोक दिया है।",
 		"mobile.refusal.terminal.label": "उस कंप्यूटर पर",
@@ -19818,6 +19977,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "साइन-इन शुरू हो रहा है",
 		"mobile.signin.stage_unavailable": "साइन-इन उपलब्ध नहीं है",
 		"mobile.signin.start": "Radient से साइन इन करें",
+		"mobile.signin.stepup.body": "{computer} से फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर ऐप का 6 अंकों का कोड डालें।",
+		"mobile.signin.stepup.code_label": "ऑथेंटिकेटर कोड",
+		"mobile.signin.stepup.code_used": "वह कोड पहले ही इस्तेमाल हो चुका है। अपने ऑथेंटिकेटर ऐप में अगले कोड का इंतज़ार करें।",
+		"mobile.signin.stepup.locked": "बहुत ज़्यादा कोशिशें हुईं। कुछ मिनट रुकें, फिर से कोशिश करें।",
+		"mobile.signin.stepup.locked_minutes": "बहुत ज़्यादा कोशिशें हुईं। {minutes, plural, one {# मिनट} other {# मिनट}} बाद फिर से कोशिश करें।",
+		"mobile.signin.stepup.network": "Radient तक नहीं पहुँच सके। अपना कनेक्शन जाँचें, फिर से कोशिश करें।",
+		"mobile.signin.stepup.recovery_body": "दो-चरणीय सत्यापन सेट अप करते समय सहेजे गए रिकवरी कोड में से कोई एक डालें। हर कोड सिर्फ़ एक बार काम करता है।",
+		"mobile.signin.stepup.recovery_label": "रिकवरी कोड",
+		"mobile.signin.stepup.recovery_warning": "रिकवरी कोड इस्तेमाल करने पर आपके दूसरे Radient सेशन, अनुमतियाँ और भरोसेमंद ब्राउज़र साइन आउट हो जाएँगे। सिर्फ़ इसी फ़ोन पर पुष्टि करने के लिए, इसकी जगह ऑथेंटिकेटर कोड इस्तेमाल करें।",
+		"mobile.signin.stepup.rejected": "Radient उस कोड की पुष्टि नहीं कर सका। फिर से कोशिश करें।",
+		"mobile.signin.stepup.submit": "कोड की पुष्टि करें",
+		"mobile.signin.stepup.title": "पुष्टि करें कि यह आप हैं",
+		"mobile.signin.stepup.unavailable": "Radient अभी जवाब नहीं दे रहा है। थोड़ी देर में फिर से कोशिश करें।",
+		"mobile.signin.stepup.use_code": "ऑथेंटिकेटर कोड इस्तेमाल करें",
+		"mobile.signin.stepup.use_recovery": "रिकवरी कोड इस्तेमाल करें",
+		"mobile.signin.stepup.wrong_code": "उस कोड ने काम नहीं किया। बहुत ज़्यादा गलत कोड डालने पर आप Radient से साइन आउट हो जाएँगे।",
+		"mobile.signin.stepup.wrong_code_left": "उस कोड ने काम नहीं किया। {attempts, plural, one {Radient आपको साइन आउट करे, उससे पहले आपके पास # और कोशिश बची है।} other {Radient आपको साइन आउट करे, उससे पहले आपके पास # और कोशिशें बची हैं।}}",
 		"mobile.signin.superseded": "एक और साइन-इन शुरू हुआ।",
 		"mobile.signin.title": "साइन इन करें",
 		"mobile.signin.try_anyway": "फिर भी कोशिश करें",
@@ -21489,6 +21665,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {{action, select, created {{subject} 프로젝트를 만들었어요.} completed {{subject} 프로젝트를 완료했어요.} reopened {{subject} 프로젝트를 다시 열었어요.} added {{subject} 프로젝트를 추가했어요.} updated {{subject} 프로젝트를 업데이트했어요.} removed {{subject} 프로젝트를 제거했어요.} deleted {{subject} 프로젝트를 삭제했어요.} other {{subject} 프로젝트를 업데이트했어요.}}} milestone {{action, select, created {{subject} 마일스톤을 만들었어요.} completed {{subject} 마일스톤을 완료했어요.} reopened {{subject} 마일스톤을 다시 열었어요.} added {{subject} 마일스톤을 추가했어요.} updated {{subject} 마일스톤을 업데이트했어요.} removed {{subject} 마일스톤을 제거했어요.} deleted {{subject} 마일스톤을 삭제했어요.} other {{subject} 마일스톤을 업데이트했어요.}}} other {{action, select, created {{subject} 항목을 만들었어요.} completed {{subject} 항목을 완료했어요.} reopened {{subject} 항목을 다시 열었어요.} added {{subject} 항목을 추가했어요.} updated {{subject} 항목을 업데이트했어요.} removed {{subject} 항목을 제거했어요.} deleted {{subject} 항목을 삭제했어요.} other {{subject} 항목을 업데이트했어요.}}}}",
 		"mobile.projects.write_unknown_note": "컴퓨터에 연결하지 못해서 저장됐는지 알 수 없어요. 다시 시도하기 전에 프로젝트를 확인하세요.",
 		"mobile.refusal.action.add_credit": "크레딧 추가",
+		"mobile.refusal.action.confirm_identity": "본인 확인하기",
 		"mobile.refusal.action.how_to": "켜는 방법",
 		"mobile.refusal.action.open_billing": "Radient 결제 열기",
 		"mobile.refusal.action.open_console": "Radient Console 열기",
@@ -21520,6 +21697,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "{computer}에서 Local Operator 앱이 실행되고 있지 않아요.",
 		"mobile.refusal.relay_wait.body": "잠시 후 다시 시도하세요.",
 		"mobile.refusal.relay_wait.title": "{computer}: 아직 시작하는 중이에요.",
+		"mobile.refusal.stepup.body": "인증 앱의 코드를 입력해 {computer}에 다시 연결하세요.",
+		"mobile.refusal.stepup.title": "Radient에서 본인 확인이 필요해요.",
 		"mobile.refusal.suspended.body": "컴퓨터는 자동으로 다시 연결돼요. 계속 이 상태라면 컴퓨터에서 Local Operator 앱을 연 다음 “다시 시도”를 누르세요.",
 		"mobile.refusal.suspended.title": "Radient에서 {computer}의 휴대폰 접근을 일시 중지했어요.",
 		"mobile.refusal.terminal.label": "해당 컴퓨터에서",
@@ -22113,6 +22292,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "로그인을 시작하는 중",
 		"mobile.signin.stage_unavailable": "로그인 사용 불가",
 		"mobile.signin.start": "Radient 계정으로 로그인",
+		"mobile.signin.stepup.body": "{computer}에 다시 연결하려면 인증 앱의 6자리 코드를 입력하세요.",
+		"mobile.signin.stepup.code_label": "인증 앱 코드",
+		"mobile.signin.stepup.code_used": "이미 사용한 코드예요. 인증 앱에 다음 코드가 표시될 때까지 기다리세요.",
+		"mobile.signin.stepup.locked": "시도 횟수가 너무 많아요. 몇 분 기다린 후 다시 시도하세요.",
+		"mobile.signin.stepup.locked_minutes": "시도 횟수가 너무 많아요. {minutes, plural, other {#분}} 후에 다시 시도하세요.",
+		"mobile.signin.stepup.network": "Radient에 연결할 수 없어요. 연결 상태를 확인한 후 다시 시도하세요.",
+		"mobile.signin.stepup.recovery_body": "2단계 인증을 설정할 때 저장한 복구 코드 중 하나를 입력하세요. 각 코드는 한 번만 사용할 수 있어요.",
+		"mobile.signin.stepup.recovery_label": "복구 코드",
+		"mobile.signin.stepup.recovery_warning": "복구 코드를 사용하면 다른 Radient 세션, 권한, 신뢰할 수 있는 브라우저에서 모두 로그아웃돼요. 이 휴대폰에서만 본인 확인을 하려면 인증 앱 코드를 사용하세요.",
+		"mobile.signin.stepup.rejected": "Radient에서 코드를 확인하지 못했어요. 다시 시도하세요.",
+		"mobile.signin.stepup.submit": "코드 확인",
+		"mobile.signin.stepup.title": "본인 확인",
+		"mobile.signin.stepup.unavailable": "지금은 Radient 서버가 응답하지 않아요. 잠시 후 다시 시도하세요.",
+		"mobile.signin.stepup.use_code": "인증 앱 코드 사용",
+		"mobile.signin.stepup.use_recovery": "복구 코드 사용",
+		"mobile.signin.stepup.wrong_code": "코드가 맞지 않아요. 잘못된 코드를 너무 많이 입력하면 Radient에서 로그아웃돼요.",
+		"mobile.signin.stepup.wrong_code_left": "코드가 맞지 않아요. {attempts, plural, other {#번 더 틀리면 Radient에서 로그아웃돼요.}}",
 		"mobile.signin.superseded": "다른 로그인이 시작되었어요.",
 		"mobile.signin.title": "로그인",
 		"mobile.signin.try_anyway": "그래도 다시 시도",
@@ -23784,6 +23980,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {Projeto {subject} {action, select, created {criado} completed {concluído} reopened {reaberto} added {adicionado} updated {atualizado} removed {removido} deleted {excluído} other {atualizado}}.} milestone {Marco {subject} {action, select, created {criado} completed {concluído} reopened {reaberto} added {adicionado} updated {atualizado} removed {removido} deleted {excluído} other {atualizado}}.} other {{action, select, created {Criação concluída} completed {Conclusão registrada} reopened {Reabertura concluída} added {Inclusão concluída} updated {Atualização concluída} removed {Remoção concluída} deleted {Exclusão concluída} other {Atualização concluída}}: {subject}.}}",
 		"mobile.projects.write_unknown_note": "Não foi possível acessar seu computador, então não sabemos se isso foi salvo. Confira o projeto antes de tentar novamente.",
 		"mobile.refusal.action.add_credit": "Adicionar crédito",
+		"mobile.refusal.action.confirm_identity": "Confirmar que é você",
 		"mobile.refusal.action.how_to": "Como ativar",
 		"mobile.refusal.action.open_billing": "Abrir cobrança da Radient",
 		"mobile.refusal.action.open_console": "Abrir Radient Console",
@@ -23815,6 +24012,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "O Local Operator não está em execução em {computer}.",
 		"mobile.refusal.relay_wait.body": "Tente novamente em instantes.",
 		"mobile.refusal.relay_wait.title": "{computer} ainda está iniciando.",
+		"mobile.refusal.stepup.body": "Digite um código do seu aplicativo autenticador para se reconectar a {computer}.",
+		"mobile.refusal.stepup.title": "A Radient precisa que você confirme que é você.",
 		"mobile.refusal.suspended.body": "Seu computador reconecta sozinho — se isso durar, abra o Local Operator nele e toque em Tentar novamente.",
 		"mobile.refusal.suspended.title": "A Radient pausou o acesso pelo celular para {computer}.",
 		"mobile.refusal.terminal.label": "Nesse computador",
@@ -24408,6 +24607,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "Iniciando o login",
 		"mobile.signin.stage_unavailable": "Login indisponível",
 		"mobile.signin.start": "Entrar com a Radient",
+		"mobile.signin.stepup.body": "Digite o código de 6 dígitos do seu aplicativo autenticador para se reconectar a {computer}.",
+		"mobile.signin.stepup.code_label": "Código do autenticador",
+		"mobile.signin.stepup.code_used": "Esse código já foi usado. Aguarde o próximo código no seu aplicativo autenticador.",
+		"mobile.signin.stepup.locked": "Tentativas demais. Aguarde alguns minutos e tente novamente.",
+		"mobile.signin.stepup.locked_minutes": "Tentativas demais. Tente novamente em {minutes, plural, one {# minuto} other {# minutos}}.",
+		"mobile.signin.stepup.network": "Não foi possível acessar a Radient. Verifique sua conexão e tente novamente.",
+		"mobile.signin.stepup.recovery_body": "Digite um dos códigos de recuperação que você salvou ao configurar a verificação em duas etapas. Cada código funciona só uma vez.",
+		"mobile.signin.stepup.recovery_label": "Código de recuperação",
+		"mobile.signin.stepup.recovery_warning": "Usar um código de recuperação encerra suas outras sessões da Radient, autorizações e navegadores confiáveis. Para confirmar que é você só neste telefone, use o código do aplicativo autenticador.",
+		"mobile.signin.stepup.rejected": "A Radient não conseguiu confirmar esse código. Tente novamente.",
+		"mobile.signin.stepup.submit": "Confirmar código",
+		"mobile.signin.stepup.title": "Confirmar que é você",
+		"mobile.signin.stepup.unavailable": "A Radient não está respondendo agora. Tente novamente daqui a pouco.",
+		"mobile.signin.stepup.use_code": "Usar um código do autenticador",
+		"mobile.signin.stepup.use_recovery": "Usar um código de recuperação",
+		"mobile.signin.stepup.wrong_code": "Esse código não funcionou. Códigos errados demais encerram seu login na Radient.",
+		"mobile.signin.stepup.wrong_code_left": "Esse código não funcionou. {attempts, plural, one {Você tem mais # tentativa antes que a Radient encerre seu login.} other {Você tem mais # tentativas antes que a Radient encerre seu login.}}",
 		"mobile.signin.superseded": "Outro login foi iniciado.",
 		"mobile.signin.title": "Entrar",
 		"mobile.signin.try_anyway": "Tentar mesmo assim",
@@ -26079,6 +26295,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {{action, select, created {Создан проект} completed {Завершён проект} reopened {Возобновлён проект} added {Добавлен проект} updated {Обновлён проект} removed {Удалён проект} deleted {Удалён проект} other {Обновлён проект}} «{subject}».} milestone {{action, select, created {Создана веха} completed {Завершена веха} reopened {Возобновлена веха} added {Добавлена веха} updated {Обновлена веха} removed {Удалена веха} deleted {Удалена веха} other {Обновлена веха}} «{subject}».} other {{action, select, created {Создано} completed {Завершено} reopened {Возобновлено} added {Добавлено} updated {Обновлено} removed {Удалено} deleted {Удалено} other {Обновлено}} «{subject}».}}",
 		"mobile.projects.write_unknown_note": "Не удалось связаться с компьютером, поэтому неизвестно, сохранилось ли изменение. Проверьте проект, прежде чем повторять попытку.",
 		"mobile.refusal.action.add_credit": "Пополнить баланс",
+		"mobile.refusal.action.confirm_identity": "Подтвердить, что это вы",
 		"mobile.refusal.action.how_to": "Как включить",
 		"mobile.refusal.action.open_billing": "Открыть оплату Radient",
 		"mobile.refusal.action.open_console": "Открыть Radient Console",
@@ -26110,6 +26327,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "{computer}: Local Operator не запущен.",
 		"mobile.refusal.relay_wait.body": "Попробуйте ещё раз чуть позже.",
 		"mobile.refusal.relay_wait.title": "{computer} ещё запускается.",
+		"mobile.refusal.stepup.body": "Введите код из приложения-аутентификатора, чтобы снова подключиться к {computer}.",
+		"mobile.refusal.stepup.title": "Radient просит подтвердить, что это вы.",
 		"mobile.refusal.suspended.body": "Компьютер переподключится сам — если это затянется, откройте на нём Local Operator, затем нажмите «Повторить».",
 		"mobile.refusal.suspended.title": "{computer}: Radient приостановил доступ с телефона.",
 		"mobile.refusal.terminal.label": "На том компьютере",
@@ -26703,6 +26922,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "Начало входа",
 		"mobile.signin.stage_unavailable": "Вход недоступен",
 		"mobile.signin.start": "Войти через Radient",
+		"mobile.signin.stepup.body": "Введите 6-значный код из приложения-аутентификатора, чтобы снова подключиться к {computer}.",
+		"mobile.signin.stepup.code_label": "Код аутентификатора",
+		"mobile.signin.stepup.code_used": "Этот код уже использован. Дождитесь следующего кода в приложении-аутентификаторе.",
+		"mobile.signin.stepup.locked": "Слишком много попыток. Подождите несколько минут и повторите.",
+		"mobile.signin.stepup.locked_minutes": "Слишком много попыток. Повторите через {minutes, plural, one {# минуту} few {# минуты} many {# минут} other {# минуты}}.",
+		"mobile.signin.stepup.network": "Не удалось связаться с Radient. Проверьте подключение и повторите.",
+		"mobile.signin.stepup.recovery_body": "Введите один из резервных кодов, сохранённых при настройке двухэтапной проверки. Каждый код действует только один раз.",
+		"mobile.signin.stepup.recovery_label": "Резервный код",
+		"mobile.signin.stepup.recovery_warning": "Код восстановления завершит другие ваши сеансы Radient и отзовёт разрешения и доверенные браузеры. Чтобы подтвердить личность только на этом телефоне, используйте код из приложения-аутентификатора.",
+		"mobile.signin.stepup.rejected": "Radient не удалось подтвердить этот код. Повторите.",
+		"mobile.signin.stepup.submit": "Подтвердить код",
+		"mobile.signin.stepup.title": "Подтвердите, что это вы",
+		"mobile.signin.stepup.unavailable": "Radient сейчас не отвечает. Повторите чуть позже.",
+		"mobile.signin.stepup.use_code": "Использовать код аутентификатора",
+		"mobile.signin.stepup.use_recovery": "Использовать резервный код",
+		"mobile.signin.stepup.wrong_code": "Код не подошёл. После слишком многих неверных кодов Radient выполнит выход.",
+		"mobile.signin.stepup.wrong_code_left": "Код не подошёл. {attempts, plural, one {Осталась # попытка до выхода из Radient.} few {Осталось # попытки до выхода из Radient.} many {Осталось # попыток до выхода из Radient.} other {Осталось # попытки до выхода из Radient.}}",
 		"mobile.signin.superseded": "Начался другой вход.",
 		"mobile.signin.title": "Вход",
 		"mobile.signin.try_anyway": "Всё равно попробовать",
@@ -28374,6 +28610,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {{action, select, created {Створено} completed {Завершено} reopened {Знову відкрито} added {Додано} updated {Оновлено} removed {Вилучено} deleted {Видалено} other {Оновлено}} проєкт {subject}.} milestone {{action, select, created {Створено} completed {Завершено} reopened {Знову відкрито} added {Додано} updated {Оновлено} removed {Вилучено} deleted {Видалено} other {Оновлено}} віху {subject}.} other {{action, select, created {Створено} completed {Завершено} reopened {Знову відкрито} added {Додано} updated {Оновлено} removed {Вилучено} deleted {Видалено} other {Оновлено}}: {subject}.}}",
 		"mobile.projects.write_unknown_note": "Не вдалося зв’язатися з вашим комп’ютером, тому невідомо, чи це збережено. Перевірте проєкт, перш ніж повторювати.",
 		"mobile.refusal.action.add_credit": "Поповнити рахунок",
+		"mobile.refusal.action.confirm_identity": "Підтвердити, що це ви",
 		"mobile.refusal.action.how_to": "Як це ввімкнути",
 		"mobile.refusal.action.open_billing": "Відкрити оплату Radient",
 		"mobile.refusal.action.open_console": "Відкрити Radient Console",
@@ -28405,6 +28642,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "На {computer} не запущено Local Operator.",
 		"mobile.refusal.relay_wait.body": "Спробуйте ще раз за мить.",
 		"mobile.refusal.relay_wait.title": "{computer} ще запускається.",
+		"mobile.refusal.stepup.body": "Введіть код із застосунку-автентифікатора, щоб знову підключитися до {computer}.",
+		"mobile.refusal.stepup.title": "Radient просить підтвердити, що це ви.",
 		"mobile.refusal.suspended.body": "Комп’ютер підключиться сам — якщо це триває, відкрийте на ньому Local Operator і торкніться «Повторити».",
 		"mobile.refusal.suspended.title": "Доступ із телефона для {computer} тимчасово призупинено в Radient.",
 		"mobile.refusal.terminal.label": "На цьому комп’ютері",
@@ -28998,6 +29237,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "Початок входу",
 		"mobile.signin.stage_unavailable": "Вхід недоступний",
 		"mobile.signin.start": "Увійти через Radient",
+		"mobile.signin.stepup.body": "Введіть 6-значний код із застосунку-автентифікатора, щоб знову підключитися до {computer}.",
+		"mobile.signin.stepup.code_label": "Код автентифікатора",
+		"mobile.signin.stepup.code_used": "Цей код уже використано. Дочекайтеся наступного коду в застосунку-автентифікаторі.",
+		"mobile.signin.stepup.locked": "Забагато спроб. Зачекайте кілька хвилин і спробуйте ще раз.",
+		"mobile.signin.stepup.locked_minutes": "Забагато спроб. Спробуйте ще раз через {minutes, plural, one {# хвилину} few {# хвилини} many {# хвилин} other {# хвилини}}.",
+		"mobile.signin.stepup.network": "Не вдалося зв’язатися з Radient. Перевірте підключення і спробуйте ще раз.",
+		"mobile.signin.stepup.recovery_body": "Введіть один із резервних кодів, збережених під час налаштування двоетапної перевірки. Кожен код діє лише один раз.",
+		"mobile.signin.stepup.recovery_label": "Резервний код",
+		"mobile.signin.stepup.recovery_warning": "Код відновлення завершить інші ваші сеанси Radient і відкличе дозволи та довірені браузери. Щоб підтвердити особу лише на цьому телефоні, використайте код автентифікатора.",
+		"mobile.signin.stepup.rejected": "Radient не вдалося підтвердити цей код. Спробуйте ще раз.",
+		"mobile.signin.stepup.submit": "Підтвердити код",
+		"mobile.signin.stepup.title": "Підтвердьте, що це ви",
+		"mobile.signin.stepup.unavailable": "Radient зараз не відповідає. Спробуйте трохи згодом.",
+		"mobile.signin.stepup.use_code": "Використати код автентифікатора",
+		"mobile.signin.stepup.use_recovery": "Використати резервний код",
+		"mobile.signin.stepup.wrong_code": "Код не підійшов. Якщо ввести забагато неправильних кодів, Radient виконає вихід.",
+		"mobile.signin.stepup.wrong_code_left": "Код не підійшов. {attempts, plural, one {Залишилася # спроба до виходу з Radient.} few {Залишилося # спроби до виходу з Radient.} many {Залишилося # спроб до виходу з Radient.} other {Залишилося # спроби до виходу з Radient.}}",
 		"mobile.signin.superseded": "Розпочато інший вхід.",
 		"mobile.signin.title": "Вхід",
 		"mobile.signin.try_anyway": "Усе одно спробувати ще раз",
@@ -30669,6 +30925,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {پروجیکٹ “{subject}” {action, select, created {بنایا گیا} completed {مکمل کیا گیا} reopened {دوبارہ کھولا گیا} added {شامل کیا گیا} updated {اپ ڈیٹ کیا گیا} removed {ہٹایا گیا} deleted {حذف کیا گیا} other {اپ ڈیٹ کیا گیا}}۔} milestone {سنگ میل “{subject}” {action, select, created {بنایا گیا} completed {مکمل کیا گیا} reopened {دوبارہ کھولا گیا} added {شامل کیا گیا} updated {اپ ڈیٹ کیا گیا} removed {ہٹایا گیا} deleted {حذف کیا گیا} other {اپ ڈیٹ کیا گیا}}۔} other {“{subject}” {action, select, created {بنایا گیا} completed {مکمل کیا گیا} reopened {دوبارہ کھولا گیا} added {شامل کیا گیا} updated {اپ ڈیٹ کیا گیا} removed {ہٹایا گیا} deleted {حذف کیا گیا} other {اپ ڈیٹ کیا گیا}}۔}}",
 		"mobile.projects.write_unknown_note": "ہم آپ کے کمپیوٹر تک نہیں پہنچ سکے، اس لیے نہیں بتا سکتے کہ یہ محفوظ ہوا یا نہیں۔ دوبارہ کوشش کرنے سے پہلے پروجیکٹ دیکھ لیں۔",
 		"mobile.refusal.action.add_credit": "کریڈٹ شامل کریں",
+		"mobile.refusal.action.confirm_identity": "تصدیق کریں کہ یہ آپ ہیں",
 		"mobile.refusal.action.how_to": "اسے کیسے آن کریں",
 		"mobile.refusal.action.open_billing": "Radient بلنگ کھولیں",
 		"mobile.refusal.action.open_console": "Radient Console کھولیں",
@@ -30700,6 +30957,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "{computer} پر Local Operator نہیں چل رہا۔",
 		"mobile.refusal.relay_wait.body": "تھوڑی دیر میں دوبارہ کوشش کریں۔",
 		"mobile.refusal.relay_wait.title": "{computer} ابھی شروع ہو رہا ہے۔",
+		"mobile.refusal.stepup.body": "{computer} سے دوبارہ منسلک ہونے کے لیے اپنی آتھنٹیکیٹر ایپ کا کوڈ درج کریں۔",
+		"mobile.refusal.stepup.title": "آپ کی شناخت کی تصدیق Radient کو درکار ہے۔",
 		"mobile.refusal.suspended.body": "آپ کا کمپیوٹر خود بخود دوبارہ منسلک ہو جائے گا — اگر یہ برقرار رہے تو اس پر Local Operator کھولیں، پھر “دوبارہ کوشش کریں” پر ٹیپ کریں۔",
 		"mobile.refusal.suspended.title": "Radient نے {computer} کے لیے فون کی رسائی عارضی طور پر روک دی ہے۔",
 		"mobile.refusal.terminal.label": "اس کمپیوٹر پر",
@@ -31293,6 +31552,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "سائن ان شروع ہو رہا ہے",
 		"mobile.signin.stage_unavailable": "سائن ان دستیاب نہیں",
 		"mobile.signin.start": "Radient کے ساتھ سائن ان کریں",
+		"mobile.signin.stepup.body": "{computer} سے دوبارہ منسلک ہونے کے لیے اپنی آتھنٹیکیٹر ایپ کا 6 ہندسوں والا کوڈ درج کریں۔",
+		"mobile.signin.stepup.code_label": "آتھنٹیکیٹر کوڈ",
+		"mobile.signin.stepup.code_used": "یہ کوڈ پہلے ہی استعمال ہو چکا ہے۔ اپنی آتھنٹیکیٹر ایپ میں اگلے کوڈ کا انتظار کریں۔",
+		"mobile.signin.stepup.locked": "بہت زیادہ کوششیں ہو گئیں۔ چند منٹ انتظار کریں، پھر دوبارہ کوشش کریں۔",
+		"mobile.signin.stepup.locked_minutes": "بہت زیادہ کوششیں ہو گئیں۔ {minutes, plural, one {# منٹ} other {# منٹ}} بعد دوبارہ کوشش کریں۔",
+		"mobile.signin.stepup.network": "اس وقت Radient تک رسائی نہیں ہو سکی۔ اپنا کنکشن چیک کریں، پھر دوبارہ کوشش کریں۔",
+		"mobile.signin.stepup.recovery_body": "دو مرحلوں کی تصدیق سیٹ اپ کرتے وقت محفوظ کیے گئے ریکوری کوڈز میں سے کوئی ایک درج کریں۔ ہر کوڈ صرف ایک بار کام کرتا ہے۔",
+		"mobile.signin.stepup.recovery_label": "ریکوری کوڈ",
+		"mobile.signin.stepup.recovery_warning": "ریکوری کوڈ استعمال کرنے سے آپ کے دوسرے Radient سیشنز، اجازتیں اور قابلِ اعتماد براؤزرز سائن آؤٹ ہو جائیں گے۔ صرف اسی فون پر تصدیق کے لیے، اس کی بجائے آتھنٹیکیٹر کوڈ استعمال کریں۔",
+		"mobile.signin.stepup.rejected": "اس کوڈ کی تصدیق Radient نہیں کر سکا۔ دوبارہ کوشش کریں۔",
+		"mobile.signin.stepup.submit": "کوڈ کی تصدیق کریں",
+		"mobile.signin.stepup.title": "تصدیق کریں کہ یہ آپ ہیں",
+		"mobile.signin.stepup.unavailable": "اس وقت Radient جواب نہیں دے رہا۔ تھوڑی دیر میں دوبارہ کوشش کریں۔",
+		"mobile.signin.stepup.use_code": "آتھنٹیکیٹر کوڈ استعمال کریں",
+		"mobile.signin.stepup.use_recovery": "ریکوری کوڈ استعمال کریں",
+		"mobile.signin.stepup.wrong_code": "اس کوڈ نے کام نہیں کیا۔ بہت زیادہ غلط کوڈز درج کرنے پر آپ Radient سے سائن آؤٹ ہو جائیں گے۔",
+		"mobile.signin.stepup.wrong_code_left": "اس کوڈ نے کام نہیں کیا۔ {attempts, plural, one {Radient کے سائن آؤٹ کرنے سے پہلے آپ کے پاس # اور کوشش باقی ہے۔} other {Radient کے سائن آؤٹ کرنے سے پہلے آپ کے پاس # اور کوششیں باقی ہیں۔}}",
 		"mobile.signin.superseded": "ایک اور سائن ان شروع ہوا۔",
 		"mobile.signin.title": "سائن ان",
 		"mobile.signin.try_anyway": "پھر بھی دوبارہ کوشش کریں",
@@ -32964,6 +33240,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {{action, select, created {Đã tạo} completed {Đã hoàn thành} reopened {Đã mở lại} added {Đã thêm} updated {Đã cập nhật} removed {Đã xóa} deleted {Đã xóa} other {Đã cập nhật}} {subject}.} milestone {{action, select, created {Đã tạo} completed {Đã hoàn thành} reopened {Đã mở lại} added {Đã thêm} updated {Đã cập nhật} removed {Đã xóa} deleted {Đã xóa} other {Đã cập nhật}} mốc {subject}.} other {{action, select, created {Đã tạo} completed {Đã hoàn thành} reopened {Đã mở lại} added {Đã thêm} updated {Đã cập nhật} removed {Đã xóa} deleted {Đã xóa} other {Đã cập nhật}} {subject}.}}",
 		"mobile.projects.write_unknown_note": "Không kết nối được với máy tính của bạn nên chưa biết thay đổi đã được lưu hay chưa. Hãy kiểm tra dự án trước khi thử lại.",
 		"mobile.refusal.action.add_credit": "Nạp tín dụng",
+		"mobile.refusal.action.confirm_identity": "Xác nhận đó là bạn",
 		"mobile.refusal.action.how_to": "Cách bật",
 		"mobile.refusal.action.open_billing": "Mở trang thanh toán Radient",
 		"mobile.refusal.action.open_console": "Mở Radient Console",
@@ -32995,6 +33272,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "Local Operator hiện không chạy trên {computer}.",
 		"mobile.refusal.relay_wait.body": "Hãy thử lại sau giây lát.",
 		"mobile.refusal.relay_wait.title": "{computer} vẫn đang khởi động.",
+		"mobile.refusal.stepup.body": "Nhập mã từ ứng dụng xác thực để kết nối lại với {computer}.",
+		"mobile.refusal.stepup.title": "Radient cần bạn xác nhận đó là bạn.",
 		"mobile.refusal.suspended.body": "Máy tính của bạn sẽ tự kết nối lại — nếu tình trạng này kéo dài, hãy mở Local Operator trên máy đó, rồi nhấn Thử lại.",
 		"mobile.refusal.suspended.title": "Radient đã tạm dừng truy cập từ điện thoại vào {computer}.",
 		"mobile.refusal.terminal.label": "Trên máy tính đó",
@@ -33588,6 +33867,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "Đang bắt đầu đăng nhập",
 		"mobile.signin.stage_unavailable": "Không thể đăng nhập",
 		"mobile.signin.start": "Đăng nhập bằng Radient",
+		"mobile.signin.stepup.body": "Nhập mã 6 chữ số từ ứng dụng xác thực để kết nối lại với {computer}.",
+		"mobile.signin.stepup.code_label": "Mã xác thực",
+		"mobile.signin.stepup.code_used": "Mã đó đã được dùng. Hãy chờ mã tiếp theo trong ứng dụng xác thực.",
+		"mobile.signin.stepup.locked": "Quá nhiều lần thử. Hãy chờ vài phút rồi thử lại.",
+		"mobile.signin.stepup.locked_minutes": "Quá nhiều lần thử. Hãy thử lại sau {minutes, plural, other {# phút}}.",
+		"mobile.signin.stepup.network": "Không thể kết nối tới Radient. Hãy kiểm tra kết nối rồi thử lại.",
+		"mobile.signin.stepup.recovery_body": "Nhập một trong các mã khôi phục bạn đã lưu khi thiết lập xác minh hai bước. Mỗi mã chỉ dùng được một lần.",
+		"mobile.signin.stepup.recovery_label": "Mã khôi phục",
+		"mobile.signin.stepup.recovery_warning": "Dùng mã khôi phục sẽ đăng xuất các phiên Radient khác, các quyền đã cấp và trình duyệt tin cậy của bạn. Để chỉ xác nhận trên điện thoại này, hãy dùng mã từ ứng dụng xác thực.",
+		"mobile.signin.stepup.rejected": "Radient không thể xác nhận mã đó. Hãy thử lại.",
+		"mobile.signin.stepup.submit": "Xác nhận mã",
+		"mobile.signin.stepup.title": "Xác nhận đó là bạn",
+		"mobile.signin.stepup.unavailable": "Radient hiện không phản hồi. Hãy thử lại sau giây lát.",
+		"mobile.signin.stepup.use_code": "Dùng mã xác thực",
+		"mobile.signin.stepup.use_recovery": "Dùng mã khôi phục",
+		"mobile.signin.stepup.wrong_code": "Mã đó không đúng. Nhập sai quá nhiều lần sẽ khiến bạn bị đăng xuất khỏi Radient.",
+		"mobile.signin.stepup.wrong_code_left": "Mã đó không đúng. {attempts, plural, other {Bạn còn # lần thử trước khi Radient đăng xuất bạn.}}",
 		"mobile.signin.superseded": "Một lần đăng nhập khác đã bắt đầu.",
 		"mobile.signin.title": "Đăng nhập",
 		"mobile.signin.try_anyway": "Cứ thử lại",
@@ -35259,6 +35555,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.projects.write_receipt": "{kind, select, project {{action, select, created {已创建} completed {已完成} reopened {已重新打开} added {已添加} updated {已更新} removed {已移除} deleted {已删除} other {已更新}}项目“{subject}”。} milestone {{action, select, created {已创建} completed {已完成} reopened {已重新打开} added {已添加} updated {已更新} removed {已移除} deleted {已删除} other {已更新}}里程碑“{subject}”。} other {{action, select, created {已创建} completed {已完成} reopened {已重新打开} added {已添加} updated {已更新} removed {已移除} deleted {已删除} other {已更新}}“{subject}”。}}",
 		"mobile.projects.write_unknown_note": "无法连接此电脑，因此无法确认是否已保存。重试前先检查项目。",
 		"mobile.refusal.action.add_credit": "充值",
+		"mobile.refusal.action.confirm_identity": "确认是你本人",
 		"mobile.refusal.action.how_to": "如何开通",
 		"mobile.refusal.action.open_billing": "打开Radient账单",
 		"mobile.refusal.action.open_console": "打开Radient Console",
@@ -35290,6 +35587,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.relay_stopped.title": "{computer}上没有运行Local Operator。",
 		"mobile.refusal.relay_wait.body": "请稍后重试。",
 		"mobile.refusal.relay_wait.title": "{computer}仍在启动。",
+		"mobile.refusal.stepup.body": "输入身份验证器中的验证码，重新连接到{computer}。",
+		"mobile.refusal.stepup.title": "Radient需要你确认是本人操作。",
 		"mobile.refusal.suspended.body": "你的电脑会自动重新连接——如果一直这样，请在电脑上打开Local Operator，然后轻点“重试”。",
 		"mobile.refusal.suspended.title": "Radient已暂停{computer}的手机访问。",
 		"mobile.refusal.terminal.label": "在那台电脑上",
@@ -35883,6 +36182,23 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.stage_starting": "正在开始登录",
 		"mobile.signin.stage_unavailable": "无法登录",
 		"mobile.signin.start": "使用Radient登录",
+		"mobile.signin.stepup.body": "请输入身份验证器中的 6 位验证码，以重新连接到{computer}。",
+		"mobile.signin.stepup.code_label": "验证码",
+		"mobile.signin.stepup.code_used": "该验证码已被使用。请等待身份验证器显示下一个验证码。",
+		"mobile.signin.stepup.locked": "尝试次数过多。请等待几分钟后重试。",
+		"mobile.signin.stepup.locked_minutes": "尝试次数过多。请在{minutes, plural, other {# 分钟}}后重试。",
+		"mobile.signin.stepup.network": "无法连接到Radient。请检查网络连接后重试。",
+		"mobile.signin.stepup.recovery_body": "请输入你在设置两步验证时保存的恢复码之一。每个恢复码只能使用一次。",
+		"mobile.signin.stepup.recovery_label": "恢复码",
+		"mobile.signin.stepup.recovery_warning": "使用恢复码会让你退出其他Radient会话、授权和受信任的浏览器。如果只想在这部手机上确认是你本人，请改用身份验证器验证码。",
+		"mobile.signin.stepup.rejected": "Radient无法确认该验证码。请重试。",
+		"mobile.signin.stepup.submit": "确认验证码",
+		"mobile.signin.stepup.title": "确认是你本人",
+		"mobile.signin.stepup.unavailable": "Radient目前没有响应。请稍后重试。",
+		"mobile.signin.stepup.use_code": "改用身份验证器验证码",
+		"mobile.signin.stepup.use_recovery": "改用恢复码",
+		"mobile.signin.stepup.wrong_code": "验证码无效。错误次数过多时，Radient会将你退出登录。",
+		"mobile.signin.stepup.wrong_code_left": "验证码无效。{attempts, plural, other {再输错 # 次，Radient就会将你退出登录。}}",
 		"mobile.signin.superseded": "另一次登录已开始。",
 		"mobile.signin.title": "登录",
 		"mobile.signin.try_anyway": "仍要重试",

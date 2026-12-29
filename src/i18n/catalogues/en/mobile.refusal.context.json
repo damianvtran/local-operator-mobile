@@ -166,5 +166,17 @@
 	"mobile.refusal.open_console.title": {
 		"role": "heading",
 		"note": "Headline when phone access for the computer needs a setting changed in the Radient Console (a web page). {computer} is the computer's name or \"Your computer\". \"Radient Console\" is the product name of Radient's hosted web console: keep it verbatim (Latin script, capital C, one ASCII space); localize only the surrounding sentence."
+	},
+	"mobile.refusal.action.confirm_identity": {
+		"role": "button",
+		"note": "Button on the connection-failure screen when Radient needs the reader to confirm their identity with a two-step verification code before this phone can reach their computer. Opens a sheet where they type the code. Same idea as the sheet title mobile.signin.stepup.title; may use your language's button form (infinitive or imperative). Never say \"sign in\": signing in again does not fix this."
+	},
+	"mobile.refusal.stepup.title": {
+		"role": "heading",
+		"note": "Headline on the connection-failure screen (it names a cause and a remedy, never a status code) when Radient accepts the reader's sign-in but needs a fresh two-step verification code before this phone can reach their computer. \"Radient\" is the product name: keep it verbatim in Latin script. Plain language: never \"MFA\", \"TOTP\" or \"step-up\"."
+	},
+	"mobile.refusal.stepup.body": {
+		"role": "help",
+		"note": "Follows 'Radient needs you to confirm it's you.' {computer} is the computer's name. Uses the same verb as the sheet body mobile.signin.stepup.body (\"reconnect to {computer}\"). The code comes from the authenticator app the reader set up for two-step verification (use the same term as mobile.signin.mfa.*). Do not suggest signing in again."
 	}
 }

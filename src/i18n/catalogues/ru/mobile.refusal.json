@@ -40,5 +40,8 @@
 	"mobile.refusal.computer_sign_in.body": "Откройте там Local Operator и войдите. Вход на этом телефоне не поможет.",
 	"mobile.refusal.computer_attention.title": "{computer}: Local Operator требует внимания.",
 	"mobile.refusal.computer_attention.body": "Откройте его там, чтобы завершить настройку доступа с телефона.",
-	"mobile.refusal.open_console.title": "{computer}: для доступа с телефона нужно изменить настройку в Radient Console."
+	"mobile.refusal.open_console.title": "{computer}: для доступа с телефона нужно изменить настройку в Radient Console.",
+	"mobile.refusal.action.confirm_identity": "Подтвердить, что это вы",
+	"mobile.refusal.stepup.title": "Radient просит подтвердить, что это вы.",
+	"mobile.refusal.stepup.body": "Введите код из приложения-аутентификатора, чтобы снова подключиться к {computer}."
 }

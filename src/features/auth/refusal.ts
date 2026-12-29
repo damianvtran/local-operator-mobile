@@ -32,7 +32,10 @@ import type { RouteProfile } from "@/connection/profile";
 import { radientMfaCopy } from "@/connection/radient-mfa-copy";
 import type { RadientMfaRequirement } from "@/connection/radient-oauth";
 import type { SecureStorageRefusal } from "@/connection/secure-storage-refusal";
-import type { TunnelSessionError } from "@/connection/tunnel-session";
+import type {
+	TunnelSessionError,
+	TunnelStepUpChallenge,
+} from "@/connection/tunnel-session";
 import { t } from "@/i18n";
 import { type ErrorSurface, RelayError } from "@/relay";
 import { DIAGNOSTIC_FALLBACK } from "@/ui/components/diagnostic-fallback";
@@ -53,7 +56,15 @@ class TunnelConnectionError extends RelayError {
 	/** Classified org-enforced MFA requirement from `403 org_mfa_*` or refresh
 	 *  `401 invalid_grant` subtype, when present. */
 	readonly mfa: RadientMfaRequirement | null;
+	/** The `401 stepup_required` challenge, when this is that refusal. */
+	readonly stepUp: TunnelStepUpChallenge | null;
 	constructor(error: TunnelSessionError) {
+		/* `stepup` lands on `diagnostic` on purpose: not `sign-in` (signing in
+		 * again cannot clear it, and the sign-in surface revokes the very grant
+		 * the confirmation needs) and not `retry` (a redial cannot either). The
+		 * diagnostic surface is terminal for the live stream, so nothing redials
+		 * while the prompt is open; its named copy replaces the kind's text and
+		 * buttons (`copyFor("stepup-required")`). */
 		const kind: RefusalKind =
 			error.failure === "oauth"
 				? "sign-in"
@@ -98,7 +109,22 @@ class TunnelConnectionError extends RelayError {
 		this.refusalKind = kind;
 		this.failure = error.failure;
 		this.mfa = error.mfa ?? null;
+		this.stepUp =
+			error.failure === "stepup" ? (error.stepUp ?? STEP_UP_UNKNOWN) : null;
 	}
+}
+
+/** A `stepup` failure whose body named neither field is still that refusal. */
+const STEP_UP_UNKNOWN: TunnelStepUpChallenge = {
+	maxAgeSeconds: null,
+	methods: [],
+};
+
+/** The step-up challenge carried by a wrapped tunnel error, if any. */
+export function stepUpFromRelayError(
+	error: RelayError | null | undefined,
+): TunnelStepUpChallenge | null {
+	return error instanceof TunnelConnectionError ? error.stepUp : null;
 }
 
 /** Extracts an org-MFA requirement carried by a wrapped tunnel error, if any. */
@@ -188,7 +214,10 @@ export type RefusalCause =
 	/* Org-enforced two-step verification refusals (`401 invalid_grant` MFA
 	 *  subtype on token refresh, or `403 org_mfa_*` on Radient APIs; RFC §8.4). */
 	| "mfa-enrollment-required"
-	| "mfa-reauth-required";
+	| "mfa-reauth-required"
+	/* `401 stepup_required` on the tunnel mint: the sign-in is accepted but
+	 *  must confirm a second factor. Confirmed in place, never by signing in. */
+	| "stepup-required";
 
 export type RefusalCopy = RefusalSurfaceCopy & { cause: RefusalCause };
 
@@ -247,6 +276,10 @@ const action = {
 	signIn: (): RefusalAction => ({
 		id: "sign-in",
 		label: t("mobile.signin.start"),
+	}),
+	confirmIdentity: (): RefusalAction => ({
+		id: "confirm-identity",
+		label: t("mobile.refusal.action.confirm_identity"),
 	}),
 };
 
@@ -471,6 +504,12 @@ function copyFor(cause: RefusalCause, subject: string): RefusalCopy {
 				subtype: "mfa_reauth_required",
 				orgName: null,
 			});
+		case "stepup-required":
+			return plain(
+				t("mobile.refusal.stepup.title"),
+				t("mobile.refusal.stepup.body", { computer: subject }),
+				[action.confirmIdentity()],
+			);
 	}
 }
 
@@ -649,6 +688,7 @@ export function refusalCopy(input: {
 			return tunnelRefusalCopy(computer, subject);
 		if (error.failure === "network" || error.failure === "unavailable")
 			return copyFor("radient-unreachable", subject);
+		if (error.failure === "stepup") return copyFor("stepup-required", subject);
 		return null;
 	}
 	if (error instanceof RadientUnreachableError)

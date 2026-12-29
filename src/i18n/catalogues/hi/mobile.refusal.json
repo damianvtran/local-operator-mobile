@@ -40,5 +40,8 @@
 	"mobile.refusal.computer_sign_in.body": "वहाँ Local Operator खोलें और साइन इन करें। इस फ़ोन पर साइन इन करने से यह ठीक नहीं होगा।",
 	"mobile.refusal.computer_attention.title": "{computer} पर Local Operator को आपके ध्यान की ज़रूरत है।",
 	"mobile.refusal.computer_attention.body": "फ़ोन एक्सेस सेट करना पूरा करने के लिए उसे वहाँ खोलें।",
-	"mobile.refusal.open_console.title": "{computer} के फ़ोन एक्सेस के लिए आपके Radient Console में एक बदलाव ज़रूरी है।"
+	"mobile.refusal.open_console.title": "{computer} के फ़ोन एक्सेस के लिए आपके Radient Console में एक बदलाव ज़रूरी है।",
+	"mobile.refusal.action.confirm_identity": "पुष्टि करें कि यह आप हैं",
+	"mobile.refusal.stepup.title": "Radient को पुष्टि चाहिए कि यह आप ही हैं।",
+	"mobile.refusal.stepup.body": "{computer} से फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर ऐप का कोड डालें।"
 }

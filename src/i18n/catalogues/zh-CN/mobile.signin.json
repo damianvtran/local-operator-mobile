@@ -37,5 +37,22 @@
 	"mobile.signin.mfa.enrollment_body_generic": "你的组织要求使用两步验证。请登录Radient以设置身份验证器应用并重新连接。",
 	"mobile.signin.mfa.reauth_title": "使用两步验证登录",
 	"mobile.signin.mfa.reauth_body": "{org_name}要求通过两步验证完成登录。请使用身份验证器的验证码重新登录以恢复连接。",
-	"mobile.signin.mfa.reauth_body_generic": "你的组织要求通过两步验证完成登录。请使用身份验证器的验证码重新登录以恢复连接。"
+	"mobile.signin.mfa.reauth_body_generic": "你的组织要求通过两步验证完成登录。请使用身份验证器的验证码重新登录以恢复连接。",
+	"mobile.signin.stepup.title": "确认是你本人",
+	"mobile.signin.stepup.body": "请输入身份验证器中的 6 位验证码，以重新连接到{computer}。",
+	"mobile.signin.stepup.recovery_body": "请输入你在设置两步验证时保存的恢复码之一。每个恢复码只能使用一次。",
+	"mobile.signin.stepup.code_label": "验证码",
+	"mobile.signin.stepup.recovery_label": "恢复码",
+	"mobile.signin.stepup.use_recovery": "改用恢复码",
+	"mobile.signin.stepup.use_code": "改用身份验证器验证码",
+	"mobile.signin.stepup.submit": "确认验证码",
+	"mobile.signin.stepup.wrong_code": "验证码无效。错误次数过多时，Radient会将你退出登录。",
+	"mobile.signin.stepup.wrong_code_left": "验证码无效。{attempts, plural, other {再输错 # 次，Radient就会将你退出登录。}}",
+	"mobile.signin.stepup.code_used": "该验证码已被使用。请等待身份验证器显示下一个验证码。",
+	"mobile.signin.stepup.locked_minutes": "尝试次数过多。请在{minutes, plural, other {# 分钟}}后重试。",
+	"mobile.signin.stepup.locked": "尝试次数过多。请等待几分钟后重试。",
+	"mobile.signin.stepup.network": "无法连接到Radient。请检查网络连接后重试。",
+	"mobile.signin.stepup.unavailable": "Radient目前没有响应。请稍后重试。",
+	"mobile.signin.stepup.rejected": "Radient无法确认该验证码。请重试。",
+	"mobile.signin.stepup.recovery_warning": "使用恢复码会让你退出其他Radient会话、授权和受信任的浏览器。如果只想在这部手机上确认是你本人，请改用身份验证器验证码。"
 }

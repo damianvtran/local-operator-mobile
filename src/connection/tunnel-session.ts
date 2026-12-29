@@ -86,6 +86,12 @@ export type TunnelSessionFailure =
 	| "billing"
 	/** 401: the phone's OAuth token is not accepted. */
 	| "oauth"
+	/** 401 `stepup_required`: the token IS accepted (`/v1/me` answers 200) but
+	 *  its sign-in needs a fresh two-step confirmation before a tunnel session
+	 *  can be minted. A new Radient sign-in does not clear it — the system
+	 *  browser reuses the console session without asking for a code — so it must
+	 *  never map to `oauth` (TestFlight loop, 2026-12-28). */
+	| "stepup"
 	/** Server-owned refusals have distinct remedies; none imply device pairing. */
 	| "disabled"
 	| "harness"
@@ -113,19 +119,61 @@ export class TunnelSessionError extends Error {
 	/** Classified org-enforced MFA requirement from `403 org_mfa_*` or refresh
 	 *  `401 invalid_grant` subtype, when present. */
 	readonly mfa?: RadientMfaRequirement;
+	/** The `stepup_required` challenge, set only on the `stepup` failure. */
+	readonly stepUp?: TunnelStepUpChallenge;
 	constructor(
 		failure: TunnelSessionFailure,
 		message: string,
 		status?: number,
 		retryAfterMs?: number,
 		mfa?: RadientMfaRequirement,
+		stepUp?: TunnelStepUpChallenge,
 	) {
 		super(message);
 		this.failure = failure;
 		if (status !== undefined) this.status = status;
 		if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
 		if (mfa !== undefined) this.mfa = mfa;
+		if (stepUp !== undefined) this.stepUp = stepUp;
 	}
+}
+
+/** What a `401 stepup_required` asks for. Only these two fields are read from
+ *  the body; nothing else the server sent is kept or shown. */
+export interface TunnelStepUpChallenge {
+	/** How recent the confirmation must be, in seconds, when the server said. */
+	maxAgeSeconds: number | null;
+	/** The methods the server accepts (`totp`, `recovery_code`). */
+	methods: readonly string[];
+}
+
+/** The refusal's machine code: `{code}` flat, or `{error: {code}}` nested —
+ *  the same two shapes lop's `_body_code` reads. */
+export function bodyCode(value: unknown): string | null {
+	if (typeof value !== "object" || value === null) return null;
+	const body = value as { code?: unknown; error?: unknown };
+	if (typeof body.code === "string" && body.code.length > 0) return body.code;
+	if (typeof body.error === "object" && body.error !== null) {
+		const nested = (body.error as { code?: unknown }).code;
+		if (typeof nested === "string" && nested.length > 0) return nested;
+	}
+	return null;
+}
+
+function stepUpChallengeFrom(value: unknown): TunnelStepUpChallenge {
+	const body =
+		typeof value === "object" && value !== null
+			? (value as { max_age?: unknown; methods?: unknown })
+			: {};
+	return {
+		maxAgeSeconds:
+			typeof body.max_age === "number" && Number.isFinite(body.max_age)
+				? body.max_age
+				: null,
+		methods: Array.isArray(body.methods)
+			? body.methods.filter((m): m is string => typeof m === "string")
+			: [],
+	};
 }
 
 export interface TunnelSessionDeps {
@@ -150,7 +198,7 @@ function apiUrl(deps: TunnelSessionDeps, path: string): string {
 	return `${(deps.apiBase ?? RADIENT_API_BASE).replace(TRAILING_SLASHES, "")}${path}`;
 }
 
-function retryAfterFrom(response: Response): number | undefined {
+export function retryAfterFrom(response: Response): number | undefined {
 	const raw = response.headers.get("retry-after");
 	if (!raw) return undefined;
 	const trimmed = raw.trim();
@@ -223,6 +271,15 @@ async function postSession(
 		);
 	}
 	if (response.status === 401) {
+		if (bodyCode(parsed) === "stepup_required")
+			throw new TunnelSessionError(
+				"stepup",
+				`${what} needs a two-step confirmation`,
+				401,
+				undefined,
+				undefined,
+				stepUpChallengeFrom(parsed),
+			);
 		throw new TunnelSessionError(
 			"oauth",
 			`${what} was refused: sign in with Radient again`,
@@ -285,6 +342,83 @@ function describeEnvelope(value: unknown): string | null {
 	return typeof msg === "string" && msg.length > 0 ? msg : null;
 }
 
+/** How long a `stepup_required` answer stands in for the next mint of the
+ *  same host: lop's `STEPUP_NEGATIVE_CACHE_S` (`tunnels/stepup.py`), so the
+ *  phone and the desktop back off the same endpoint alike. The invariant it
+ *  relies on: the answer cannot change until the reader confirms (which clears
+ *  the entry, `clearStepUpRequired`) or the server's own state moves, and a
+ *  60 s lag on the second only costs one extra prompt. */
+export const STEPUP_NEGATIVE_CACHE_MS = 60_000;
+
+/** Per HOST and SIGN-IN, not per manager: a route switch builds a new manager,
+ *  and the foreground warm-up, the live list's renewal and a Retry each mint
+ *  through whichever manager is current — all of them must share the one
+ *  answer rather than each re-asking `/session/code` while a prompt is open.
+ *  The OAuth token is part of the key because the answer belongs to that
+ *  sign-in: a new sign-in (or an hourly rotation, at the cost of one request)
+ *  is asked afresh rather than refused from an older sign-in's record. */
+const stepUpPending = new Map<
+	string,
+	{ error: TunnelSessionError; until: number }
+>();
+
+/** Bumped by every clear. A mint records its `stepup_required` only if no
+ *  clear happened while it was in flight: a pre-confirmation answer landing
+ *  after a successful step-up would otherwise re-arm the record and refuse
+ *  the retry locally — and the reader's next try could spend a single-use
+ *  recovery code on a sign-in that was already confirmed. */
+const stepUpEpochs = new Map<string, number>();
+let stepUpGlobalEpoch = 0;
+
+const hostKey = (hostname: string): string => hostname.toLowerCase();
+
+/** FNV-1a: the record must not keep the token itself, only tell two apart. */
+function tokenFingerprint(token: string): string {
+	let hash = 0x811c9dc5;
+	for (let index = 0; index < token.length; index += 1) {
+		hash ^= token.charCodeAt(index);
+		hash = Math.imul(hash, 0x01000193);
+	}
+	return (hash >>> 0).toString(36);
+}
+
+const recordKey = (hostname: string, token: string): string =>
+	`${hostKey(hostname)}\u0000${tokenFingerprint(token)}`;
+
+function stepUpEpoch(hostname: string): string {
+	return `${stepUpGlobalEpoch}.${stepUpEpochs.get(hostKey(hostname)) ?? 0}`;
+}
+
+function pendingStepUp(
+	hostname: string,
+	token: string,
+	now: number,
+): TunnelSessionError | null {
+	const key = recordKey(hostname, token);
+	const entry = stepUpPending.get(key);
+	if (!entry) return null;
+	if (entry.until <= now) {
+		stepUpPending.delete(key);
+		return null;
+	}
+	return entry.error;
+}
+
+/** Forgets every recorded `stepup_required` for `hostname` (after a
+ *  successful step-up), or with no host every record (sign-out, a revoked
+ *  authorization, tests). */
+export function clearStepUpRequired(hostname?: string): void {
+	if (hostname === undefined) {
+		stepUpPending.clear();
+		stepUpGlobalEpoch += 1;
+		return;
+	}
+	const host = hostKey(hostname);
+	stepUpEpochs.set(host, (stepUpEpochs.get(host) ?? 0) + 1);
+	for (const key of [...stepUpPending.keys()])
+		if (key.startsWith(`${host}\u0000`)) stepUpPending.delete(key);
+}
+
 /** Builds the app's session shape from a token response. `refresh_expires_in` is
  *  the remaining seconds of the 30-day window, so it can be shorter than 30 days
  *  and must be used as given. */
@@ -319,23 +453,41 @@ export async function mintTunnelSession(
 	input: { tunnelId: string; hostname: string; oauthAccessToken: string },
 	deps: TunnelSessionDeps = {},
 ): Promise<TunnelSession> {
+	const now = deps.now ?? (() => Date.now());
+	const pending = pendingStepUp(input.hostname, input.oauthAccessToken, now());
+	if (pending) throw pending;
+	const epoch = stepUpEpoch(input.hostname);
 	const cryptoDeps = deps.crypto ?? {};
 	const pkce = await createPkcePair(cryptoDeps);
 	const state = await randomState(cryptoDeps);
 
-	const codeBody = await postSession(
-		apiUrl(deps, "/v1/tunnels/session/code"),
-		{
-			tunnel_id: input.tunnelId,
-			hostname: input.hostname,
-			state,
-			code_challenge: pkce.challenge,
-			code_challenge_method: "S256",
-		},
-		"the tunnel session code request",
-		deps,
-		input.oauthAccessToken,
-	);
+	let codeBody: unknown;
+	try {
+		codeBody = await postSession(
+			apiUrl(deps, "/v1/tunnels/session/code"),
+			{
+				tunnel_id: input.tunnelId,
+				hostname: input.hostname,
+				state,
+				code_challenge: pkce.challenge,
+				code_challenge_method: "S256",
+			},
+			"the tunnel session code request",
+			deps,
+			input.oauthAccessToken,
+		);
+	} catch (error) {
+		if (
+			error instanceof TunnelSessionError &&
+			error.failure === "stepup" &&
+			stepUpEpoch(input.hostname) === epoch
+		)
+			stepUpPending.set(recordKey(input.hostname, input.oauthAccessToken), {
+				error,
+				until: now() + STEPUP_NEGATIVE_CACHE_MS,
+			});
+		throw error;
+	}
 
 	// issueSessionCode uses responses.WriteJSON ({msg,result}); token/refresh
 	// use c.JSON directly. Unwrap this endpoint only, retaining older raw servers.
@@ -532,6 +684,10 @@ export interface TunnelSessionManagerDeps extends TunnelSessionDeps {
 	 *  cannot leave the store behind the manager. */
 	persist?: (session: TunnelSession) => Promise<void>;
 	initial?: TunnelSession | null;
+	/** A PROACTIVE re-mint (the day-25 one, while the handle still works) met
+	 *  `stepup_required`. The current session keeps serving; this raises the
+	 *  confirmation without blocking. Only an expired handle blocks. */
+	onStepUpRequired?: (error: TunnelSessionError) => void;
 }
 
 /**
@@ -545,6 +701,7 @@ export class TunnelSessionManager {
 	private session: TunnelSession | null;
 	private refreshInFlight: Promise<TunnelSession> | null = null;
 	private remintInFlight: Promise<TunnelSession> | null = null;
+	private mintInFlight: Promise<TunnelSession> | null = null;
 
 	private readonly deps: TunnelSessionManagerDeps;
 	private retired = false;
@@ -612,8 +769,21 @@ export class TunnelSessionManager {
 		);
 	}
 
-	/** Mints from scratch, using a fresh OAuth access token. */
+	/** Mints from scratch, using a fresh OAuth access token. Single-flight:
+	 *  two callers that race on a cold start share one `/session/code`, and so
+	 *  one `stepup_required` answer rather than two. */
 	mint(input: { tunnelId: string; hostname: string }): Promise<TunnelSession> {
+		if (this.mintInFlight) return this.mintInFlight;
+		this.mintInFlight = this.runMint(input).finally(() => {
+			this.mintInFlight = null;
+		});
+		return this.mintInFlight;
+	}
+
+	private runMint(input: {
+		tunnelId: string;
+		hostname: string;
+	}): Promise<TunnelSession> {
 		return this.track(
 			(async () => {
 				if (this.retired)
@@ -736,8 +906,22 @@ export class TunnelSessionManager {
 			// tunnel version and revocation. Never extend/trust the expired handle.
 			session = await this.remint(signal);
 		}
-		if (needsRemint(session, this.deps.now))
-			session = await this.remint(signal);
+		if (needsRemint(session, this.deps.now)) {
+			try {
+				session = await this.remint(signal);
+			} catch (error) {
+				/* The handle still has days left: a confirmation is not a reason to
+				 *  stop the reader now. Ask without blocking and keep serving; the
+				 *  per-host record holds the re-ask to one request a minute. */
+				if (
+					!(error instanceof TunnelSessionError) ||
+					error.failure !== "stepup" ||
+					!this.deps.onStepUpRequired
+				)
+					throw error;
+				this.deps.onStepUpRequired(error);
+			}
+		}
 		if (grantNeedsRefresh(session, this.deps.now))
 			session = await this.refresh(signal);
 		return session;

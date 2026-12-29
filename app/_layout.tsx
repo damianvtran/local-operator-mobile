@@ -24,6 +24,7 @@ import {
 	ConnectionProvider,
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
+import { StepUpSheet } from "@/features/auth/step-up-sheet";
 import { useSavedComputersHydration } from "@/features/auth/use-saved-computers-hydration";
 import { useDeepLinkResolution } from "@/features/deep-links/use-deep-link-resolution";
 import { NotificationPermissionPrimer } from "@/features/notifications/permission-primer-sheet";
@@ -116,6 +117,9 @@ export default function RootLayout() {
 											 *  router so a question shows on every screen, not only the
 											 *  conversation it belongs to. */}
 											<AskArrivalHost />
+											{/* A tunnel mint's two-step confirmation: root-mounted so it opens
+											 *  over the screen that raised it, keeping drafts and place. */}
+											<StepUpSheet />
 											<ToastHost />
 										</CommunityProvider>
 									</TeamBridgeProvider>

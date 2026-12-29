@@ -151,7 +151,7 @@ const NAMESPACES = [
 		name: "mobile.signin",
 		messages: signin,
 		context: signinContext,
-		expected: 39, // Org MFA S4c +7: panel.browser_cancelled + mfa.{enrollment_title,enrollment_body,enrollment_body_generic,reauth_title,reauth_body,reauth_body_generic} (32 + 7 = 39). M3 S4 −1: the dead mobile.signin.diagnostics (no call site; the panel uses show_/hide_diagnostics) removed (33 − 1 = 32). M3 S2a +1: the loopback-unavailable detail (32 + 1 = 33); 18 + 14: S1 sign-in panel, sign-in/welcome screens (M3 slice S1)
+		expected: 56, // fix/tunnel-mint-mfa-stepup round-1 remediation +1: stepup.recovery_warning (55 + 1 = 56). fix/tunnel-mint-mfa-stepup +16: the tunnel mint's two-step confirmation sheet, stepup.{title,body,recovery_body,code_label,recovery_label,use_recovery,use_code,submit,wrong_code,wrong_code_left,code_used,locked_minutes,locked,network,unavailable,rejected} (39 + 16 = 55). Org MFA S4c +7: panel.browser_cancelled + mfa.{enrollment_title,enrollment_body,enrollment_body_generic,reauth_title,reauth_body,reauth_body_generic} (32 + 7 = 39). M3 S4 −1: the dead mobile.signin.diagnostics (no call site; the panel uses show_/hide_diagnostics) removed (33 − 1 = 32). M3 S2a +1: the loopback-unavailable detail (32 + 1 = 33); 18 + 14: S1 sign-in panel, sign-in/welcome screens (M3 slice S1)
 	},
 	{
 		name: "mobile.asks",
@@ -324,7 +324,7 @@ const NAMESPACES = [
 		/* M1 no-terminal: the refusal surface's named causes (11 titles, 9 bodies),
 		 *  their six actions, the "How to turn it on" sheet (2) and the "Using a
 		 *  terminal?" disclosure with its block label (2). */
-		expected: 42, // PR #261 round-1 remediation +3: the suspended body, the relay-refused title and body (39 + 3 = 42); M1 scope additions +9: core C1 kinds (wait_network and wait_reconnect title/body, the computer's sign-in and attention title/body, open_console title) (30 + 9 = 39)
+		expected: 45, // fix/tunnel-mint-mfa-stepup +3: the step-up refusal's title and body and its "Confirm it's you" action (42 + 3 = 45). PR #261 round-1 remediation +3: the suspended body, the relay-refused title and body (39 + 3 = 42); M1 scope additions +9: core C1 kinds (wait_network and wait_reconnect title/body, the computer's sign-in and attention title/body, open_console title) (30 + 9 = 39)
 	},
 	{
 		name: "mobile.notifications",

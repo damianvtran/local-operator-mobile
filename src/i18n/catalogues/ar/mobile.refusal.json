@@ -40,5 +40,8 @@
 	"mobile.refusal.computer_sign_in.body": "يُرجى فتح Local Operator هناك وتسجيل الدخول. تسجيل الدخول على هذا الهاتف لن يحل المشكلة.",
 	"mobile.refusal.computer_attention.title": "يحتاج Local Operator على {computer} إلى انتباهك.",
 	"mobile.refusal.computer_attention.body": "يُرجى فتحه هناك لإكمال إعداد الوصول عبر الهاتف.",
-	"mobile.refusal.open_console.title": "يتطلب الوصول عبر الهاتف إلى {computer} تغييرًا في Radient Console الخاص بك."
+	"mobile.refusal.open_console.title": "يتطلب الوصول عبر الهاتف إلى {computer} تغييرًا في Radient Console الخاص بك.",
+	"mobile.refusal.action.confirm_identity": "تأكيد هويتك",
+	"mobile.refusal.stepup.title": "تحتاج Radient إلى أن تؤكد هويتك.",
+	"mobile.refusal.stepup.body": "أدخِل رمزًا من تطبيق المصادقة لإعادة الاتصال بـ {computer}."
 }

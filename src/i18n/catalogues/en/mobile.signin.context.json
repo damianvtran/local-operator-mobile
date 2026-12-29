@@ -154,5 +154,73 @@
 	"mobile.signin.mfa.reauth_body_generic": {
 		"role": "help",
 		"note": "Fallback body under \"Sign in with two-step verification\" when no organization name was supplied. Matches mobile.signin.mfa.reauth_body with \"Your organization\" in place of {org_name}."
+	},
+	"mobile.signin.stepup.title": {
+		"role": "heading",
+		"note": "Title of the sheet where the reader types a two-step verification code so this phone can keep reaching their computer. Imperative heading, no final full stop. Same wording as mobile.refusal.action.confirm_identity where your language allows."
+	},
+	"mobile.signin.stepup.body": {
+		"role": "help",
+		"note": "Instruction under the sheet title when the reader enters an authenticator code. {computer} is the computer's name. \"6\" is the number of digits in the code: keep the digit."
+	},
+	"mobile.signin.stepup.recovery_body": {
+		"role": "help",
+		"note": "Instruction under the sheet title after the reader switched to a recovery code (a one-time backup code saved when two-step verification was set up). Each recovery code can be used once."
+	},
+	"mobile.signin.stepup.code_label": {
+		"role": "meta",
+		"note": "Label of the text field for the 6-digit code from the authenticator app. Short."
+	},
+	"mobile.signin.stepup.recovery_label": {
+		"role": "meta",
+		"note": "Label of the text field for a recovery code (one-time backup code). Short."
+	},
+	"mobile.signin.stepup.use_recovery": {
+		"role": "button",
+		"note": "Quiet button that switches the sheet from the authenticator code to a recovery code, for a reader without their authenticator app."
+	},
+	"mobile.signin.stepup.use_code": {
+		"role": "button",
+		"note": "Quiet button that switches the sheet back from a recovery code to the authenticator code."
+	},
+	"mobile.signin.stepup.submit": {
+		"role": "button",
+		"note": "Primary button that sends the typed code to Radient. Short: \"confirm\" + \"code\"."
+	},
+	"mobile.signin.stepup.wrong_code": {
+		"role": "status",
+		"note": "Error under the code field when Radient refused the code and did not say how many tries remain. The second sentence warns that repeated wrong codes end the reader's Radient sign-in. \"Radient\" stays verbatim in Latin script."
+	},
+	"mobile.signin.stepup.wrong_code_left": {
+		"role": "status",
+		"note": "Error under the code field when Radient refused the code and said how many more wrong codes it accepts before it signs the reader out. {attempts} is a whole number. ICU plural: keep the {attempts, plural, ...} structure and the # in the arms; add the plural arms your language needs. \"Radient\" stays verbatim in Latin script."
+	},
+	"mobile.signin.stepup.code_used": {
+		"role": "status",
+		"note": "Error when the code was correct but had already been used. Authenticator apps show a new code every 30 seconds or so; the reader waits for the next one."
+	},
+	"mobile.signin.stepup.locked_minutes": {
+		"role": "status",
+		"note": "Error when Radient locked code entry after too many attempts and said how long to wait. {minutes} is a whole number of minutes (rounded up). ICU plural: keep the {minutes, plural, ...} structure and the # in every arm; add the plural arms your language needs."
+	},
+	"mobile.signin.stepup.locked": {
+		"role": "status",
+		"note": "Error when Radient locked code entry after too many attempts and did not say how long to wait."
+	},
+	"mobile.signin.stepup.network": {
+		"role": "status",
+		"note": "Error when this phone could not reach Radient to check the code (no network). The reader can tap Confirm again. \"Radient\" stays verbatim in Latin script."
+	},
+	"mobile.signin.stepup.unavailable": {
+		"role": "status",
+		"note": "Error when Radient answered but could not check the code right now (a server problem). Same wording family as mobile.refusal.radient_unreachable.title. \"Radient\" stays verbatim in Latin script."
+	},
+	"mobile.signin.stepup.rejected": {
+		"role": "status",
+		"note": "Error for any other refusal of the code by Radient. \"Radient\" stays verbatim in Latin script."
+	},
+	"mobile.signin.stepup.recovery_warning": {
+		"role": "status",
+		"note": "Warning shown above the Confirm button only after the reader switched to a recovery code, before they submit it. Using a recovery code ends the reader's OTHER Radient sessions, app grants and trusted browsers (not only this phone). The second sentence offers the authenticator code as the alternative that affects only this phone. \"Radient\" stays verbatim in Latin script."
 	}
 }

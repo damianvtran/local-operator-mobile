@@ -37,5 +37,22 @@
 	"mobile.signin.mfa.enrollment_body_generic": "Your organization requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
 	"mobile.signin.mfa.reauth_title": "Sign in with two-step verification",
 	"mobile.signin.mfa.reauth_body": "{org_name} requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect.",
-	"mobile.signin.mfa.reauth_body_generic": "Your organization requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect."
+	"mobile.signin.mfa.reauth_body_generic": "Your organization requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect.",
+	"mobile.signin.stepup.title": "Confirm it's you",
+	"mobile.signin.stepup.body": "Enter the 6-digit code from your authenticator app to reconnect to {computer}.",
+	"mobile.signin.stepup.recovery_body": "Enter one of the recovery codes you saved when you set up two-step verification. Each code works only once.",
+	"mobile.signin.stepup.code_label": "Authenticator code",
+	"mobile.signin.stepup.recovery_label": "Recovery code",
+	"mobile.signin.stepup.use_recovery": "Use a recovery code",
+	"mobile.signin.stepup.use_code": "Use an authenticator code",
+	"mobile.signin.stepup.submit": "Confirm code",
+	"mobile.signin.stepup.wrong_code": "That code didn't work. Too many wrong codes sign you out of Radient.",
+	"mobile.signin.stepup.wrong_code_left": "That code didn't work. {attempts, plural, one {You can try # more time before Radient signs you out.} other {You can try # more times before Radient signs you out.}}",
+	"mobile.signin.stepup.code_used": "That code was already used. Wait for the next code in your authenticator app.",
+	"mobile.signin.stepup.locked_minutes": "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+	"mobile.signin.stepup.locked": "Too many attempts. Wait a few minutes, then try again.",
+	"mobile.signin.stepup.network": "Couldn't reach Radient. Check your connection, then try again.",
+	"mobile.signin.stepup.unavailable": "Radient isn't responding right now. Try again in a moment.",
+	"mobile.signin.stepup.rejected": "Radient couldn't confirm that code. Try again.",
+	"mobile.signin.stepup.recovery_warning": "Using a recovery code signs out your other Radient sessions, grants and trusted browsers. To confirm it's you only on this phone, use your authenticator code instead."
 }
