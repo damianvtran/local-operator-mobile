@@ -688,6 +688,55 @@ async function resolveAttachedBuildNumber(
 	}
 }
 
+/**
+ * The FAILED upload record for one iOS `(version, buildNumber)`, as the
+ * human-readable errors to report — or null when no upload with that
+ * version+build has failed. A failed upload never produces a `/v1/builds`
+ * record at all, which is why the old wait simply timed out for 40 minutes
+ * while Apple had already rejected the binary (ITMS-90683, uploads
+ * 0.3.11–0.3.16).
+ *
+ * The collection is app-scoped (`/v1/apps/{id}/buildUploads`): the top-level
+ * `/v1/buildUploads` is 403. Each record carries `cfBundleShortVersionString`
+ * and `cfBundleVersion`, and `state` is an object with its own `state` enum
+ * plus `errors`/`warnings` arrays (`BuildUpload.Attributes.State`).
+ *
+ * Only reports failure when EVERY matching upload is FAILED: a later retry of
+ * the same number that is still processing must keep the wait running.
+ */
+function findFailedBuildUploadErrors(
+	collection: { data: Resource[] },
+	version: string,
+	buildNumber: string,
+): string[] | null {
+	const matches = collection.data.filter(
+		(item) =>
+			item.type === "buildUploads" &&
+			asString(item.attributes.cfBundleShortVersionString) === version &&
+			asString(item.attributes.cfBundleVersion) === buildNumber,
+	);
+	if (matches.length === 0) return null;
+	const states = matches.map((item) => {
+		const raw = item.attributes.state;
+		if (!isObject(raw)) return { state: "UNKNOWN", errors: [] as string[] };
+		const errors: string[] = [];
+		if (Array.isArray(raw.errors)) {
+			for (const entry of raw.errors) {
+				if (!isObject(entry)) continue;
+				const code = asString(entry.code);
+				const description = asString(entry.description);
+				const parts = [code, description].filter(
+					(part): part is string => part !== null,
+				);
+				if (parts.length > 0) errors.push(parts.join(": "));
+			}
+		}
+		return { state: asString(raw.state) ?? "UNKNOWN", errors };
+	});
+	if (!states.every((entry) => entry.state === "FAILED")) return null;
+	return [...new Set(states.flatMap((entry) => entry.errors))];
+}
+
 async function waitForValidBuild(params: {
 	client: AscClient;
 	appId: string;
@@ -702,6 +751,44 @@ async function waitForValidBuild(params: {
 	const deadlineMs = params.nowMs() + params.timeoutSeconds * 1_000;
 	let lastState = "not yet visible";
 	let attempt = 0;
+	let uploadLookupWarned = false;
+
+	/* Fail fast on a rejected UPLOAD: Apple answers the upload POST with 2xx and
+	 * then fails it asynchronously (the TestFlight step prints "Successfully
+	 * uploaded" either way), and no `/v1/builds` record ever appears, so without
+	 * this lookup the wait can only time out. Advisory on transport/HTTP errors:
+	 * the build status wait must not break because the uploads endpoint
+	 * refused or was unavailable. */
+	const checkFailedUpload = async (): Promise<string | null> => {
+		try {
+			const uploads = await params.client.getCollection(
+				query(`/v1/apps/${encodeURIComponent(params.appId)}/buildUploads`, {
+					limit: 50,
+				}),
+			);
+			const errors = findFailedBuildUploadErrors(
+				uploads,
+				params.version,
+				params.buildNumber,
+			);
+			if (errors === null) return null;
+			const detail =
+				errors.length > 0 ? errors.join(" | ") : "no error detail reported";
+			return (
+				`App Store Connect FAILED the upload of iOS build ${params.version} (${params.buildNumber}): ${detail}. ` +
+				"No build record will appear for it, and the failed upload's build number cannot be reused — " +
+				"fix the rejection above and re-upload with a NEW build number."
+			);
+		} catch (error) {
+			if (!uploadLookupWarned) {
+				uploadLookupWarned = true;
+				params.log(
+					`Could not read build uploads for app ${params.appId} (${error instanceof Error ? error.message : String(error)}); continuing to wait for /v1/builds.`,
+				);
+			}
+			return null;
+		}
+	};
 
 	for (;;) {
 		attempt += 1;
@@ -749,6 +836,8 @@ async function waitForValidBuild(params: {
 			}
 		} else {
 			lastState = "not yet visible";
+			const uploadFailure = await checkFailedUpload();
+			if (uploadFailure !== null) throw new Error(uploadFailure);
 		}
 
 		const remainingMs = deadlineMs - params.nowMs();

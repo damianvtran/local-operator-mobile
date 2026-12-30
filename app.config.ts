@@ -559,8 +559,18 @@ const config: ExpoConfig = {
 					"Allow $(PRODUCT_NAME) to use your location to find nearby places and directions you ask for.",
 				locationAlwaysPermission: false,
 				locationAlwaysAndWhenInUsePermission: false,
-				// Motion activity is never read; omit its usage string too.
-				motionUsagePermission: false,
+				// Motion activity: the app never calls a motion API (location is only
+				// one-shot foreground nearby-places), but the string must stay NON-EMPTY.
+				// `false` deletes NSMotionUsageDescription from the built Info.plist,
+				// while expo-location's iOS sources still link CoreMotion
+				// (CMMotionActivityManager), so Apple's upload validation rejects the
+				// binary with ITMS-90683 ("Missing purpose string in Info.plist …
+				// NSMotionUsageDescription") — every upload 0.3.11–0.3.16 failed this
+				// way (expo/expo#49319; `ios.infoPlist` cannot override the delete).
+				// The sentence is what the system alert would show if the key were
+				// ever requested: nearby places only, no movement recording.
+				motionUsagePermission:
+					"Allow $(PRODUCT_NAME) to use your motion activity only to make a location you ask for more accurate; it never records your movement.",
 				isIosBackgroundLocationEnabled: false,
 				isAndroidBackgroundLocationEnabled: false,
 				isAndroidForegroundServiceEnabled: false,
