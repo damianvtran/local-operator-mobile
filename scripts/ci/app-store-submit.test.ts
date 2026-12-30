@@ -17,6 +17,8 @@ import {
 } from "./app-store-submit.ts";
 
 const SCRIPT = fileURLToPath(new URL("./app-store-submit.ts", import.meta.url));
+const UPLOAD_TIMED_OUT_RE = /Timed out waiting for iOS build 0\.1\.6 \(1824\)/;
+const PROCESSING_INVALID_RE = /processingState=INVALID/;
 
 const { privateKey, publicKey } = generateKeyPairSync("ec", {
 	namedCurve: "prime256v1",
@@ -1032,6 +1034,143 @@ describe("app-store-submit", () => {
 		await expect(run()).rejects.toThrow(/Malformed links\.next/);
 		mode = "foreign_item";
 		await expect(run()).rejects.toThrow(/unrelated item/);
+	});
+
+	it("fails fast with the real reason when Apple rejected the build UPLOAD, and keeps waiting when the upload lookup is unavailable", async () => {
+		const notesPath = makeNotesFile();
+		let mode: "failed" | "lookup_down" | "build_present" = "failed";
+		let clock = 0;
+		const logs: string[] = [];
+		const { baseUrl, calls } = await startMockAsc((call, res) => {
+			if (call.path === "/v1/apps") {
+				return json(res, 200, {
+					data: [
+						{
+							type: "apps",
+							id: "app-1",
+							attributes: { bundleId: "com.localoperator.mobile" },
+						},
+					],
+					links: { next: null },
+				});
+			}
+			if (call.path === "/v1/apps/app-1/appStoreVersions") {
+				return json(res, 200, { data: [] });
+			}
+			if (call.path === "/v1/apps/app-1/reviewSubmissions") {
+				return json(res, 200, { data: [] });
+			}
+			if (call.path === "/v1/apps/app-1/buildUploads") {
+				if (mode === "lookup_down") return json(res, 403, {});
+				return json(res, 200, {
+					data: [
+						{
+							type: "buildUploads",
+							id: "upload-old",
+							attributes: {
+								cfBundleShortVersionString: "0.1.5",
+								cfBundleVersion: "1823",
+								state: {
+									state: "FAILED",
+									errors: [
+										{ code: "ITMS-99999", description: "Other release" },
+									],
+								},
+							},
+						},
+						{
+							type: "buildUploads",
+							id: "upload-1824",
+							attributes: {
+								cfBundleShortVersionString: "0.1.6",
+								cfBundleVersion: "1824",
+								state: {
+									state: "FAILED",
+									errors: [
+										{
+											code: "ITMS-90683",
+											description:
+												"Missing purpose string in Info.plist. NSMotionUsageDescription",
+										},
+									],
+								},
+							},
+						},
+					],
+					links: { next: null },
+				});
+			}
+			if (call.path === "/v1/builds") {
+				if (mode === "build_present") {
+					return json(res, 200, buildDoc("0.1.6", "1824", "INVALID"));
+				}
+				return json(res, 200, {
+					data: [],
+					included: [],
+					links: { next: null },
+				});
+			}
+			return json(res, 404, {});
+		});
+
+		const run = () =>
+			submitToAppStore({
+				credentials: { keyId: "K", issuerId: "I", privateKeyPem: PRIVATE_PEM },
+				bundleId: "com.localoperator.mobile",
+				version: "0.1.6",
+				buildNumber: "1824",
+				notesPath,
+				previousTag: null,
+				releaseType: "AFTER_APPROVAL",
+				phasedRelease: false,
+				cancelActiveReview: false,
+				checkOnly: false,
+				waitTimeoutSeconds: 60,
+				pollIntervalSeconds: 30,
+				readyTimeoutSeconds: 1,
+				apiBase: baseUrl,
+				nowMs: () => clock,
+				sleepMs: async (ms) => {
+					clock += ms;
+				},
+				log: (message) => logs.push(message),
+			});
+
+		// A FAILED upload record for THIS version+build: reject on the first
+		// poll, naming Apple's real errors, instead of timing out 40 minutes
+		// later with "last observed: not yet visible".
+		mode = "failed";
+		const failure = await run().catch((error: unknown) => error);
+		expect(failure).toBeInstanceOf(Error);
+		const message = (failure as Error).message;
+		expect(message).toContain("FAILED the upload of iOS build 0.1.6 (1824)");
+		expect(message).toContain("ITMS-90683");
+		expect(message).toContain(
+			"Missing purpose string in Info.plist. NSMotionUsageDescription",
+		);
+		expect(message).toContain("NEW build number");
+		// A failed upload for a different version+build is not this build's reason.
+		expect(message).not.toContain("ITMS-99999");
+		expect(calls.filter((call) => call.path === "/v1/builds")).toHaveLength(1);
+
+		// A refused uploads lookup must not break the build wait: the timeout
+		// still fires, after exactly one advisory log line.
+		mode = "lookup_down";
+		clock = 0;
+		logs.length = 0;
+		await expect(run()).rejects.toThrow(UPLOAD_TIMED_OUT_RE);
+		expect(
+			logs.filter((line) => line.includes("Could not read build uploads")),
+		).toHaveLength(1);
+
+		// When a build record exists, the uploads collection is never queried.
+		mode = "build_present";
+		clock = 0;
+		calls.length = 0;
+		await expect(run()).rejects.toThrow(PROCESSING_INVALID_RE);
+		expect(
+			calls.filter((call) => call.path === "/v1/apps/app-1/buildUploads"),
+		).toHaveLength(0);
 	});
 
 	it("retries HTTP 429 on GET and surfaces sanitized Apple 409 validation errors without leaking JWTs", async () => {
