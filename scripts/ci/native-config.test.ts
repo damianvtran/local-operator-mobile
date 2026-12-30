@@ -15,6 +15,7 @@ import {
 	EXPO_NOTIFICATIONS_RECEIVER,
 	IOS_EXCEPTION_DOMAINS,
 	IOS_FORBIDDEN_KEYS,
+	IOS_FORBIDDEN_LOCATION_KEYS,
 	LAUNCHER_LABEL,
 	summarize,
 	TEAM_BRIDGE_RECEIVER,
@@ -59,6 +60,10 @@ const validPlist = (): Record<string, unknown> => ({
 		"Take a photo to attach to your message. The photo is sent to your own computer and not saved to your library.",
 	NSLocalNetworkUsageDescription:
 		"Connect to the relay running on your own computer when it is on the same Wi-Fi network. The app reaches only the address you enter, and does not scan your network.",
+	NSLocationWhenInUseUsageDescription:
+		"Allow $(PRODUCT_NAME) to use your location to find nearby places and directions you ask for.",
+	NSMotionUsageDescription:
+		"Allow $(PRODUCT_NAME) to use your motion activity only to make a location you ask for more accurate; it never records your movement.",
 	NSAppTransportSecurity: {
 		NSAllowsArbitraryLoads: false,
 		NSAllowsLocalNetworking: true,
@@ -255,6 +260,42 @@ describe("checkIosInfoPlist", () => {
 			"NSLocalNetworkUsageDescription",
 		]);
 	});
+
+	it.each([undefined, "", "   "])(
+		"requires the motion usage string, whose absence Apple rejects at upload (ITMS-90683): %j",
+		(value) => {
+			/* expo-location still links CoreMotion even though the app calls no
+			 * motion API; `motionUsagePermission: false` deletes the key and
+			 * every upload 0.3.11–0.3.16 failed validation as a result. */
+			const plist = validPlist();
+			if (value === undefined) delete plist.NSMotionUsageDescription;
+			else plist.NSMotionUsageDescription = value;
+			expect(fields(checkIosInfoPlist(plist))).toEqual([
+				"NSMotionUsageDescription",
+			]);
+		},
+	);
+
+	it.each([undefined, "", "   "])(
+		"requires the When-In-Use location string the nearby-places request shows: %j",
+		(value) => {
+			const plist = validPlist();
+			if (value === undefined) delete plist.NSLocationWhenInUseUsageDescription;
+			else plist.NSLocationWhenInUseUsageDescription = value;
+			expect(fields(checkIosInfoPlist(plist))).toEqual([
+				"NSLocationWhenInUseUsageDescription",
+			]);
+		},
+	);
+
+	it.each(IOS_FORBIDDEN_LOCATION_KEYS)(
+		"reports the Always location key %s as over-declaration — capture is foreground-only",
+		(key) => {
+			const plist = validPlist();
+			plist[key] = "Allow $(PRODUCT_NAME) to access your location";
+			expect(fields(checkIosInfoPlist(plist))).toEqual([key]);
+		},
+	);
 });
 
 describe("checkAndroidManifest", () => {
@@ -526,6 +567,8 @@ describe("summarize", () => {
 	it("names the concrete things checked, not a generic pass", () => {
 		expect(summarize("ios")).toContain("NSAllowsLocalNetworking");
 		expect(summarize("ios")).toContain('CFBundleDisplayName="Operator"');
+		expect(summarize("ios")).toContain("NSMotionUsageDescription");
+		expect(summarize("ios")).toContain("NSLocationWhenInUseUsageDescription");
 		expect(summarize("android-badging")).toContain(
 			'application-label="Operator"',
 		);

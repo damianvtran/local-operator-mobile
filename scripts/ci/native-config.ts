@@ -145,6 +145,18 @@ export const IOS_FORBIDDEN_KEYS = [
 	"NSPhotoLibraryAddUsageDescription",
 ] as const;
 
+/** The Always-authorization location strings that may NEVER appear in the
+ *  built app: location capture is one-shot while the app is foreground
+ *  (nearby places), so an Always purpose string would be a capability the app
+ *  never uses — and `app.config.ts` sets both options to `false` for exactly
+ *  that reason. Pinned here on the BUILT plist because a plugin default or a
+ *  transitive dependency could re-add either key without touching the config
+ *  source the unit test reads. */
+export const IOS_FORBIDDEN_LOCATION_KEYS = [
+	"NSLocationAlwaysUsageDescription",
+	"NSLocationAlwaysAndWhenInUseUsageDescription",
+] as const;
+
 /** The Android permissions that may NEVER appear in the release merged
  *  manifest. `expo-image-picker`'s library manifest declares both storage
  *  permissions for camera-roll flows this app does not use; the media-library
@@ -210,6 +222,16 @@ export function checkIosInfoPlist(plist: unknown): Finding[] {
 		}
 	}
 
+	for (const key of IOS_FORBIDDEN_LOCATION_KEYS) {
+		if (key in plist) {
+			findings.push({
+				field: key,
+				problem:
+					"present — location capture is foreground-only (When-In-Use), so an Always location string is over-declaration (set the expo-location option to false in app.config.ts)",
+			});
+		}
+	}
+
 	// Check the built product, not only app.config.ts: a config/plugin omission
 	// otherwise leaves each uploaded build waiting for a manual compliance answer.
 	if (plist.ITSAppUsesNonExemptEncryption !== false) {
@@ -244,6 +266,32 @@ export function checkIosInfoPlist(plist: unknown): Finding[] {
 			field: "NSLocalNetworkUsageDescription",
 			problem:
 				"missing or empty — the local-network alert would have no rationale",
+		});
+	}
+
+	/* The location strings: the app asks for nearby places in the foreground,
+	 * so the When-In-Use string is its one real location declaration. The motion
+	 * string is NOT optional: expo-location's iOS sources link CoreMotion
+	 * (CMMotionActivityManager) even though the app calls no motion API, and
+	 * Apple's upload validation rejects a binary whose Info.plist lacks
+	 * NSMotionUsageDescription with ITMS-90683 — every upload 0.3.11–0.3.16
+	 * failed that way after `motionUsagePermission: false` deleted the key
+	 * (expo/expo#49319). Checked on the BUILT plist because that is where the
+	 * plugin's delete lands. */
+	const whenInUse = plist.NSLocationWhenInUseUsageDescription;
+	if (typeof whenInUse !== "string" || whenInUse.trim().length === 0) {
+		findings.push({
+			field: "NSLocationWhenInUseUsageDescription",
+			problem:
+				"missing or empty — the nearby-places location request would have no rationale (set the expo-location plugin's locationWhenInUsePermission in app.config.ts)",
+		});
+	}
+	const motion = plist.NSMotionUsageDescription;
+	if (typeof motion !== "string" || motion.trim().length === 0) {
+		findings.push({
+			field: "NSMotionUsageDescription",
+			problem:
+				"missing or empty — expo-location still links CoreMotion, so Apple's upload validation rejects the build with ITMS-90683 (measured on 0.3.11–0.3.16); set a non-empty motionUsagePermission in app.config.ts — `false` deletes the key",
 		});
 	}
 
@@ -504,7 +552,7 @@ export const summarize = (platform: Platform): string =>
 	platform === "android-badging"
 		? `built APK carries application-label=${JSON.stringify(LAUNCHER_LABEL)} with no locale override that differs`
 		: platform === "ios"
-			? `built Info.plist carries CFBundleDisplayName=${JSON.stringify(LAUNCHER_LABEL)}, ITSAppUsesNonExemptEncryption=false, UIBackgroundModes exactly ${JSON.stringify(IOS_BACKGROUND_MODES)}, NSLocalNetworkUsageDescription and the ATS local-networking configuration (NSAllowsLocalNetworking + ${IOS_EXCEPTION_DOMAINS.length} CIDR exceptions), NSCameraUsageDescription, and none of the ${IOS_FORBIDDEN_KEYS.length} photo-library permission keys`
+			? `built Info.plist carries CFBundleDisplayName=${JSON.stringify(LAUNCHER_LABEL)}, ITSAppUsesNonExemptEncryption=false, UIBackgroundModes exactly ${JSON.stringify(IOS_BACKGROUND_MODES)}, NSLocalNetworkUsageDescription and the ATS local-networking configuration (NSAllowsLocalNetworking + ${IOS_EXCEPTION_DOMAINS.length} CIDR exceptions), NSCameraUsageDescription, NSLocationWhenInUseUsageDescription and NSMotionUsageDescription (non-empty), none of the ${IOS_FORBIDDEN_KEYS.length} photo-library permission keys and neither Always location string`
 			: `release merged manifest carries android:usesCleartextTraffic="true", ${ANDROID_LOCAL_NETWORK_PERMISSION} and the Team Bridge notification receiver (not Expo's), ${ANDROID_OPTIONAL_CAMERA_FEATURES.join(" and ")} declared required="false", and none of the ${ANDROID_FORBIDDEN_PERMISSIONS.length} camera/media-library/storage permissions`;
 
 // ---------------------------------------------------------------------------

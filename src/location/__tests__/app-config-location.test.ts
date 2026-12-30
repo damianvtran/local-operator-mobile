@@ -7,6 +7,20 @@ const BG_MODES_RE = /UIBackgroundModes:\s*\["remote-notification"\]/;
 const ALWAYS_KEY_RE = /NSLocationAlwaysUsageDescription\s*:/;
 const ALWAYS_AND_WHEN_KEY_RE =
 	/NSLocationAlwaysAndWhenInUseUsageDescription\s*:/;
+const MOTION_FALSE_RE = /motionUsagePermission\s*:\s*false/;
+const MOTION_STRING_RE = /motionUsagePermission\s*:\s*\n?\s*"([^"]*)"/;
+const PLATFORM_JARGON_RE = /ITMS|Apple|\d{5}/;
+
+/** The `expo-location` plugin options object in app.config.ts, up to the
+ *  `],` that closes its plugin entry — bounded by structure, not a character
+ *  count that a longer comment would silently truncate. */
+const locationPluginBlock = (source: string): string => {
+	const start = source.indexOf('"expo-location",');
+	if (start < 0) throw new Error("expo-location plugin block not found");
+	const end = source.indexOf("\n\t\t],", start);
+	if (end < 0) throw new Error("expo-location plugin block is unterminated");
+	return source.slice(start, end);
+};
 
 describe("app.config.ts foreground-only location plugin & permissions", () => {
 	const src = readFileSync(join(ROOT, "app.config.ts"), "utf8");
@@ -25,9 +39,7 @@ describe("app.config.ts foreground-only location plugin & permissions", () => {
 	});
 
 	it("declares foreground-only plugin options and no background location flags", () => {
-		const blockStart = src.indexOf('"expo-location",');
-		expect(blockStart).toBeGreaterThan(0);
-		const block = src.slice(blockStart, blockStart + 1400);
+		const block = locationPluginBlock(src);
 		expect(block).toContain("isIosBackgroundLocationEnabled: false");
 		expect(block).toContain("isAndroidBackgroundLocationEnabled: false");
 		expect(block).toContain("isAndroidForegroundServiceEnabled: false");
@@ -36,6 +48,27 @@ describe("app.config.ts foreground-only location plugin & permissions", () => {
 		expect(block).toContain("locationAlwaysAndWhenInUsePermission: false");
 		expect(src).not.toContain("isIosBackgroundLocationEnabled: true");
 		expect(src).not.toContain("isAndroidBackgroundLocationEnabled: true");
+	});
+
+	it("keeps a non-empty motion usage string, because `false` deletes the key Apple's upload validation demands", () => {
+		// expo-location still links CoreMotion (CMMotionActivityManager), so a
+		// built plist without NSMotionUsageDescription is rejected at upload
+		// with ITMS-90683 (expo/expo#49319). `false` removes the key outright;
+		// only a non-empty purpose string keeps it.
+		const block = locationPluginBlock(src);
+		const codeOnly = block
+			.split("\n")
+			.filter((line) => !line.trim().startsWith("//"))
+			.join("\n");
+		expect(codeOnly).not.toMatch(MOTION_FALSE_RE);
+		const match = MOTION_STRING_RE.exec(codeOnly);
+		expect(match, "motionUsagePermission string literal").not.toBeNull();
+		const purpose = match?.[1] ?? "";
+		expect(purpose.trim().length).toBeGreaterThan(0);
+		expect(purpose).toContain("$(PRODUCT_NAME)");
+		// User-facing copy only: no ticket numbers or platform jargon.
+		expect(purpose).not.toMatch(PLATFORM_JARGON_RE);
+		expect(codeOnly).toContain("isAndroidMotionActivityEnabled: false");
 	});
 
 	it("keeps UIBackgroundModes to remote-notification only and no Always keys", () => {
