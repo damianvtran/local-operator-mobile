@@ -1,0 +1,23 @@
+{
+	"mobile.cloud_requests.accepted": "Response accepted. Check back for the outcome.",
+	"mobile.cloud_requests.approval": "This phone can’t approve the action. Use a verified device if available.",
+	"mobile.cloud_requests.bridge": "This action requires an explicit decision because of browser activity.",
+	"mobile.cloud_requests.cost": "Cloud compute may still cost money while you wait.",
+	"mobile.cloud_requests.delivered": "Reply delivered. It didn’t count as approval.",
+	"mobile.cloud_requests.denied": "Action denied",
+	"mobile.cloud_requests.deny": "Deny this action",
+	"mobile.cloud_requests.load": "Load full request",
+	"mobile.cloud_requests.origin": "From: {origin}",
+	"mobile.cloud_requests.partial": "Some requests may be missing or out of date. Refresh to check.",
+	"mobile.cloud_requests.permission": "Waiting for permission",
+	"mobile.cloud_requests.recorded": "Reply recorded, not approval. Delivery isn’t confirmed yet.",
+	"mobile.cloud_requests.refused": "Response refused. Check the request before trying again.",
+	"mobile.cloud_requests.remote": "The agent can use your reply, but it won’t count as approval.",
+	"mobile.cloud_requests.revise": "Send revised answer",
+	"mobile.cloud_requests.sending": "Sending response…",
+	"mobile.cloud_requests.stale": "This request changed. Review it again.",
+	"mobile.cloud_requests.title": "Cloud requests",
+	"mobile.cloud_requests.unconfirmed": "Response unconfirmed. Refresh before answering again.",
+	"mobile.cloud_requests.unsupported": "You can’t answer here. Check the device that received the request.",
+	"mobile.cloud_requests.waiting": "Requests waiting: {count}"
+}

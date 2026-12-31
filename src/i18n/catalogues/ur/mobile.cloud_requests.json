@@ -1,0 +1,23 @@
+{
+	"mobile.cloud_requests.accepted": "جواب قبول ہو گیا۔ نتیجہ دیکھنے کے لیے بعد میں واپس آئیں۔",
+	"mobile.cloud_requests.approval": "اس فون سے کارروائی کی منظوری نہیں دی جا سکتی۔ ممکن ہو تو تصدیق شدہ آلہ استعمال کریں۔",
+	"mobile.cloud_requests.bridge": "براؤزر کی سرگرمی کی وجہ سے اس کارروائی کے لیے واضح فیصلہ ضروری ہے۔",
+	"mobile.cloud_requests.cost": "انتظار کے دوران بھی کلاؤڈ کمپیوٹنگ کا خرچ آ سکتا ہے۔",
+	"mobile.cloud_requests.delivered": "جواب پہنچ گیا۔ اسے منظوری نہیں سمجھا گیا۔",
+	"mobile.cloud_requests.denied": "کارروائی کی اجازت نہیں دی گئی",
+	"mobile.cloud_requests.deny": "اس کارروائی سے انکار کریں",
+	"mobile.cloud_requests.load": "پوری درخواست لوڈ کریں",
+	"mobile.cloud_requests.origin": "منجانب: {origin}",
+	"mobile.cloud_requests.partial": "کچھ درخواستیں غائب یا پرانی ہو سکتی ہیں۔ دیکھنے کے لیے تازہ کریں۔",
+	"mobile.cloud_requests.permission": "اجازت کا انتظار ہے",
+	"mobile.cloud_requests.recorded": "جواب ریکارڈ ہو گیا، منظوری نہیں دی گئی۔ جواب پہنچنے کی ابھی تصدیق نہیں ہوئی۔",
+	"mobile.cloud_requests.refused": "جواب مسترد ہو گیا۔ دوبارہ کوشش کرنے سے پہلے درخواست دیکھیں۔",
+	"mobile.cloud_requests.remote": "ایجنٹ آپ کا جواب استعمال کر سکتا ہے، لیکن اسے منظوری نہیں سمجھا جائے گا۔",
+	"mobile.cloud_requests.revise": "ترمیم شدہ جواب بھیجیں",
+	"mobile.cloud_requests.sending": "جواب بھیجا جا رہا ہے…",
+	"mobile.cloud_requests.stale": "یہ درخواست بدل گئی ہے۔ اسے دوبارہ دیکھیں۔",
+	"mobile.cloud_requests.title": "Cloud کی درخواستیں",
+	"mobile.cloud_requests.unconfirmed": "جواب کی تصدیق نہیں ہوئی۔ دوبارہ جواب دینے سے پہلے تازہ کریں۔",
+	"mobile.cloud_requests.unsupported": "آپ یہاں جواب نہیں دے سکتے۔ وہ آلہ دیکھیں جسے درخواست ملی تھی۔",
+	"mobile.cloud_requests.waiting": "جواب کی منتظر درخواستیں: {count}"
+}

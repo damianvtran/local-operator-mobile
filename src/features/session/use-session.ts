@@ -30,6 +30,8 @@ import {
 	useConnection,
 	useConnectionState,
 } from "@/features/auth/connection-provider";
+import { CloudRequests } from "@/features/cloud-session/cloud-requests";
+import { bareCloudSessionId } from "@/features/cloud-session/cloud-row-model";
 import type { VisitMode } from "@/features/session/composer";
 import {
 	type ConnectionView,
@@ -306,6 +308,8 @@ function isOwnerRouteLive(
  */
 export interface SessionRuntime {
 	source: SessionRelaySource;
+	/** Ephemeral: unlike the transcript, request bindings must never be warmed. */
+	cloudRequests?: CloudRequests;
 	content: ReturnType<typeof sessionContent>;
 	projection: ReturnType<typeof readEntry>["projection"];
 	entries: TranscriptEntry[];
@@ -516,13 +520,36 @@ export const useSessionRuntime = (
 		cloudGrant.accountId === cloudAccountId
 			? cloudGrant.access
 			: null;
-	const cloudEndpoints = useMemo(
-		() =>
-			cloudMode && access
-				? createCloudEndpoints(createCloudClient({ accessToken: access }))
-				: null,
-		[cloudMode, access],
-	);
+	// access is stable through refresh but unique to a login incarnation.
+	// Read the live grant even between a render and stream cleanup. Reopening
+	// the same account cannot carry an old gesture into a replacement grant.
+	const grantRef = useRef(cloudGrant);
+	grantRef.current = cloudGrant;
+	const cloud = useMemo(() => {
+		if (!cloudMode || !access || !cloudAccountId || !cloudGeneration)
+			return null;
+		const ownsGrant = () => {
+			const held = grantRef.current;
+			return (
+				!!held &&
+				held.accountId === cloudAccountId &&
+				held.generation === cloudGeneration &&
+				held.access === access &&
+				held.current()
+			);
+		};
+		const client = createCloudClient({
+			accessToken: access,
+			ownsRequestGrant: ownsGrant,
+		});
+		const requests = new CloudRequests(
+			bareCloudSessionId(sessionId),
+			client.requests,
+			ownsGrant,
+		);
+		return { requests, endpoints: createCloudEndpoints(client, { requests }) };
+	}, [access, cloudAccountId, cloudMode, cloudGeneration, sessionId]);
+	const cloudEndpoints = cloud?.endpoints ?? null;
 	const source = useMemo(
 		() =>
 			cloudMode
@@ -2075,6 +2102,7 @@ export const useSessionRuntime = (
 
 	return {
 		source,
+		cloudRequests: cloud?.requests,
 		content: sessionContent(
 			source.reason,
 			ownsProjection,

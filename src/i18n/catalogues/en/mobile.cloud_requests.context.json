@@ -1,0 +1,86 @@
+{
+	"mobile.cloud_requests.accepted": {
+		"note": "Accepted by the handler; not yet settled or delivered.",
+		"role": "status"
+	},
+	"mobile.cloud_requests.approval": {
+		"note": "Positive approval is unavailable here. Do not suggest local pairing as a workaround.",
+		"role": "help"
+	},
+	"mobile.cloud_requests.bridge": {
+		"note": "A browser-related gate is latched. Do not imply that permission was granted.",
+		"role": "help"
+	},
+	"mobile.cloud_requests.cost": {
+		"note": "Waiting does not pause compute billing.",
+		"role": "help"
+	},
+	"mobile.cloud_requests.delivered": {
+		"note": "The service confirms delivery, but the remote reply did not grant permission.",
+		"role": "status"
+	},
+	"mobile.cloud_requests.denied": {
+		"note": "The service recorded a denial of one specific action.",
+		"role": "status"
+	},
+	"mobile.cloud_requests.deny": {
+		"note": "Reject only this action. Do not stop the session.",
+		"role": "button"
+	},
+	"mobile.cloud_requests.load": {
+		"note": "Fetch read-only details from the current Cloud session.",
+		"role": "button"
+	},
+	"mobile.cloud_requests.origin": {
+		"note": "Opaque child reference, not an address or link.",
+		"role": "status"
+	},
+	"mobile.cloud_requests.partial": {
+		"note": "A partial or stale list is not evidence that a request was resolved.",
+		"role": "help"
+	},
+	"mobile.cloud_requests.permission": {
+		"note": "An ordinary action is waiting for approval, not executing.",
+		"role": "status"
+	},
+	"mobile.cloud_requests.recorded": {
+		"note": "Recording is not confirmed delivery or consent.",
+		"role": "status"
+	},
+	"mobile.cloud_requests.refused": {
+		"note": "The service did not accept the response.",
+		"role": "status"
+	},
+	"mobile.cloud_requests.remote": {
+		"note": "Pre-send warning: an ordinary remote reply is never verified consent.",
+		"role": "help"
+	},
+	"mobile.cloud_requests.revise": {
+		"note": "Explicitly replace a previous text reply before it is consumed.",
+		"role": "button"
+	},
+	"mobile.cloud_requests.sending": {
+		"note": "One-shot reply in progress.",
+		"role": "status"
+	},
+	"mobile.cloud_requests.stale": {
+		"note": "Another viewer or a policy change superseded this request.",
+		"role": "status"
+	},
+	"mobile.cloud_requests.title": {
+		"note": "Title of the signed-in Cloud conversation’s request sheet.",
+		"role": "heading"
+	},
+	"mobile.cloud_requests.unconfirmed": {
+		"note": "The outcome is unclear. Ask the reader to check first; never retry automatically.",
+		"role": "status"
+	},
+	"mobile.cloud_requests.unsupported": {
+		"note": "View-only request. Check the original device; no promise that approval is possible.",
+		"role": "help"
+	},
+	"mobile.cloud_requests.waiting": {
+		"note": "Above-composer button. Count of outstanding questions and blocking gates, not settled rows.",
+		"role": "button"
+	}
+}

@@ -1,0 +1,23 @@
+{
+	"mobile.cloud_requests.accepted": "Відповідь прийнято. Перевірте результат згодом.",
+	"mobile.cloud_requests.approval": "Цей телефон не може дозволити дію. За можливості скористайтеся перевіреним пристроєм.",
+	"mobile.cloud_requests.bridge": "Через активність у браузері для цієї дії потрібне явне рішення.",
+	"mobile.cloud_requests.cost": "Поки ви чекаєте, за хмарні обчислення може стягуватися плата.",
+	"mobile.cloud_requests.delivered": "Відповідь доставлено. Її не зараховано як дозвіл.",
+	"mobile.cloud_requests.denied": "Дію заборонено",
+	"mobile.cloud_requests.deny": "Заборонити цю дію",
+	"mobile.cloud_requests.load": "Завантажити весь запит",
+	"mobile.cloud_requests.origin": "Джерело: {origin}",
+	"mobile.cloud_requests.partial": "Деякі запити можуть бути застарілими або відсутніми. Оновіть список.",
+	"mobile.cloud_requests.permission": "Очікується дозвіл",
+	"mobile.cloud_requests.recorded": "Відповідь записано, дозвіл не надано. Доставку ще не підтверджено.",
+	"mobile.cloud_requests.refused": "Відповідь відхилено. Перевірте запит перед наступною спробою.",
+	"mobile.cloud_requests.remote": "Агент може використати вашу відповідь, але вона не вважається дозволом.",
+	"mobile.cloud_requests.revise": "Надіслати виправлену відповідь",
+	"mobile.cloud_requests.sending": "Надсилання відповіді…",
+	"mobile.cloud_requests.stale": "Запит змінився. Перегляньте його ще раз.",
+	"mobile.cloud_requests.title": "Запити Cloud",
+	"mobile.cloud_requests.unconfirmed": "Відповідь не підтверджено. Оновіть список, перш ніж відповідати знову.",
+	"mobile.cloud_requests.unsupported": "Тут відповісти не можна. Перевірте пристрій, на який надійшов запит.",
+	"mobile.cloud_requests.waiting": "Очікують відповіді: {count}"
+}

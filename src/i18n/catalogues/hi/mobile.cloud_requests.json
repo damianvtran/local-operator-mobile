@@ -1,0 +1,23 @@
+{
+	"mobile.cloud_requests.accepted": "जवाब स्वीकार हो गया। नतीजा बाद में देखें।",
+	"mobile.cloud_requests.approval": "इस फ़ोन से कार्रवाई को मंज़ूरी नहीं दी जा सकती। उपलब्ध हो तो सत्यापित डिवाइस इस्तेमाल करें।",
+	"mobile.cloud_requests.bridge": "ब्राउज़र की गतिविधि के कारण इस कार्रवाई के लिए स्पष्ट फ़ैसला चाहिए।",
+	"mobile.cloud_requests.cost": "इंतज़ार करते समय भी क्लाउड कंप्यूटिंग का शुल्क लग सकता है।",
+	"mobile.cloud_requests.delivered": "जवाब पहुँच गया। इसे मंज़ूरी नहीं माना गया।",
+	"mobile.cloud_requests.denied": "कार्रवाई की अनुमति नहीं दी गई",
+	"mobile.cloud_requests.deny": "इस कार्रवाई की अनुमति न दें",
+	"mobile.cloud_requests.load": "पूरा अनुरोध लोड करें",
+	"mobile.cloud_requests.origin": "स्रोत: {origin}",
+	"mobile.cloud_requests.partial": "कुछ अनुरोध गायब या पुराने हो सकते हैं। जाँचने के लिए रीफ़्रेश करें।",
+	"mobile.cloud_requests.permission": "अनुमति का इंतज़ार है",
+	"mobile.cloud_requests.recorded": "जवाब दर्ज हुआ, मंज़ूरी नहीं दी गई। जवाब पहुँचने की पुष्टि अभी नहीं हुई है।",
+	"mobile.cloud_requests.refused": "जवाब अस्वीकार हुआ। फिर से कोशिश करने से पहले अनुरोध देखें।",
+	"mobile.cloud_requests.remote": "एजेंट आपके जवाब का इस्तेमाल कर सकता है, लेकिन इसे मंज़ूरी नहीं माना जाएगा।",
+	"mobile.cloud_requests.revise": "बदला हुआ जवाब भेजें",
+	"mobile.cloud_requests.sending": "जवाब भेजा जा रहा है…",
+	"mobile.cloud_requests.stale": "यह अनुरोध बदल गया है। इसे दोबारा देखें।",
+	"mobile.cloud_requests.title": "Cloud अनुरोध",
+	"mobile.cloud_requests.unconfirmed": "जवाब की पुष्टि नहीं हुई। दोबारा जवाब देने से पहले रीफ़्रेश करें।",
+	"mobile.cloud_requests.unsupported": "आप यहाँ जवाब नहीं दे सकते। वह डिवाइस देखें जिस पर अनुरोध आया था।",
+	"mobile.cloud_requests.waiting": "जवाब के इंतज़ार में अनुरोध: {count}"
+}

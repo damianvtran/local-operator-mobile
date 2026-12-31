@@ -1,0 +1,23 @@
+{
+	"mobile.cloud_requests.accepted": "قُبل الرد. عُد لاحقًا للاطّلاع على النتيجة.",
+	"mobile.cloud_requests.approval": "لا يمكن لهذا الهاتف الموافقة على الإجراء. استخدم جهازًا تم التحقّق منه إن أمكن.",
+	"mobile.cloud_requests.bridge": "يتطلب هذا الإجراء قرارًا صريحًا بسبب نشاط المتصفح.",
+	"mobile.cloud_requests.cost": "قد يستمر احتساب تكاليف الحوسبة السحابية أثناء الانتظار.",
+	"mobile.cloud_requests.delivered": "وصلت الإجابة ولم تُحتسب موافقة.",
+	"mobile.cloud_requests.denied": "رُفض الإجراء",
+	"mobile.cloud_requests.deny": "رفض هذا الإجراء",
+	"mobile.cloud_requests.load": "تحميل الطلب كاملًا",
+	"mobile.cloud_requests.origin": "من: {origin}",
+	"mobile.cloud_requests.partial": "قد تكون بعض الطلبات مفقودة أو قديمة. حدّث القائمة للتحقّق.",
+	"mobile.cloud_requests.permission": "بانتظار الإذن",
+	"mobile.cloud_requests.recorded": "سُجلت الإجابة ولم تُحتسب موافقة. لم يتأكد وصولها بعد.",
+	"mobile.cloud_requests.refused": "رُفض الرد. راجع الطلب قبل المحاولة مجددًا.",
+	"mobile.cloud_requests.remote": "يمكن للوكيل استخدام إجابتك، لكنها لا تُعدّ موافقة.",
+	"mobile.cloud_requests.revise": "إرسال الإجابة المعدّلة",
+	"mobile.cloud_requests.sending": "جارٍ إرسال الرد…",
+	"mobile.cloud_requests.stale": "تغيّر هذا الطلب. راجعه مجددًا.",
+	"mobile.cloud_requests.title": "طلبات Cloud",
+	"mobile.cloud_requests.unconfirmed": "لم يتأكد الرد. حدّث القائمة قبل الإجابة مجددًا.",
+	"mobile.cloud_requests.unsupported": "لا يمكنك الإجابة هنا. تحقّق من الجهاز الذي تلقّى الطلب.",
+	"mobile.cloud_requests.waiting": "طلبات تنتظر الرد: {count}"
+}

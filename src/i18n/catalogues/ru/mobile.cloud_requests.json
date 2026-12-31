@@ -1,0 +1,23 @@
+{
+	"mobile.cloud_requests.accepted": "Ответ принят. Проверьте результат позже.",
+	"mobile.cloud_requests.approval": "С этого телефона нельзя разрешить действие. Используйте проверенное устройство, если оно доступно.",
+	"mobile.cloud_requests.bridge": "Из-за активности в браузере это действие требует явного решения.",
+	"mobile.cloud_requests.cost": "Пока вы ждёте, за облачные вычисления может взиматься плата.",
+	"mobile.cloud_requests.delivered": "Ответ доставлен. Он не засчитан как разрешение.",
+	"mobile.cloud_requests.denied": "Действие запрещено",
+	"mobile.cloud_requests.deny": "Запретить это действие",
+	"mobile.cloud_requests.load": "Загрузить запрос целиком",
+	"mobile.cloud_requests.origin": "Источник: {origin}",
+	"mobile.cloud_requests.partial": "Некоторые запросы могут отсутствовать или устареть. Обновите список.",
+	"mobile.cloud_requests.permission": "Ожидается разрешение",
+	"mobile.cloud_requests.recorded": "Ответ записан и не считается разрешением. Доставка ещё не подтверждена.",
+	"mobile.cloud_requests.refused": "Ответ отклонён. Проверьте запрос перед новой попыткой.",
+	"mobile.cloud_requests.remote": "Агент может использовать ваш ответ, но он не считается разрешением.",
+	"mobile.cloud_requests.revise": "Отправить исправленный ответ",
+	"mobile.cloud_requests.sending": "Отправка ответа…",
+	"mobile.cloud_requests.stale": "Запрос изменился. Проверьте его ещё раз.",
+	"mobile.cloud_requests.title": "Запросы Cloud",
+	"mobile.cloud_requests.unconfirmed": "Ответ не подтверждён. Обновите список, прежде чем отвечать снова.",
+	"mobile.cloud_requests.unsupported": "Здесь нельзя ответить. Проверьте устройство, получившее запрос.",
+	"mobile.cloud_requests.waiting": "Ожидают ответа: {count}"
+}

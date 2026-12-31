@@ -1,0 +1,23 @@
+{
+	"mobile.cloud_requests.accepted": "Resposta aceita. Volte mais tarde para conferir o resultado.",
+	"mobile.cloud_requests.approval": "Este celular não pode autorizar a ação. Use um dispositivo verificado, se disponível.",
+	"mobile.cloud_requests.bridge": "A atividade do navegador exige uma decisão explícita para esta ação.",
+	"mobile.cloud_requests.cost": "A computação em nuvem pode continuar gerando custos enquanto você espera.",
+	"mobile.cloud_requests.delivered": "Resposta entregue. Ela não contou como autorização.",
+	"mobile.cloud_requests.denied": "Ação negada",
+	"mobile.cloud_requests.deny": "Negar esta ação",
+	"mobile.cloud_requests.load": "Carregar solicitação completa",
+	"mobile.cloud_requests.origin": "Origem: {origin}",
+	"mobile.cloud_requests.partial": "Algumas solicitações podem estar ausentes ou desatualizadas. Atualize para conferir.",
+	"mobile.cloud_requests.permission": "Aguardando permissão",
+	"mobile.cloud_requests.recorded": "Resposta registrada sem autorizar nada. A entrega ainda não foi confirmada.",
+	"mobile.cloud_requests.refused": "Resposta recusada. Confira a solicitação antes de tentar novamente.",
+	"mobile.cloud_requests.remote": "O agente pode usar sua resposta, mas ela não conta como autorização.",
+	"mobile.cloud_requests.revise": "Enviar resposta revisada",
+	"mobile.cloud_requests.sending": "Enviando resposta…",
+	"mobile.cloud_requests.stale": "A solicitação mudou. Confira de novo.",
+	"mobile.cloud_requests.title": "Solicitações da Cloud",
+	"mobile.cloud_requests.unconfirmed": "Resposta não confirmada. Atualize antes de responder de novo.",
+	"mobile.cloud_requests.unsupported": "Não é possível responder aqui. Confira o dispositivo que recebeu a solicitação.",
+	"mobile.cloud_requests.waiting": "Solicitações pendentes: {count}"
+}
