@@ -435,6 +435,37 @@ const capacityListResultSchema = z.looseObject({
 	next_cursor: z.string().nullish(),
 });
 
+// The runner catalogue, not the paired computer's model/roster cache, is
+// authority for a live switch. Missing efforts and [] are distinct readings.
+const cloudSettingsSchema = z.object({
+	models: z
+		.array(
+			z
+				.object({
+					provider: z.string().min(1),
+					model_id: z.string().min(1),
+					selector: z.string().min(1),
+					name: z.string().default(""),
+					label: z.string().optional(),
+					connected: z.boolean().optional(),
+					efforts: z.array(z.string().min(1)).optional(),
+				})
+				.refine((row) => row.selector === `${row.provider}/${row.model_id}`),
+		)
+		.nullish(),
+	teams: z
+		.array(z.object({ name: z.string().min(1), label: z.string().optional() }))
+		.nullish(),
+	degraded: z.boolean(),
+});
+export type CloudSessionSettings = z.infer<typeof cloudSettingsSchema>;
+const cloudSettingChange = z.union([
+	z.strictObject({ provider: z.string().min(1), model_id: z.string().min(1) }),
+	z.strictObject({ effort: z.string().min(1) }),
+	z.strictObject({ team: z.string() }),
+]);
+export type CloudSettingChange = z.infer<typeof cloudSettingChange>;
+
 export interface CloudSessionListPage {
 	sessions: CloudSessionSummary[];
 	next_cursor: string | null;
@@ -1152,6 +1183,40 @@ export function createCloudClient(deps: CloudClientDeps) {
 				sessions: parsed.sessions,
 				next_cursor: parsed.next_cursor ?? null,
 			};
+		},
+
+		sessionSettings: async (sessionId: string, signal?: AbortSignal) => {
+			const { result } = await request(
+				"GET",
+				`/sessions/${sessionSegment(sessionId)}/settings`,
+				{ signal },
+			);
+			return parseWith(cloudSettingsSchema, result);
+		},
+
+		changeSessionSetting: async (
+			sessionId: string,
+			change: CloudSettingChange,
+			signal?: AbortSignal,
+		) => {
+			// One typed operation only. No definition imports, slash, wake, or
+			// automatic resubmission on an uncertain acknowledgement.
+			const requestId = cloudRequestId();
+			const { result } = await request(
+				"PATCH",
+				`/sessions/${sessionSegment(sessionId)}/settings`,
+				{
+					body: {
+						...parseWith(cloudSettingChange, change),
+						request_id: requestId,
+					},
+					signal,
+				},
+			);
+			return parseWith(
+				z.object({ ok: z.literal(true), request_id: z.literal(requestId) }),
+				result,
+			);
 		},
 
 		getSession: async (

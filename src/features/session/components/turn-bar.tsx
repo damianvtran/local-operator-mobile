@@ -77,6 +77,8 @@ export type TurnBarProps = {
 	 * interactive.
 	 */
 	interactive?: boolean;
+	/** Provisioning and waiting are not elapsed model time. */
+	suppressElapsed?: boolean;
 };
 
 /** The bar's own box, shared by the pressable bar and `LiveTurnBar` so the hand-over
@@ -100,6 +102,7 @@ export const TurnBar = ({
 	activeStartedAtMs,
 	loadImage,
 	interactive = true,
+	suppressElapsed = false,
 }: TurnBarProps) => {
 	const composedDir = useComposedDir();
 	const isRtl = useIsRTL();
@@ -126,7 +129,8 @@ export const TurnBar = ({
 	// Fallback start anchor when `TurnBar` is mounted directly without a parent
 	// anchor map; anchored once per active lifecycle so tools never reset it.
 	const localAnchorRef = useRef<number | null>(null);
-	if (header.allowLiveElapsed) {
+	const elapsedEnabled = header.allowLiveElapsed && !suppressElapsed;
+	if (elapsedEnabled) {
 		if (activeStartedAtMs !== undefined) {
 			localAnchorRef.current = activeStartedAtMs;
 		} else if (localAnchorRef.current === null) {
@@ -141,20 +145,20 @@ export const TurnBar = ({
 	const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
 	useEffect(() => {
-		if (!header.allowLiveElapsed) return;
+		if (!elapsedEnabled) return;
 		setNowTick(Date.now());
 		const timer = setInterval(() => {
 			setNowTick(Date.now());
 		}, 1000);
 		return () => clearInterval(timer);
-	}, [header.allowLiveElapsed]);
+	}, [elapsedEnabled]);
 
 	const liveElapsedS =
-		header.allowLiveElapsed && anchorMs !== null
+		elapsedEnabled && anchorMs !== null
 			? Math.max(0, Math.floor((nowTick - anchorMs) / 1000))
 			: 0;
 	const showLiveElapsed =
-		header.allowLiveElapsed && liveElapsedS >= ACTIVE_ELAPSED_REVEAL_S;
+		elapsedEnabled && liveElapsedS >= ACTIVE_ELAPSED_REVEAL_S;
 	const liveElapsedText = showLiveElapsed
 		? formatToolGroupDuration(liveElapsedS)
 		: null;
@@ -390,11 +394,13 @@ export const LiveTurnBar = ({
 	label = null,
 	elapsedS = 0,
 	testID,
+	suppressElapsed,
 	tier = "first",
 }: {
 	label?: string | null;
 	elapsedS?: number;
 	testID?: string;
+	suppressElapsed?: boolean;
 	/** The vertical-rhythm tier the real bar would take in this slot
 	 *  (`tailSpacingTier`), so the hand-over to it moves nothing. */
 	tier?: TranscriptSpacingTier;
@@ -402,6 +408,7 @@ export const LiveTurnBar = ({
 	<View className={SPACING_TIER_CLASS[tier]}>
 		<TurnBar
 			turnKey="live-turn"
+			suppressElapsed={suppressElapsed}
 			barId={testID}
 			facts={{ steps: 0, durationS: 0, label, initialElapsedS: elapsedS }}
 			headline=""

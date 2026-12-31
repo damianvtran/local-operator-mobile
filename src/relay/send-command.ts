@@ -54,6 +54,7 @@ import type {
 	SkillExpansionReceipt,
 } from "../contracts";
 import {
+	type CommandAdmission,
 	DispatchClosedError,
 	isDispatchWithdrawn,
 	runCommandOperation,
@@ -166,6 +167,7 @@ export function reconciledOp(
 }
 
 export interface SendCommandInput {
+	admission?: CommandAdmission;
 	client: Pick<RelayEndpoints, "command"> &
 		Partial<Pick<RelayEndpoints, "photoUploadAvailable">>;
 	envelopes: RetryEnvelopeStore;
@@ -326,12 +328,18 @@ function begin(
 			};
 		}
 	};
-	const finished: Promise<Settled> = isDispatchWithdrawn()
+	const finished: Promise<Settled> = (
+		input.admission
+			? !input.admission.current()
+			: isDispatchWithdrawn()
+	)
 		? Promise.resolve<Settled>({
 				ok: false,
 				error: new DispatchClosedError(),
 			})
-		: runCommandOperation(lifecycle);
+		: input.admission
+			? input.admission.run(lifecycle)
+			: runCommandOperation(lifecycle);
 	const entry: InFlightSend = { payload, finished };
 	registry.set(input.sessionId, entry);
 	void finished.then(() => {
@@ -390,7 +398,11 @@ export async function sendPersistedCommand(
 		 * sent, so `reusedPreviousDraft` stays false — nothing was discarded. The
 		 * wait is registered as an operation, because a purge that starts now still
 		 * has to see this settle before it may delete the envelope. */
-		return outcomeOf(await runCommandOperation(() => unresolved.finished));
+		return outcomeOf(
+			await (input.admission
+				? input.admission.run(() => unresolved.finished)
+				: runCommandOperation(() => unresolved.finished)),
+		);
 	}
 	return outcomeOf(await begin(input, registry, unresolved, payload).finished);
 }

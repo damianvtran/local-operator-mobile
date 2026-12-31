@@ -46,6 +46,13 @@ export class DispatchClosedError extends RelayError {
 	}
 }
 
+/** A command has exactly one admission owner. The default is the relay;
+ * a Cloud queue instead tracks its own grant through hold, POST and settle. */
+export interface CommandAdmission {
+	current(): boolean;
+	run<T>(operation: () => Promise<T>): Promise<T>;
+}
+
 let closed = false;
 const operations = new Set<Promise<unknown>>();
 

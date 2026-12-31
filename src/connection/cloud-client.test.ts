@@ -62,6 +62,75 @@ const jsonResponse = (
 		headers: { "content-type": "application/json", ...(headers ?? {}) },
 	});
 
+describe("Cloud session settings", () => {
+	it("uses one typed PATCH with the exact provider, opaque ID and bound receipt; rejects bundles and mixed ops", async () => {
+		const requests: unknown[] = [];
+		const client = createCloudClient({
+			accessToken: async () => "synthetic",
+			fetchImpl: async (url, init) => {
+				expect(String(url)).toMatch("/sessions/scope/settings");
+				if (init?.method === "GET")
+					return jsonResponse(200, {
+						result: {
+							models: [
+								{
+									provider: "radient",
+									model_id: "vendor/model",
+									selector: "radient/vendor/model",
+								},
+								{
+									provider: "other",
+									model_id: "model",
+									selector: "other/model",
+									efforts: [],
+								},
+							],
+							teams: [{ name: "remote" }],
+							degraded: false,
+						},
+					});
+				expect(init?.method).toBe("PATCH");
+				const body = JSON.parse(String(init?.body));
+				requests.push(body);
+				return jsonResponse(200, {
+					result: {
+						ok: true,
+						request_id: body.effort === "low" ? "wrong" : body.request_id,
+					},
+				});
+			},
+		});
+		const choices = await client.sessionSettings("cloud:scope");
+		expect(choices.models?.[0]?.efforts).toBeUndefined();
+		expect(choices.models?.[1]?.efforts).toEqual([]);
+		for (const value of [
+			{ provider: "radient", model_id: "vendor/model" },
+			{ effort: "auto" },
+			{ team: "remote" },
+			{ team: "" },
+		]) {
+			await client.changeSessionSetting("scope", value);
+			expect(requests.at(-1)).toEqual({
+				...value,
+				request_id: expect.any(String),
+			});
+		}
+		await expect(
+			client.changeSessionSetting("scope", { effort: "low" }),
+		).rejects.toMatchObject({ kind: "malformed" });
+		await expect(
+			client.changeSessionSetting("scope", { team: "remote", effort: "high" }),
+		).rejects.toThrow();
+		await expect(
+			client.changeSessionSetting("scope", {
+				team: "remote",
+				team_bundle: {},
+			} as never),
+		).rejects.toThrow();
+		expect(requests).toHaveLength(5);
+	});
+});
+
 describe("cloud-client OAuth Bearer, refresh & token hygiene", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();

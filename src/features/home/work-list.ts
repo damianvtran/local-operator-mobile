@@ -244,7 +244,12 @@ export const workListSlot = (input: WorkListSlotInput): WorkListSlot => {
 	if (input.starting || input.editing || draftExistsFor(input.draft))
 		return { kind: "none" };
 	const list = workListFor(
-		[...input.sessions, ...cloudRows],
+		[
+			...(input.connected && input.frameLive && !input.stale
+				? input.sessions
+				: []),
+			...cloudRows,
+		],
 		input.scale,
 		input.basis,
 	);

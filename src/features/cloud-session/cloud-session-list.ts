@@ -15,6 +15,10 @@ import {
 	type CloudSessionSummary,
 	isCloudError,
 } from "@/connection/cloud-client";
+import {
+	SESSION_READ_MAX_PAGES,
+	SESSION_READ_PAGE_LIMIT,
+} from "@/features/session/session-notifications-read";
 
 export {
 	cloudComputeModeOf,
@@ -39,6 +43,8 @@ interface CloudSessionListState {
 	authFailed: boolean;
 	actionError: {
 		sessionId: string;
+		/** Only a matching projected command can settle a dropped ACK. */
+		commandId?: string;
 		/** Owning Radient account — fences cross-account error display/clears. */
 		accountId?: string | null;
 		kind: string;
@@ -73,6 +79,7 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 
 		setAccount: (accountId) => {
 			if (get().accountId === accountId) return;
+			++listRequestSeq;
 			set({
 				accountId,
 				sessions: [],
@@ -117,20 +124,75 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 		},
 
 		refresh: async (client, accountId) => {
-			if (!accountId) return;
-			get().setAccount(accountId);
+			// Only the account lifecycle can rebind. A late menu callback from A
+			// must not put its list back on screen after B signs in.
+			if (!accountId || get().accountId !== accountId) return;
 			const seq = ++listRequestSeq;
+			const before = get().sessions;
 			set({ loading: true, loadingAccountId: accountId });
 			try {
-				const res = await client.listSessions({ limit: 100 });
-				// Fence: only apply if still the current account and latest request.
-				if (get().accountId !== accountId) return;
-				if (seq !== listRequestSeq) return;
+				// Reuse the mobile foreground session-read budget (5 × 100). Only
+				// exhaustion proves absence: a repeated cursor, cap or dropped page
+				// must not delete older account rows. First page wins at boundaries.
+				const rows = new Map<string, CloudSessionSummary>();
+				const cursors = new Set<string>();
+				let cursor: string | undefined;
+				let complete = false;
+				for (let page = 0; page < SESSION_READ_MAX_PAGES; page++) {
+					try {
+						const res = await client.listSessions({
+							limit: SESSION_READ_PAGE_LIMIT,
+							cursor,
+						});
+						if (get().accountId !== accountId || seq !== listRequestSeq) return;
+						for (const row of res.sessions)
+							if (!rows.has(row.session_id)) rows.set(row.session_id, row);
+						cursor = res.next_cursor || undefined;
+						if (!cursor?.trim()) {
+							complete = true;
+							break;
+						}
+						if (cursors.has(cursor)) break;
+						cursors.add(cursor);
+					} catch (error) {
+						if (
+							page === 0 ||
+							(isCloudError(error) &&
+								(error.kind === "sign_in" ||
+									error.kind === "preview_not_enabled" ||
+									error.status === 401 ||
+									error.status === 404))
+						)
+							throw error;
+						if (get().accountId !== accountId || seq !== listRequestSeq) return;
+						break;
+					}
+				}
+				if (!complete)
+					for (const row of before)
+						if (!rows.has(row.session_id)) rows.set(row.session_id, row);
+				// A delayed poll must not replace a newer SSE row, undo a
+				// deletion or erase a just-created chat while the request flew.
+				const current = get().sessions;
+				const after = new Map(current.map((row) => [row.session_id, row]));
+				const original = new Map(before.map((row) => [row.session_id, row]));
+				const sessions =
+					current === before
+						? [...rows.values()]
+						: [
+								...current.filter(
+									(row) => original.get(row.session_id) !== row,
+								),
+								...[...rows.values()].filter(
+									(row) =>
+										original.get(row.session_id) === after.get(row.session_id),
+								),
+							];
 				set({
-					sessions: res.sessions,
+					sessions,
 					loading: false,
 					loadingAccountId: null,
-					failed: false,
+					failed: !complete,
 					loaded: true,
 					lastFetchedAt: Date.now(),
 					authFailed: false,
@@ -166,7 +228,8 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 			}
 		},
 
-		reset: () =>
+		reset: () => {
+			++listRequestSeq;
 			set({
 				accountId: null,
 				loadingAccountId: null,
@@ -177,7 +240,8 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 				lastFetchedAt: null,
 				authFailed: false,
 				actionError: null,
-			}),
+			});
+		},
 		setActionError: (err) => {
 			if (
 				err !== null &&

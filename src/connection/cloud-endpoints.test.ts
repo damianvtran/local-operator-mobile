@@ -215,6 +215,178 @@ describe("cloud-endpoints RelayEndpoints adapter over /v1/remote-compute/cloud",
 		expect(ep.photoUploadAvailable("s1")).toBe(false);
 	});
 
+	it("clears the previous runner on reconnect before a generation-less snapshot", async () => {
+		const snapshots: Array<{ pid?: number }> = [];
+		let secondOpen = -1;
+		const { fetchImpl } = mockCloudFetch({
+			streamFactory: (n) => {
+				if (n === 2) secondOpen = snapshots.length;
+				return sseResponse([
+					{
+						event: "snapshot",
+						data: {
+							type: "snapshot",
+							epoch: String(n),
+							version: 1,
+							session: { session_id: "scope", status: "running" },
+						},
+					},
+					{
+						event: "projection",
+						data: {
+							type: "projection",
+							epoch: String(n),
+							version: 2,
+							projection:
+								n === 1
+									? {
+											pid: 37,
+											effort: "high",
+											model_selector: "old",
+											context_tokens: 95,
+											cumulative_parent_cost: 3.5,
+										}
+									: { pid: 77 },
+						},
+					},
+				]);
+			},
+		});
+		const endpoints = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "fixture",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		const stream = endpoints.sessionStream("scope", {
+			onFrame: (frame) => {
+				if (frame.kind === "projection") snapshots.push(frame.data);
+			},
+		});
+		stream.connection.start();
+		try {
+			await vi.waitFor(
+				() => expect(snapshots.some((row) => row.pid === 77)).toBe(true),
+				{ timeout: 3000 },
+			);
+			// An initial history response may emit another first-lease frame.
+			expect(secondOpen).toBeGreaterThan(0);
+			expect(snapshots.slice(0, secondOpen).some((row) => row.pid === 37)).toBe(
+				true,
+			);
+			const after = snapshots.slice(secondOpen - 1);
+			expect(after[0]?.pid).toBe(0);
+			for (const frame of after)
+				expect(frame).toMatchObject({
+					model_selector: "",
+					effort: "",
+					context_tokens: null,
+					cumulative_parent_cost: null,
+				});
+		} finally {
+			stream.stop();
+		}
+	});
+
+	it("retains runner readings over status/deltas and clears them on explicit null or replacement", async () => {
+		const facts = {
+			pid: 42,
+			model_selector: "radient/vendor/model",
+			model_label: "Model",
+			effort: "high",
+			effort_ladder: ["low", "high"],
+			activity_started_s: 4,
+			cumulative_parent_cost: 0.25,
+			child_costs: {},
+			cost_knowledge: "known",
+			context_tokens: 120,
+			context_window: 8000,
+			context_is_estimate: false,
+			usage: { input_tokens: 80, output_tokens: 40 },
+		};
+		const bodies = [
+			{
+				type: "snapshot",
+				session: {
+					session_id: "scope",
+					status: "running",
+					active_generation: 1,
+				},
+			},
+			{ type: "projection", projection: { ...facts, streaming: true } },
+			{ type: "message_delta", message_id: "msg", text: "first" },
+			{ type: "session_status", status: "running", turn_running: true },
+			{
+				type: "projection",
+				projection: {
+					context_tokens: null,
+					usage: {},
+					cumulative_parent_cost: 0,
+				},
+			},
+			{ type: "message_delta", message_id: "msg", text: " second" },
+			{
+				type: "session_status",
+				session: { status: "running", active_generation: 2 },
+			},
+		];
+		const { fetchImpl } = mockCloudFetch({
+			streamFactory: () =>
+				sseResponse(
+					bodies.map((body, i) => ({
+						event: body.type,
+						data: { ...body, epoch: "first", version: i + 1 },
+					})),
+				),
+		});
+		const endpoints = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "synthetic",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		const snapshots: unknown[] = [];
+		const stream = endpoints.sessionStream("scope", {
+			onFrame: (frame) => {
+				if (frame.kind === "projection") snapshots.push(frame.data);
+			},
+		});
+		stream.connection.start();
+		try {
+			await vi.waitFor(() =>
+				expect(snapshots.length).toBeGreaterThanOrEqual(bodies.length),
+			);
+			expect(snapshots).toContainEqual(
+				expect.objectContaining({
+					...facts,
+					streaming: true,
+					transcript: expect.arrayContaining([
+						expect.objectContaining({ text: "first" }),
+					]),
+				}),
+			);
+			expect(snapshots).toContainEqual(
+				expect.objectContaining({
+					context_tokens: null,
+					context_window: 8000,
+					cumulative_parent_cost: 0,
+					usage: {},
+					transcript: expect.arrayContaining([
+						expect.objectContaining({ text: "first second" }),
+					]),
+				}),
+			);
+			expect(snapshots.at(-1)).toMatchObject({
+				context_window: null,
+				cumulative_parent_cost: null,
+				effort: "",
+				usage: {},
+			});
+		} finally {
+			stream.stop();
+		}
+	});
+
 	it("sessionStream parses chunked §5.1 snapshot/deltas with epoch fence and ignores other-epoch frames", async () => {
 		const { fetchImpl, requests } = mockCloudFetch({
 			streamFactory: () =>

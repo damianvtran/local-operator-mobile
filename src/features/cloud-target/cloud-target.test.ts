@@ -172,13 +172,27 @@ describe("cloudTargetReducer — Send wait, 2 s Use Now, 8 s cap & policies", ()
 		expect(usedNow.draftTarget).toEqual({ kind: "cloud", computeMode: "fast" });
 		expect(usedNow.fallbackPrompt?.phase).toBe("fallback_active");
 
-		// Fresh auto flow: at 8 s cap `auto` switches to Faster; before cap still waiting.
+		// Two probes before Send aren't proof yet. The third crosses the
+		// required 12s span before the 8s cap, so Faster is now authorized.
+		for (const at of [4_000, 9_000])
+			s = cloudTargetReducer(s, {
+				type: "health_probe",
+				at,
+				ok: false,
+				transportFailure: true,
+			});
 		s = cloudTargetReducer(s, {
 			type: "send_requested",
 			draftKey: "d1",
 			at: 10_000,
 			localConnected: false,
 			cloudAvailable: true,
+		});
+		s = cloudTargetReducer(s, {
+			type: "health_probe",
+			at: 17_000,
+			ok: false,
+			transportFailure: true,
 		});
 		s = cloudTargetReducer(s, { type: "send_tick", at: 17_999 });
 		expect(s.fallbackPrompt?.phase).toBe("waiting");
@@ -330,6 +344,45 @@ describe("cloudTargetReducer — draft undo, anti-flap hysteresis & zero-device"
 			transportFailure: true,
 		});
 		expect(flapped.localLiveSince).toBeNull();
+	});
+
+	it("reconciles a proven outage without overriding explicit choices or Ask/wait", () => {
+		const offline = initial({ cloudReady: true, localUnreachable: true });
+		const draft = draftOpened(offline);
+		expect(draft.draftTarget).toEqual({ kind: "cloud", computeMode: "fast" });
+		expect(draft.fallbackPrompt).toBeNull();
+		for (const policy of ["ask", "wait"] as const) {
+			expect(draftOpened({ ...offline, policy }).draftTarget?.kind).toBe(
+				"computer",
+			);
+		}
+		const undo = cloudTargetReducer(draft, {
+			type: "switch_draft_to_local",
+			at: 1,
+		});
+		expect(draftOpened(undo).draftTarget?.kind).toBe("computer");
+		const retry = cloudTargetReducer(undo, {
+			type: "send_requested",
+			draftKey: "d1",
+			localConnected: false,
+			cloudAvailable: true,
+			at: 2,
+		});
+		expect(retry.fallbackPrompt?.phase).toBe("keep_waiting");
+		expect(retry.draftTarget?.kind).toBe("computer");
+		const pick = cloudTargetReducer(draft, {
+			type: "preferred_target_selected",
+			at: 2,
+			target: { kind: "cloud", computeMode: "cheap" },
+		});
+		expect(draftOpened(pick, "d2", 3, false, false, true).draftTarget).toEqual({
+			kind: "cloud",
+			computeMode: "cheap",
+		});
+		expect(
+			draftOpened(cloudTargetReducer(offline, { type: "route_changed" }))
+				.draftTarget?.kind,
+		).toBe("computer");
 	});
 
 	it("defaults zero-device Home straight to Radient Cloud Faster when cloudAvailable", () => {

@@ -69,6 +69,7 @@ import {
 	validateCustomBaseUrl,
 	validateRadientHostname,
 } from "@/connection";
+import { randomState } from "@/connection/pkce";
 import {
 	accessTokenNeedsRefresh,
 	mfaRequirementFromError,
@@ -108,6 +109,7 @@ import {
 	writeStoredTunnelSession,
 } from "@/features/auth/tunnel-storage";
 import { routeInvalidSentence } from "@/features/auth/tunnel-verdict";
+import { clearCloudDelivery } from "@/features/cloud-session/cloud-storage";
 import {
 	noteStartTargetSupport,
 	startTargetSupport,
@@ -180,7 +182,7 @@ import {
 	optimisticColdStartComputer,
 } from "./cold-start-computer";
 import { type ConfigStreamHandle, startConfigStream } from "./config-stream";
-import { createRadientAccess } from "./radient-access";
+import { type CloudGrant, createRadientAccess } from "./radient-access";
 import {
 	adoptableSession,
 	carryOutRestore,
@@ -476,6 +478,7 @@ export type Connection = {
 	radientSignedIn: boolean;
 	/** Stable account owner; rotating the same account token does not change it. */
 	radientAccountId: string | null;
+	cloudGrant?: CloudGrant | null;
 	streamHealth: StreamHealth;
 	/** The route-level resume clock (the list/config streams' own). Screens
 	 *  whose one-off reads re-run around a return hold a transient failure
@@ -805,6 +808,10 @@ export const ConnectionProvider = ({
 	 *  when a sign-in or a sign-out changes the answer. */
 	const [radientSignedIn, setRadientSignedIn] = useState(false);
 	const [radientAccountId, setRadientAccountId] = useState<string | null>(null);
+	const [cloudGrant, setCloudGrant] = useState<CloudGrant | null>(null);
+	const [radientAccessToken, setRadientAccessToken] = useState<
+		Connection["radientAccessToken"]
+	>(() => async () => null);
 	const radientAccessRef = useRef<ReturnType<
 		typeof createRadientAccess
 	> | null>(null);
@@ -822,6 +829,11 @@ export const ConnectionProvider = ({
 				if (mountedRef.current) {
 					setRadientSignedIn(tokens !== null);
 					setRadientAccountId(accountIdFromToken(tokens?.access ?? null));
+					const current = radientAccessRef.current;
+					if (current) {
+						setRadientAccessToken(() => current.access);
+						setCloudGrant(current.cloudGrant());
+					}
 				}
 			},
 			/* Main's per-mount deduping refresher, NOT the raw `refreshRadientTokens`
@@ -933,12 +945,6 @@ export const ConnectionProvider = ({
 	const holdRadientTokens = useCallback((tokens: RadientTokens | null) => {
 		radientAccessRef.current?.replace(tokens);
 	}, []);
-
-	const radientAccessToken = useCallback(
-		(options?: { force?: boolean }) =>
-			radientAccessRef.current?.access(options) ?? Promise.resolve(null),
-		[],
-	);
 
 	const radientRetirementAccessToken = useCallback(
 		(options?: { force?: boolean; accountId?: string }) =>
@@ -2583,6 +2589,17 @@ export const ConnectionProvider = ({
 			trace("persisting");
 			// Publish admission only after durable persistence completes. A newer
 			// route/attempt cannot receive this grant, nor be overwritten by it.
+			// Namespace private Cloud storage with the OAuth grant, never a
+			// route, decoded label or bearer token. A fresh proof starts empty.
+			// No relay may ever have been admitted: retiring its data alone
+			// cannot retire an earlier Cloud-only login. Serialize with admission.
+			await startupAuthorizationLifecycle.runIfCurrent(
+				revision,
+				clearCloudDelivery,
+			);
+			requireCurrent();
+			result.tokens.cloud_generation = await randomState({}, 16);
+			requireCurrent();
 			holdRadientTokens(result.tokens);
 			const ownsGrant = radientAccessRef.current?.capture();
 			/* Persisted BEFORE discovery, and before any route exists: the credential is
@@ -3146,12 +3163,21 @@ export const ConnectionProvider = ({
 		 * sign-out) waits up to that 35 s bound — fail-closed rather than half-open.
 		 */
 		const ownsGrant = radientAccessRef.current?.capture();
+		// Cloud dispatch closes before the asynchronous push retirement.
+		radientAccessRef.current?.withdrawCloud();
+		setCloudGrant(null);
 		const deviceRetired = retireTeamBridgeDevice();
 		const clearCredentials = async () => {
 			await deviceRetired;
 			if (!ownsGrant?.() && tokensRef.current !== null) return;
 			holdRadientTokens(null);
-			await clearStoredCredentials();
+			// Drain grant-bound writers before deleting the installation key. A
+			// failed file purge must not prevent credential withdrawal.
+			try {
+				await clearCloudDelivery();
+			} finally {
+				await clearStoredCredentials();
+			}
 		};
 		const privacy = verifiedRetirement(
 			retireAuthorization(false, () =>
@@ -3452,6 +3478,18 @@ export const ConnectionProvider = ({
 				refresh: (tokens) => refreshAccountTokens(tokens),
 				discover: async (tokens) => {
 					if (!isCurrent() || !ownsGrant?.()) return;
+					// Upgrade an old installation without adopting any relay envelopes.
+					if (!tokens.cloud_generation && accountIdFromToken(tokens.access)) {
+						tokens.cloud_generation = await randomState({}, 16);
+						if (!isCurrent() || !ownsGrant?.()) return;
+						await startupAuthorizationLifecycle.runIfCurrent(
+							authorizationRevision,
+							async () => {
+								await radientAccessRef.current?.persist(tokens, ownsGrant);
+							},
+						);
+						if (!isCurrent() || !ownsGrant?.()) return;
+					}
 					holdRadientTokens(tokens);
 					ownsGrant = radientAccessRef.current?.capture();
 					if (mountedRef.current) setRestoredAccount(true);
@@ -4031,6 +4069,7 @@ export const ConnectionProvider = ({
 			radientRetirementAccessToken,
 			radientSignedIn,
 			radientAccountId,
+			cloudGrant,
 			busy,
 			coldStartSettled,
 			streamHealth,
@@ -4071,6 +4110,7 @@ export const ConnectionProvider = ({
 			radientRetirementAccessToken,
 			radientSignedIn,
 			radientAccountId,
+			cloudGrant,
 			busy,
 			coldStartSettled,
 			streamHealth,

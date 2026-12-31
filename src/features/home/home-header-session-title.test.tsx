@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installDomShim } from "@/testing/dom-shim";
 
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("expo-web-browser", () => ({
 	openBrowserAsync: async () => ({}),
 }));
@@ -21,6 +22,17 @@ vi.mock("expo-web-browser", () => ({
 
 type MountedEntry = { count: number; props: Record<string, unknown> };
 
+const cloud = vi.hoisted(() => ({
+	signedIn: false,
+	push: vi.fn(),
+	send: () => {},
+	grant: {
+		accountId: "test-cloud",
+		generation: "test-generation",
+		current: () => true,
+		access: async () => "synthetic",
+	},
+}));
 const host = vi.hoisted(() => {
 	const mounted = new Map<string, MountedEntry>();
 	/* A stable host primitive component per tag (created ONCE at mock init, never
@@ -192,7 +204,7 @@ vi.mock("react-native-safe-area-context", () => ({
 
 vi.mock("expo-router", async () => {
 	const { useEffect } = await import("react");
-	const router = { push: () => {}, replace: () => {}, back: () => {} };
+	const router = { push: cloud.push, replace: () => {}, back: () => {} };
 	return {
 		useRouter: () => router,
 		useIsFocused: () => true,
@@ -202,7 +214,15 @@ vi.mock("expo-router", async () => {
 	};
 });
 
+vi.mock("@/ui/components/icon-button", async () => ({
+	IconButton: host.makeHost(await import("react"), "div"),
+}));
 vi.mock("lucide-react-native", () => ({
+	Cloud: () => null,
+	ChevronDown: () => null,
+	Gauge: () => null,
+	X: () => null,
+	Check: () => null,
 	Bell: () => null,
 	BellDot: () => null,
 }));
@@ -210,6 +230,9 @@ vi.mock("lucide-react-native", () => ({
 vi.mock("@/features/auth/connection-provider", () => ({
 	useConnection: () => ({
 		relay: () => null,
+		radientSignedIn: cloud.signedIn,
+		radientAccountId: cloud.signedIn ? cloud.grant.accountId : null,
+		cloudGrant: cloud.signedIn ? cloud.grant : null,
 		refusal: null,
 		refreshComputers: async () => {},
 		signInWithRadient: async () => {},
@@ -257,9 +280,7 @@ vi.mock("@/features/auth/transient-notice", () => ({
 vi.mock("@/features/home/home-markers", () => ({
 	HomeStateMarkers: () => null,
 }));
-vi.mock("@/features/home/home-dictation-send", () => ({
-	sendFromHome: () => undefined,
-}));
+
 vi.mock("@/features/home/home-pickers", () => ({
 	FolderPicker: () => null,
 	IdentityPicker: () => null,
@@ -302,7 +323,7 @@ const stableMocks = vi.hoisted(() => ({
 		invalidate: () => {},
 	},
 	liveTeamPicker: { row: null, sheet: null },
-	voice: { clearOutcome: () => {} },
+	voice: { phase: "idle", clearOutcome: () => {} },
 	sidebarView: { view: { basis: "recent" } },
 	noEchoes: [] as readonly unknown[],
 	openTopLevel: () => "route",
@@ -383,7 +404,10 @@ vi.mock("@/features/session/attach", () => ({
 	readWebImageFile: async () => ({}),
 }));
 vi.mock("@/features/session/components/composer", () => ({
-	Composer: () => null,
+	Composer: ({ onSend }: { onSend: () => void }) => {
+		cloud.send = onSend;
+		return null;
+	},
 }));
 vi.mock("@/features/session/components/live-team-picker", () => ({
 	useLiveTeamPicker: () => stableMocks.liveTeamPicker,
@@ -468,7 +492,9 @@ vi.mock("@/ui/components/adaptive", async () => {
 		},
 	};
 });
-vi.mock("@/ui/components/alert", () => ({ Alert: () => null }));
+vi.mock("@/ui/components/alert", async () => ({
+	Alert: host.makeHost(await import("react"), "div"),
+}));
 vi.mock("@/ui/components/button", async () => {
 	const ReactNS = await import("react");
 	return { Button: host.makeHost(ReactNS, "div") };
@@ -663,6 +689,77 @@ afterEach(async () => {
 	dom = null;
 });
 
+it("holds Send during a create retry and retains the original draft receipt and creation key", async () => {
+	cloud.signedIn = true;
+	cloud.push.mockClear();
+	const submitted = startupFactory.make(null);
+	submitted.snapshot.draft.text = "first";
+	const clear = vi.fn(() => false);
+	const captureDraft = vi.fn(() => clear);
+	startupFactory.current = { ...submitted, captureDraft };
+	const posts: unknown[] = [];
+	let refreshed = 0;
+	let release = () => {};
+	const blocked = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+		const path = new URL(url).pathname;
+		if (path.endsWith("/models"))
+			return Response.json({ data: [{ id: "test/model" }] });
+		if (path.endsWith("/capacity")) {
+			if (++refreshed > 1) await blocked;
+			return Response.json({
+				result: {
+					enabled: true,
+					eligible: true,
+					funded: true,
+					compute_modes: [],
+				},
+			});
+		}
+		if (init.method !== "POST" || !path.endsWith("/sessions"))
+			throw Error("unexpected transport");
+		posts.push(JSON.parse(String(init.body)));
+		if (posts.length === 1) throw Error("dropped response");
+		return Response.json({
+			result: {
+				session_id: "synthetic",
+				status: "provisioning",
+				compute_mode: "fast",
+			},
+		});
+	});
+	try {
+		await renderHome();
+		await act(async () => cloud.send());
+		expect(posts).toHaveLength(1);
+		const retry = mustPress(CONTROL.cloudHomeRefusalCheckAgain);
+		const oldSend = cloud.send;
+		await act(async () => {
+			retry();
+			retry();
+			oldSend();
+		});
+		submitted.snapshot.draft.text = "second";
+		await renderHome();
+		await act(async () => cloud.send());
+		expect(refreshed).toBe(2);
+		expect(posts).toHaveLength(1);
+		await act(async () => release());
+		expect(posts).toHaveLength(2);
+		expect(posts[1]).toEqual(posts[0]);
+		expect(captureDraft).toHaveBeenCalledTimes(1);
+		expect(clear).toHaveBeenCalledOnce();
+		expect(cloud.push).toHaveBeenCalledOnce();
+		await act(async () => retry());
+		expect(cloud.push).toHaveBeenCalledOnce();
+	} finally {
+		cloud.signedIn = false;
+		release();
+		vi.unstubAllGlobals();
+	}
+});
 describe("Home adopted-session header", () => {
 	it("keeps HeaderComputerChip (and bell) before a name exists and in split, with no session health control", async () => {
 		host.sessionIds.s1 = { conversationName: "" };

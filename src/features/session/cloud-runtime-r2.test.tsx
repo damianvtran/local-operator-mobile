@@ -1,10 +1,19 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CloudError } from "@/connection/cloud-client";
+import { CloudError, createCloudClient } from "@/connection/cloud-client";
+import {
+	cloudProjectionFor,
+	createCloudEndpoints,
+} from "@/connection/cloud-endpoints";
+import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-list";
+import { useCloudSessionSettings } from "@/features/cloud-session/use-cloud-session-settings";
 import { useCloudCapacitySlice } from "@/features/cloud-target/cloud-capacity-store";
 import { selectCloudNewChatTarget } from "@/features/cloud-target/cloud-target-store";
-import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
+import {
+	useCloudAvailability,
+	useCloudCapacity,
+} from "@/features/cloud-target/use-cloud-capacity";
 import { useHomeCloudTarget } from "@/features/cloud-target/use-home-cloud-target";
 import { sessions } from "@/features/session/runtime";
 import { useSessionRuntime } from "@/features/session/use-session";
@@ -12,6 +21,7 @@ import { installDomShim } from "@/testing/dom-shim";
 
 const h = vi.hoisted(() => ({
 	revision: 1,
+	withdrawn: false,
 	accountId: "acct-1" as string | null,
 	signedIn: true,
 	phase: "live",
@@ -30,6 +40,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/features/auth/connection-provider", () => {
+	const access = vi.fn(async () => "tok-oauth");
+	const cloudAccess = async () => (h.withdrawn ? null : "tok-cloud");
 	const state = () => ({
 		route: { mode: "lan", baseUrl: "https://relay.invalid" },
 		phase: "live",
@@ -45,7 +57,16 @@ vi.mock("@/features/auth/connection-provider", () => {
 			lastError: null,
 			radientSignedIn: h.signedIn,
 			radientAccountId: h.accountId,
-			radientAccessToken: async () => "tok-oauth",
+			radientAccessToken: access,
+			cloudGrant:
+				h.withdrawn || !h.accountId
+					? null
+					: {
+							accountId: h.accountId,
+							generation: "synthetic",
+							access: cloudAccess,
+							current: () => !h.withdrawn,
+						},
 			relay: () => null,
 			route: null,
 		}),
@@ -70,7 +91,17 @@ vi.mock("@/connection/cloud-client", async (importOriginal) => {
 	return {
 		...orig,
 		createCloudClient: (deps: Parameters<typeof orig.createCloudClient>[0]) => {
-			const base = orig.createCloudClient(deps);
+			const base = orig.createCloudClient({
+				...deps,
+				fetchImpl:
+					deps.fetchImpl ??
+					(async (url) => {
+						const result = String(url).includes("/history")
+							? { entries: [], has_more: false }
+							: { data: [] };
+						return Response.json({ result });
+					}),
+			});
 			return {
 				...base,
 				openStream: (sid: string, opts: { signal?: AbortSignal }) =>
@@ -152,6 +183,7 @@ describe("P8 R2 mounted runtime & account-scope regressions (S-1, S-3, S-7)", ()
 	beforeEach(() => {
 		h.accountId = "acct-1";
 		h.signedIn = true;
+		h.withdrawn = false;
 		h.coldStartSettled = true;
 		h.openStream = null;
 		h.getSession = null;
@@ -161,6 +193,81 @@ describe("P8 R2 mounted runtime & account-scope regressions (S-1, S-3, S-7)", ()
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
+	});
+
+	it("takes settings only from the live runner and rejects captured choices after an account change", async () => {
+		const changes: unknown[] = [];
+		const client = createCloudClient({
+			accessToken: async () => "synthetic",
+			fetchImpl: async (_url, init) => {
+				if (init?.method === "GET")
+					return Response.json({
+						result: {
+							degraded: false,
+							models: [
+								{
+									provider: "radient",
+									model_id: "vendor/model",
+									selector: "radient/vendor/model",
+								},
+							],
+							teams: [{ name: "runner" }],
+						},
+					});
+				const { request_id, ...value } = JSON.parse(String(init?.body));
+				changes.push(value);
+				return Response.json({ result: { request_id, ok: true } });
+			},
+		});
+		const source = {
+			endpoints: createCloudEndpoints(client),
+			baseUrl: "https://api.invalid",
+			fromOrigin: false,
+			reason: "ok" as const,
+		};
+		const projection = {
+			...cloudProjectionFor({
+				sessionId: "test",
+				summary: null,
+				entries: [],
+				version: 1,
+			}),
+			pid: 12,
+			model_selector: "radient/vendor/model",
+			effort_ladder: ["low", "high"],
+			effective_identity: { team: "", speaker: "test", role_of_speaker: "" },
+		};
+		cloudSessionListStore.getState().setAccount("acct-1");
+		const hook = mountHook(() =>
+			useCloudSessionSettings(client, "acct-1", "test", {
+				source,
+				projection,
+				turnActionsReady: true,
+				canActOnVisit: () => true,
+			}),
+		);
+		try {
+			await hook.mount();
+			const captured = hook.read();
+			expect(captured.efforts).toEqual(["low", "high"]);
+			expect(changes).toEqual([]);
+			await act(async () => captured.selectEffort("invalid"));
+			await act(async () => captured.selectEffort("high"));
+			const model = captured.models[0];
+			if (!model) throw new Error("missing live runner model");
+			await act(async () => captured.selectModel(model));
+			await act(async () => captured.teamOwner?.cloud?.select("runner"));
+			cloudSessionListStore.getState().setAccount("acct-2");
+			await act(async () => captured.selectEffort("low"));
+			expect(changes).toEqual([
+				{ effort: "high" },
+				{ provider: "radient", model_id: "vendor/model" },
+				{ team: "runner" },
+			]);
+		} finally {
+			await hook.close();
+			cloudSessionListStore.getState().reset();
+		}
 	});
 
 	it("S-1: mounted useSessionRuntime(cloud:true) opens live SSE and applies live projection frames to store", async () => {
@@ -282,6 +389,34 @@ describe("P8 R2 mounted runtime & account-scope regressions (S-1, S-3, S-7)", ()
 		}
 	}, 20000);
 
+	it("withdrawal closes settings, capacity and stream while the ordinary credential still exists", async () => {
+		h.withdrawn = true;
+		const get = vi.fn(async () => ({}));
+		h.getSession = get;
+		const hook = mountHook(() => ({
+			runtime: useSessionRuntime("retiring", true, { cloud: true }),
+			available: useCloudAvailability(),
+			capacity: useCloudCapacity(),
+		}));
+		try {
+			await hook.mount();
+			const { runtime, capacity, available } = hook.read();
+			expect(runtime.source.endpoints).toBeNull();
+			expect(available).toBe(false);
+			expect(capacity.cloudAvailable).toBe(false);
+			await capacity.refresh(true);
+			expect(h.capacityFetch).not.toHaveBeenCalled();
+			expect(get).not.toHaveBeenCalled();
+			await expect(
+				capacity.client.sessionSettings("retiring"),
+			).rejects.toMatchObject({ kind: "sign_in" });
+			await expect(
+				capacity.client.changeSessionSetting("retiring", { effort: "high" }),
+			).rejects.toMatchObject({ kind: "sign_in" });
+		} finally {
+			await hook.close();
+		}
+	});
 	it("S-7: useCloudCapacity performs 0 fetches and returns null capacity when radientAccountId is null", async () => {
 		h.accountId = null;
 		h.signedIn = true;

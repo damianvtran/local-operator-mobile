@@ -44,7 +44,14 @@ describe("private encryption key lifecycle", () => {
 	it("includes encryption keys in ordinary full signout", async () => {
 		const store = new SecureStorage(memorySecureStore());
 		await store.writePrivateDataKey(synthetic);
+		await store.writePrivateDataKey(synthetic, SECURE_KEYS.cloudDataKey);
+		await store.clearPrivateDataKey();
+		expect(await store.readPrivateDataKey(SECURE_KEYS.cloudDataKey)).toEqual(
+			synthetic,
+		);
+		await store.writePrivateDataKey(synthetic);
 		await store.clearAll();
+		expect(await store.readPrivateDataKey(SECURE_KEYS.cloudDataKey)).toBeNull();
 		expect(await store.readPrivateDataKey()).toBeNull();
 	});
 });

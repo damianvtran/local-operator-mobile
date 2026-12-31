@@ -392,7 +392,7 @@ describe("a pick moves the label at once; only the runtime's verdict settles it"
 const RUN_SETTINGS_INPUT =
 	/homeRunSettings\(\{\s*sessionId: startup\.snapshot\.sessionId,\s*sessions: rawSessions,/;
 const CONTROL_WIRING =
-	/modelChip=\{chips\.model\}\s*effortChip=\{chips\.effort\}\s*onOpenRunSettings=\{modelSwitch\.openPicker\}\s*runSettingsCustom=\{runSettings\.custom\}/;
+	/modelChip=\{chips\.model\}\s*effortChip=\{cloudTargetIsCloud \? null : chips\.effort\}\s*onOpenRunSettings=\{modelSwitch\.openPicker\}\s*runSettingsCustom=\{runSettings\.custom\}/;
 const SHEET_VISIBLE = /visible=\{modelSwitch\.pickerOpen\}/;
 const SHEET_ROWS = /rows: runSettings\.rows,/;
 
@@ -401,6 +401,14 @@ describe("Home's wiring", () => {
 		const home = readFileSync(new URL("./home.tsx", import.meta.url), "utf8");
 		expect(home).toMatch(RUN_SETTINGS_INPUT);
 		expect(home).toMatch(CONTROL_WIRING);
+		expect(home).toContain(
+			"chosenEffort: cloudTargetIsCloud ? null : chosenEffort,",
+		);
+		expect(home).toContain(
+			"defaultEffort: cloudTargetIsCloud ? null : defaultEffort,",
+		);
+		expect(home).toContain("!cloudTargetIsCloud && directoriesError !== null");
+		expect(home).toContain('!cloudTargetIsCloud && modelsRead === "failed"');
 		expect(home).toMatch(SHEET_VISIBLE);
 		expect(home).toMatch(SHEET_ROWS);
 		// No second derivation of the running model beside that reading.

@@ -12,19 +12,20 @@
  * React #185). Subscribe only to narrow slices (`s.machine`, `s.dispatch`).
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import type { CloudComputeMode } from "@/connection/cloud-client";
 import {
 	useConnection,
 	useConnectionState,
 } from "@/features/auth/connection-provider";
-import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-list";
 import { isRelayError } from "@/relay";
 import {
 	CLOUD_TARGET_TIMING,
 	type ComputeTarget,
 	canUseCloudNow,
+	cloudTargetReducer,
+	DEFAULT_CLOUD_TARGET_STATE,
 	type FallbackPolicy,
 	type FallbackPromptState,
 } from "./cloud-target";
@@ -66,15 +67,21 @@ export interface HomeCloudTargetController {
 export function useHomeCloudTarget(
 	draftKey: string,
 	hasUsableComputer: boolean,
+	editable = true,
+	probeAllowed = true,
 ): HomeCloudTargetController {
 	const connection = useConnection();
 	const { radientAccountId, radientSignedIn } = connection;
-	// Synchronous account-scope bind BEFORE reading `machine` so a fresh Home
-	// mount under account B never renders A's target on its first frame (S-7).
-	useCloudTargetStore
-		.getState()
-		.syncAccountScope(radientAccountId, radientSignedIn);
-	const machine = useCloudTargetStore((s) => s.machine);
+	// Fence the first render synchronously, but never notify other Zustand
+	// subscribers from inside render. Bind before paint and before hydration.
+	const account = radientSignedIn && radientAccountId ? radientAccountId : null;
+	const machine = useCloudTargetStore((s) =>
+		s.accountScopeId === account ? s.machine : DEFAULT_CLOUD_TARGET_STATE,
+	);
+	useLayoutEffect(() => {
+		useCloudTargetStore.getState().syncAccountScope(account, !!account);
+		void useCloudTargetStore.getState().hydrate();
+	}, [account]);
 	const dispatch = useCloudTargetStore((s) => s.dispatch);
 	const { cloudAvailable, cloudReady, canRunCloudCompute } = useCloudCapacity();
 	const route = useConnectionState((s) => s.route);
@@ -82,45 +89,28 @@ export function useHomeCloudTarget(
 	const localConnected =
 		route !== null && phase === "live" && connection.relay() !== null;
 
-	// Hydrate persisted prefs once.
-	useEffect(() => {
-		void useCloudTargetStore.getState().hydrate();
-	}, []);
-
-	// Clear in-memory cloud target, fallback prompt and cached cloud sidebar rows
-	// on sign-out or Radient account switch so account A's cloud target/rows never
-	// bleed into account B's first committed render.
-	const prevAccountRef = useRef<{ id: string | null; signedIn: boolean }>({
-		id: radientAccountId,
-		signedIn: radientSignedIn,
-	});
-	useEffect(() => {
-		const prev = prevAccountRef.current;
-		const changed =
-			(prev.signedIn && !radientSignedIn) ||
-			(prev.id !== radientAccountId && prev.id !== null);
-		prevAccountRef.current = {
-			id: radientAccountId,
-			signedIn: radientSignedIn,
-		};
-		if (changed) {
-			useCloudTargetStore.getState().resetForAccountChange();
-			cloudSessionListStore.getState().reset();
-		}
-	}, [radientAccountId, radientSignedIn]);
-
 	// Bind machine's cloudReady to shared capacity read (narrow stable `dispatch`).
 	useEffect(() => {
-		dispatch({ type: "cloud_capacity", cloudReady, at: Date.now() });
-	}, [cloudReady, dispatch]);
+		dispatch({
+			type: "cloud_capacity",
+			cloudReady: !!account && cloudReady,
+			at: Date.now(),
+		});
+	}, [account, cloudReady, dispatch]);
 
 	// `/healthz` probe loop every `pollMs` while a local computer route exists,
 	// paused while the app is backgrounded (battery/radio economy).
 	const relayRef = useRef(connection.relay());
 	relayRef.current = connection.relay();
-	const hasRoute = route !== null;
+	const routeKey =
+		!probeAllowed || route === null ? null : JSON.stringify(route);
+	const previousRoute = useRef(routeKey);
 	useEffect(() => {
-		if (!hasRoute) return;
+		if (previousRoute.current !== routeKey) {
+			previousRoute.current = routeKey;
+			dispatch({ type: "route_changed" });
+		}
+		if (routeKey === null) return;
 		let cancelled = false;
 		let inFlight = false;
 		let interval: ReturnType<typeof setInterval> | null = null;
@@ -135,22 +125,10 @@ export function useHomeCloudTarget(
 		const probe = async () => {
 			if (cancelled || inFlight) return;
 			inFlight = true;
-			const controller = new AbortController();
-			const timer = setTimeout(
-				() => controller.abort(),
-				CLOUD_TARGET_TIMING.probeTimeoutMs,
-			);
 			try {
 				const client = relayRef.current;
-				if (!client) {
-					useCloudTargetStore.getState().dispatch({
-						type: "health_probe",
-						at: Date.now(),
-						ok: false,
-						transportFailure: true,
-					});
-					return;
-				}
+				// A missing grant while minting/refused is not a failed /healthz.
+				if (!client) return;
 				await new Promise<void>((resolve, reject) => {
 					const timeoutId = setTimeout(() => {
 						reject(new Error("healthz probe timed out"));
@@ -193,7 +171,6 @@ export function useHomeCloudTarget(
 					transportFailure: status === undefined,
 				});
 			} finally {
-				clearTimeout(timer);
 				inFlight = false;
 			}
 		};
@@ -224,27 +201,30 @@ export function useHomeCloudTarget(
 			stopLoop();
 			appStateSub?.remove();
 		};
-	}, [hasRoute]);
+	}, [routeKey, dispatch]);
 
-	// Open/reset draft target ONLY when draft identity changes. `dispatch` from
-	// zustand is a stable reference, so this effect never loops on store writes.
-	const draftInitRef = useRef({
+	// Reconsider the *unsent* draft as sign-in, discovery and capacity settle.
+	useEffect(() => {
+		if (!editable || (machine.draftPinned && machine.draftKey === draftKey))
+			return;
+		const event = {
+			type: "draft_opened" as const,
+			draftKey,
+			at: Date.now(),
+			hasUsableComputer,
+			localConnected,
+			cloudAvailable,
+		};
+		if (cloudTargetReducer(machine, event) !== machine) dispatch(event);
+	}, [
+		draftKey,
+		editable,
 		hasUsableComputer,
 		localConnected,
 		cloudAvailable,
-	});
-	draftInitRef.current = { hasUsableComputer, localConnected, cloudAvailable };
-	useEffect(() => {
-		const latest = draftInitRef.current;
-		dispatch({
-			type: "draft_opened",
-			draftKey,
-			at: Date.now(),
-			hasUsableComputer: latest.hasUsableComputer,
-			localConnected: latest.localConnected,
-			cloudAvailable: latest.cloudAvailable,
-		});
-	}, [draftKey, dispatch]);
+		dispatch,
+		machine,
+	]);
 
 	// Timer ticks during active fallback waiting window.
 	const promptActive = machine.fallbackPrompt?.phase === "waiting";

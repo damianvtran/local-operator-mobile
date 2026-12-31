@@ -60,9 +60,11 @@ function readerFactory() {
 		identity: ProjectionOwner,
 		currentIdentity: { current: ProjectionOwner },
 		endpoints: { history: ReturnType<typeof vi.fn> },
+		cloudMode = false,
 	) =>
 		vm.runInNewContext(`${factory}\nhistoryWindow`, {
 			HistoryWindow,
+			cloudMode,
 			identity,
 			currentIdentity,
 			sessionId: identity.sessionId,
@@ -125,6 +127,25 @@ describe("history reader production wiring", () => {
 			expect(old.error).toBe("failed");
 		},
 	);
+
+	it("only a successful, genuinely empty Cloud mirror may lack its first cursor", async () => {
+		const create = readerFactory();
+		const identity = owner();
+		const current = { current: identity };
+		const endpoints = {
+			history: vi.fn(async () => ({ entries: [], has_more: false })),
+		};
+		const relay = create(identity, current, endpoints);
+		await relay.load();
+		expect(relay.error).toBe("failed");
+		const cloud = create(identity, current, endpoints, true);
+		expect(cloud).not.toBe(relay);
+		await cloud.load();
+		expect(cloud.error).toBeNull();
+		endpoints.history.mockRejectedValueOnce(new Error("offline"));
+		await cloud.load(true);
+		expect(cloud.error).toBe("failed");
+	});
 
 	it("fences endpoint/client changes and preserves an unchanged render's reader", () => {
 		const create = readerFactory();
@@ -221,7 +242,9 @@ describe("history reader production wiring", () => {
 	});
 
 	function assertHistoryResumeWiring(runtime: string) {
-		expect(runtime).toContain("{ autoHeal: true },");
+		expect(runtime).toContain(
+			"{ autoHeal: true, allowEmptyNewest: cloudMode },",
+		);
 		expect(runtime).toContain("historyGap: historyWindow.gapNotice,");
 		expect(runtime).toContain("() => historyWindow.retryGap(),");
 		expect(runtime).toContain("healHistory,");

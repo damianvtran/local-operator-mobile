@@ -9,7 +9,7 @@ const SENTINEL = "lo-mobile-private-installation-v1";
 const HASH_NAME = /^[a-f0-9]{64}$/i;
 /* `warm` is the conversation/list cache (`state/warm-cache.ts`): its own family
  * so the authorization purge can drop it whole without touching drafts. */
-type Family = "device" | "startup" | "recovery" | "warm";
+type Family = "device" | "startup" | "recovery" | "warm" | "cloud";
 type StorageStage = "installation" | "encryption" | "commit";
 
 /** Fixed, content-free diagnostic metadata. Preserve the underlying exception
@@ -60,14 +60,21 @@ const platform: NativePrivatePlatform = {
 	},
 	cipher: nativePrivateCipher,
 };
-export function createNativePrivateStores(platform: NativePrivatePlatform) {
+export function createNativePrivateStores(
+	platform: NativePrivatePlatform,
+	owner: "relay" | "cloud" = "relay",
+) {
+	// Key, install marker, filesystem root and writer tail must all have the same
+	// lifetime. Erasing another computer's relay installation cannot touch Cloud.
+	const cloud = owner === "cloud";
+	const suffix = cloud ? "-cloud" : "";
 	const tails = new Map<string, Promise<unknown>>();
 	let opening: Promise<SealedValue> | null = null;
 
 	const filesystem = platform.filesystem;
 	async function root() {
 		const { Directory, Paths } = await filesystem();
-		return new Directory(Paths.document, ROOT);
+		return new Directory(Paths.document, ROOT + suffix);
 	}
 	async function purgeRoot(): Promise<void> {
 		const directory = await root();
@@ -77,13 +84,13 @@ export function createNativePrivateStores(platform: NativePrivatePlatform) {
 	}
 	async function marker() {
 		const { File, Paths } = await filesystem();
-		return new File(Paths.cache, SENTINEL);
+		return new File(Paths.cache, SENTINEL + suffix);
 	}
 	async function codec(): Promise<SealedValue> {
 		if (!opening) {
 			opening = (async () => {
 				const key = await openPrivateInstallation({
-					keys: privateDataKeys(),
+					keys: privateDataKeys(cloud),
 					marker: {
 						read: async () => {
 							const file = await marker();
@@ -110,7 +117,9 @@ export function createNativePrivateStores(platform: NativePrivatePlatform) {
 				// Legacy plaintext has no authenticated ownership. Never migrate it into
 				// a proven account or leave it behind as a hidden plaintext backup.
 				const { Directory, Paths } = await filesystem();
-				for (const name of ["lo-mobile-store", "lo-mobile-startup"]) {
+				for (const name of cloud
+					? []
+					: ["lo-mobile-store", "lo-mobile-startup"]) {
 					const legacy = new Directory(Paths.document, name);
 					if (legacy.info().exists) legacy.delete();
 					if (legacy.info().exists)
@@ -266,7 +275,7 @@ export function createNativePrivateStores(platform: NativePrivatePlatform) {
 		await opening?.catch(() => undefined);
 		const results = await Promise.allSettled([
 			purgeRoot(),
-			privateDataKeys().clear(),
+			privateDataKeys(cloud).clear(),
 			(async () => {
 				const file = await marker();
 				if (file.info().exists) file.delete();
@@ -282,6 +291,10 @@ export function createNativePrivateStores(platform: NativePrivatePlatform) {
 	return { nativePrivateStore, eraseNativePrivateInstallation };
 }
 const native = createNativePrivateStores(platform);
-export const nativePrivateStore = native.nativePrivateStore;
-export const eraseNativePrivateInstallation =
-	native.eraseNativePrivateInstallation;
+const cloudNative = createNativePrivateStores(platform, "cloud");
+export const nativePrivateStore = (family: Family) =>
+	(family === "cloud" ? cloudNative : native).nativePrivateStore(family);
+export const eraseNativePrivateInstallation = (
+	owner: "relay" | "cloud" = "relay",
+) =>
+	(owner === "cloud" ? cloudNative : native).eraseNativePrivateInstallation();

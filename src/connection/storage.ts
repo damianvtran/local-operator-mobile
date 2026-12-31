@@ -64,6 +64,7 @@ export const SECURE_KEYS = {
 	custom: "lop.mobile.custom",
 	startupAuthorization: "lop.mobile.startup-authorization",
 	privateDataKey: "lop.mobile.private-data-key",
+	cloudDataKey: "lop.mobile.cloud-data-key",
 } as const;
 
 /** The value iOS has historically refused. Anything larger is refused here. */
@@ -83,6 +84,7 @@ export interface RadientOAuthSet {
 	/** The opaque Radient account id (`RadientTokens.account_id`). Optional so a
 	 *  set stored before it existed still parses. */
 	account_id?: string | null;
+	cloud_generation?: string;
 	scope: string;
 	token_type: string;
 }
@@ -137,6 +139,7 @@ export type StartupAuthorizationRecord =
 /** The install marker lives in the app sandbox; the key lives only in the
  * platform keystore. Matching both prevents iOS Keychain survival after an
  * uninstall from silently granting a new installation access to old ciphertext. */
+type PrivateKeySlot = (typeof SECURE_KEYS)["privateDataKey" | "cloudDataKey"];
 export type PrivateDataKey = Readonly<{ installId: string; keyHex: string }>;
 
 /** A value that cannot be stored safely, with the reason named. */
@@ -305,8 +308,10 @@ export class SecureStorage {
 
 	/** Do not use credential discovery's corrupt-item fallback here. A lost or
 	 * malformed key must refuse decryption, never overwrite recoverable bytes. */
-	async readPrivateDataKey(): Promise<PrivateDataKey | null> {
-		const raw = await this.getRaw(SECURE_KEYS.privateDataKey);
+	async readPrivateDataKey(
+		slot: PrivateKeySlot = SECURE_KEYS.privateDataKey,
+	): Promise<PrivateDataKey | null> {
+		const raw = await this.getRaw(slot);
 		if (raw === null) return null;
 		let value: unknown;
 		try {
@@ -326,30 +331,29 @@ export class SecureStorage {
 		) {
 			return { installId: value.installId, keyHex: value.keyHex };
 		}
-		throw new SecureStorageError(
-			"The private storage key is unreadable",
-			SECURE_KEYS.privateDataKey,
-		);
+		throw new SecureStorageError("The private storage key is unreadable", slot);
 	}
 
-	async clearPrivateDataKey(): Promise<void> {
-		if (!(await this.deleteEverywhere(SECURE_KEYS.privateDataKey)))
+	async clearPrivateDataKey(
+		slot: PrivateKeySlot = SECURE_KEYS.privateDataKey,
+	): Promise<void> {
+		if (!(await this.deleteEverywhere(slot)))
 			throw new SecureStorageError(
 				"Private key removal could not be confirmed",
-				SECURE_KEYS.privateDataKey,
+				slot,
 			);
 	}
 
-	async writePrivateDataKey(value: PrivateDataKey): Promise<void> {
+	async writePrivateDataKey(
+		value: PrivateDataKey,
+		slot: PrivateKeySlot = SECURE_KEYS.privateDataKey,
+	): Promise<void> {
 		if (
 			!INSTALL_ID.test(value.installId) ||
 			!PRIVATE_KEY_HEX.test(value.keyHex)
 		)
-			throw new SecureStorageError(
-				"The private storage key is invalid",
-				SECURE_KEYS.privateDataKey,
-			);
-		await this.write(SECURE_KEYS.privateDataKey, value);
+			throw new SecureStorageError("The private storage key is invalid", slot);
+		await this.write(slot, value);
 	}
 
 	/** Sign-out. Clears every item this app owns; unrelated keystore items are
@@ -551,6 +555,10 @@ function parseOauth(value: unknown): RadientOAuthSet | null {
 			candidate.account_id.length > 0
 				? candidate.account_id
 				: null,
+		...(typeof candidate.cloud_generation === "string" &&
+		/^[A-Za-z0-9_-]{22}$/.test(candidate.cloud_generation)
+			? { cloud_generation: candidate.cloud_generation }
+			: {}),
 		scope: typeof candidate.scope === "string" ? candidate.scope : "",
 		token_type:
 			typeof candidate.token_type === "string"
@@ -719,6 +727,9 @@ export function oauthSetFromTokens(tokens: RadientTokens): RadientOAuthSet {
 		account_label: tokens.account_label,
 		/* Only when known: a lossless round trip (an absent id stays absent). */
 		...(tokens.account_id != null ? { account_id: tokens.account_id } : {}),
+		...(tokens.cloud_generation
+			? { cloud_generation: tokens.cloud_generation }
+			: {}),
 		scope: tokens.scope,
 		token_type: tokens.token_type,
 	};
@@ -731,6 +742,7 @@ export function tokensFromOauthSet(set: RadientOAuthSet): RadientTokens {
 		expires_at: set.expires_at,
 		account_label: set.account_label,
 		...(set.account_id != null ? { account_id: set.account_id } : {}),
+		...(set.cloud_generation ? { cloud_generation: set.cloud_generation } : {}),
 		scope: set.scope,
 		token_type: set.token_type,
 	};

@@ -15,6 +15,7 @@ import {
 	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { normalizeCloudStatus } from "@/connection/cloud-endpoints";
 import type { PendingAsk, PromptImage, SessionSummary } from "@/contracts";
 import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { HeaderAgentAvatar } from "@/features/agent-avatar/agent-avatar-view";
@@ -25,6 +26,10 @@ import {
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
 import {
+	cloudSlot,
+	deliveryFor,
+} from "@/features/cloud-session/cloud-delivery";
+import {
 	bareCloudSessionId,
 	isCloudListRow,
 } from "@/features/cloud-session/cloud-row-model";
@@ -32,11 +37,9 @@ import {
 	CloudSessionBanner,
 	CloudSpotSwitchNotice,
 } from "@/features/cloud-session/cloud-session-banner";
-import {
-	cloudSessionListStore,
-	findCloudSummary,
-} from "@/features/cloud-session/cloud-session-list";
+import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-list";
 import { resolveSpotSwitchedNoticeRate } from "@/features/cloud-session/cloud-spot-notice";
+import { useCloudSessionSettings } from "@/features/cloud-session/use-cloud-session-settings";
 import { rateLineParams } from "@/features/cloud-target/cloud-capacity";
 import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
 import { FolderPicker } from "@/features/home/home-pickers";
@@ -147,7 +150,7 @@ import {
 	sessionWorkingRegion,
 } from "@/features/session/live-bar";
 import { useLiveTeamOwner } from "@/features/session/live-team";
-import { outbox } from "@/features/session/outbox";
+import { outbox as relayOutbox } from "@/features/session/outbox";
 import { rosterNeedsAttention } from "@/features/session/panels";
 import { type PendingView, pendingView } from "@/features/session/pending";
 import { usePendingEchoes } from "@/features/session/pending-echo";
@@ -308,6 +311,7 @@ export default function SessionRoute() {
 		state.sessions.find((session) => session.session_id === id),
 	);
 	const generation = useListState((state) => state.connectionGeneration);
+	const { cloudGrant } = useConnection();
 	const sawLiveList = useListState((state) => state.liveFrameAt !== null);
 	// Keep a remote URL hint until the relay has supplied a list. Cached
 	// locality cannot admit a recalled conversation through the remote gate.
@@ -319,32 +323,25 @@ export default function SessionRoute() {
 		(remote === "1" && !sawLiveList) || remoteConversationOf(row, remote);
 	return (
 		<RemoteSessionGate
-			key={`${generation}:${id}:${owner ?? ""}`}
+			key={`${isCloudRoute ? `cloud:${cloudGrant?.generation ?? ""}` : generation}:${id}:${owner ?? ""}`}
 			remote={remoteRoute && !isCloudRoute}
 		>
-			<Session />
+			<Session isCloudRoute={isCloudRoute} />
 		</RemoteSessionGate>
 	);
 }
 
-function Session() {
-	const {
-		id,
-		remote,
-		owner,
-		cloud,
-		spotFallbackRate,
-		spotSwitched,
-		requestedMode,
-	} = useLocalSearchParams<{
-		id: string;
-		remote?: string;
-		owner?: string;
-		cloud?: string;
-		spotFallbackRate?: string;
-		spotSwitched?: string;
-		requestedMode?: string;
-	}>();
+function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
+	const { id, remote, owner, spotFallbackRate, spotSwitched, requestedMode } =
+		useLocalSearchParams<{
+			id: string;
+			remote?: string;
+			owner?: string;
+			cloud?: string;
+			spotFallbackRate?: string;
+			spotSwitched?: string;
+			requestedMode?: string;
+		}>();
 	/* Called for the SUBSCRIPTION only (as in move-sheet.tsx): this screen renders
 	 *  `t()` copy and `remoteDeviceLabel`'s translated fallback at render time, and
 	 *  nothing else re-renders it on a language frame — `DirectionRoot` above
@@ -356,7 +353,9 @@ function Session() {
 	 *  contract does not repeat it. The list stream carries it for every row the
 	 *  relay knows, so a deep link settles as soon as its first frame arrives. */
 	const listRow = useListState((state) =>
-		state.sessions.find((row) => row.session_id === sessionId),
+		isCloudRoute
+			? undefined
+			: state.sessions.find((row) => row.session_id === sessionId),
 	);
 	/* The agent picture's reference, off the same list row: the row is the
 	 *  one place the contract publishes `agent_id` + `avatar_sha256`, so the
@@ -373,16 +372,15 @@ function Session() {
 	const [tagsOpen, setTagsOpen] = useState(false);
 
 	const focused = useIsFocused();
-	const { radientAccountId, radientSignedIn } = useConnection();
-	const { capacity: cloudCap } = useCloudCapacity();
-	const bareId = bareCloudSessionId(sessionId);
-	const isCloudRoute =
-		cloud === "1" ||
-		bareCloudSessionId(sessionId) !== sessionId ||
-		(listRow !== undefined && isCloudListRow(listRow)) ||
-		(radientSignedIn &&
-			radientAccountId !== null &&
-			findCloudSummary(radientAccountId, bareId) !== undefined);
+	const { radientAccountId, cloudGrant } = useConnection();
+	const delivery =
+		isCloudRoute && cloudGrant?.current() ? deliveryFor(cloudGrant) : null;
+	const slot = isCloudRoute
+		? cloudSlot(sessionId, cloudGrant?.generation ?? "")
+		: sessionId;
+	const outbox = isCloudRoute ? delivery?.queue : relayOutbox;
+	const { capacity: cloudCap, client: cloudClient } = useCloudCapacity();
+	const bareId = sessionId;
 	const runtime = useSessionRuntime(sessionId, focused, {
 		cloud: isCloudRoute,
 	});
@@ -417,7 +415,14 @@ function Session() {
 				? spotSessionRow.price_usd_per_hour
 				: null,
 	});
-	const provisional = useStartup(null, sessionId);
+	const cloudPhase = isCloudRoute
+		? normalizeCloudStatus(spotSessionRow?.status ?? "")
+		: "";
+	const inlineStart = cloudPhase === "provisioning";
+	// Every control and VoiceOver announcement reads the same verdict.
+	const health = headerHealth(runtime.projection, runtime.link, isCloudRoute);
+	const ended = health === "ended";
+	const provisional = useStartup(null, sessionId, isCloudRoute);
 	const provisionalEditor =
 		provisional.coordinator === null
 			? undefined
@@ -438,13 +443,21 @@ function Session() {
 	/* The live row wins over the route's `remote=1` once it exists, so a
 	 *  conversation recalled to this computer while open stops being treated as
 	 *  remote without a re-navigation (review round 1, R1-6). */
-	const remoteConversation = remoteConversationOf(listRow, remote);
+	const remoteConversation =
+		!isCloudRoute && remoteConversationOf(listRow, remote);
 	const checklist = useSessionChecklist(
 		sessionId,
 		runtime.source,
 		focused && !remoteConversation && !isCloudRoute,
 	);
-	const teamOwner = useLiveTeamOwner(sessionId, runtime, "listed");
+	const localTeamOwner = useLiveTeamOwner(sessionId, runtime, "listed");
+	const cloudSettings = useCloudSessionSettings(
+		cloudClient,
+		delivery ? radientAccountId : null,
+		sessionId,
+		runtime,
+	);
+	const teamOwner = isCloudRoute ? cloudSettings.teamOwner : localTeamOwner;
 	const capabilities = useMemo(
 		() =>
 			sessionCapabilities(
@@ -500,11 +513,8 @@ function Session() {
 				: "local",
 		// Resume has no remote form: never route a cold remote choice through
 		// the connected computer even if it advertises live model switching.
-		enabled:
-			!isCloudRoute &&
-			headerHealth(runtime.projection, runtime.link) === "ended" &&
-			ownerLabel === null,
-		ended: headerHealth(runtime.projection, runtime.link) === "ended",
+		enabled: !isCloudRoute && ended && ownerLabel === null,
+		ended,
 	});
 	const liveTeamPicker = useLiveTeamPicker(teamOwner, {
 		onSwitchStart: () => {
@@ -545,6 +555,7 @@ function Session() {
 	};
 	const runSettingsOpen = runSettingsOwner === runSettingsToken;
 	const composer = useComposer({
+		cloud: isCloudRoute ? { delivery, slot, starting: inlineStart } : undefined,
 		onOpenModel: openRunSettings,
 		reply,
 		restoreReply: replies.restore,
@@ -568,7 +579,7 @@ function Session() {
 		/* The ended verdict comes FROM THE DOT (`headerHealth`), not
 		 *  `projection.ended` alone: a history-only conversation (pid 0) is ended
 		 *  too, and a send to either REOPENS it. */
-		ended: headerHealth(runtime.projection, runtime.link) === "ended",
+		ended,
 		capabilities,
 		editor: provisionalEditor,
 		/* A typed `/command` in a remote conversation whose relay does not forward
@@ -626,7 +637,7 @@ function Session() {
 		runtime.turnActionsReady && controlPolicy.allows("ask_respond");
 	/* What the reader just sent and the transcript does not carry yet, resolved by
 	 *  command id against the rows (`pending-echo.ts`). */
-	const pendingEchoes = usePendingEchoes(sessionId, runtime.entries);
+	const pendingEchoes = usePendingEchoes(slot, runtime.entries);
 
 	const supplementsAvailable = sessionSupplementsAvailable(
 		capabilities,
@@ -674,8 +685,9 @@ function Session() {
 	 *  own error line, as home's refused abort does; the next pick clears it. */
 	/* Owned by `useStoredModel` (PR #350 U2) so it retires when the settings it
 	 * names are applied; the screen only words it. */
-	const chipError =
-		storedModel.settingsError === "model"
+	const chipError = isCloudRoute
+		? cloudSettings.error
+		: storedModel.settingsError === "model"
 			? (storedModel.settingsErrorText ??
 				t("mobile.session.chip.model_change_failed"))
 			: storedModel.settingsError === "effort"
@@ -814,9 +826,12 @@ function Session() {
 	 * the same fact, and an empty ladder means the selected model has no effort
 	 * control — a sheet with no rows and nothing to press is the dead-end modal the
 	 * QA round found (Q3). */
-	const storedPicker =
-		headerHealth(projection, runtime.link) === "ended" && ownerLabel === null;
-	const pickerModels = storedPicker ? storedModel.models : runtime.models;
+	const storedPicker = !isCloudRoute && ended && ownerLabel === null;
+	const pickerModels = isCloudRoute
+		? cloudSettings.models
+		: storedPicker
+			? storedModel.models
+			: runtime.models;
 	const selectedModel =
 		storedModel.pending?.model ??
 		storedModel.optimisticModel ??
@@ -829,13 +844,15 @@ function Session() {
 				model.model_id === listRow?.model_label,
 		) ??
 		null;
-	const effortLadder = storedPicker
-		? selectedModel === null
-			? []
-			: storedEfforts(selectedModel)
-		: storedModel.optimisticModel !== null
-			? storedEfforts(storedModel.optimisticModel)
-			: (projection?.effort_ladder ?? []);
+	const effortLadder = isCloudRoute
+		? cloudSettings.efforts
+		: storedPicker
+			? selectedModel === null
+				? []
+				: storedEfforts(selectedModel)
+			: storedModel.optimisticModel !== null
+				? storedEfforts(storedModel.optimisticModel)
+				: (projection?.effort_ladder ?? []);
 
 	const todos = useMemo(
 		() => projectTodos(projection?.todos ?? []),
@@ -877,7 +894,7 @@ function Session() {
 		row: listRow ?? null,
 		models: pickerModels,
 		connection: chipConnection,
-		ended: headerHealth(projection, runtime.link) === "ended",
+		ended,
 	});
 	const activeModelOverride =
 		storedModel.pending?.model ?? storedModel.optimisticModel;
@@ -926,26 +943,25 @@ function Session() {
 	const chipLabels: { model: ComposerChip; effort: ComposerChip | null } =
 		isCloudRoute
 			? {
-					model: ((): ComposerChip => {
-						if (controlPolicy.allows("set_model")) return sessionChips.model;
-						return sessionChips.model.kind === "value"
-							? {
-									kind: "unavailable",
-									text: sessionChips.model.text,
-									accessibilityLabel: sessionChips.model.accessibilityLabel,
-									accessibilityHint: t("mobile.cloud_session.name"),
-								}
-							: sessionChips.model;
-					})(),
-					effort: null,
+					model: remoteChip(
+						sessionChips.model,
+						cloudSettings.models.length > 0,
+						cloudOwnerLabel,
+					),
+					effort:
+						sessionChips.effort &&
+						remoteChip(
+							sessionChips.effort,
+							cloudSettings.efforts.length > 0,
+							cloudOwnerLabel,
+						),
 				}
 			: ownerLabel === null
 				? sessionChips
 				: {
 						model: remoteChip(
 							sessionChips.model,
-							headerHealth(projection, runtime.link) !== "ended" &&
-								controlPolicy.allows("set_model"),
+							!ended && controlPolicy.allows("set_model"),
 							ownerLabel,
 						),
 						effort:
@@ -953,8 +969,7 @@ function Session() {
 								? null
 								: remoteChip(
 										sessionChips.effort,
-										headerHealth(projection, runtime.link) !== "ended" &&
-											controlPolicy.allows("set_effort"),
+										!ended && controlPolicy.allows("set_effort"),
 										ownerLabel,
 									),
 					};
@@ -969,8 +984,8 @@ function Session() {
 	 *  control is named from (round 1 R1/R3; pure and tested). */
 	const runSettings = sessionRunSettings({
 		chips: chipLabels,
-		ladder: isCloudRoute ? [] : effortLadder,
-		ended: headerHealth(projection, runtime.link) === "ended",
+		ladder: effortLadder,
+		ended,
 		stored: storedPicker
 			? {
 					loading: storedModel.loading,
@@ -985,7 +1000,8 @@ function Session() {
 	 * showing `—` for an unknown number is worse than the noise. */
 	const hasStatus =
 		(projection?.context_tokens != null &&
-			projection?.context_window != null) ||
+			projection?.context_window != null &&
+			projection.context_window > 0) ||
 		subagents.total > 0;
 
 	/* The legacy ask-mirror rule (design §4, client rule N3): once `asks` is
@@ -1107,7 +1123,7 @@ function Session() {
 				/* The dot's verdict, from the same call the dot renders — so the
 				 * `S5/health-quiet` marker cannot claim a yellow the header is not
 				 * showing. */
-				health: headerHealth(projection, runtime.link),
+				health,
 				healthSheetOpen,
 			}),
 		[
@@ -1119,7 +1135,7 @@ function Session() {
 			runtime.projectionPid,
 			subagents.total,
 			composer.voice.micVisible,
-			runtime.link,
+			health,
 			healthSheetOpen,
 		],
 	);
@@ -1132,14 +1148,6 @@ function Session() {
 		stateFacts.aborted,
 	);
 
-	/* The header's status dot: ONE verdict, read by the dot, the composer's
-	 *  placeholder and the ended send-failure sentence. From runtime signals the
-	 *  relay publishes (ended / degraded / heartbeat_stale / pid) plus the phone's
-	 *  own link, never from the last message — `health.ts` owns the ladder.
-	 *  `null` before the first frame and after the client stops retrying: no
-	 *  dot, no announcement (review M3, UX U4/U5). */
-	const health = headerHealth(projection, runtime.link);
-	const ended = health === "ended";
 	// An idle but live process needs no standby. Only a local waking prompt
 	// can claim one; the same visit fence as Send excludes cache-only frames.
 	useComposerPrewarm({
@@ -1260,7 +1268,10 @@ function Session() {
 		[router, sessionId],
 	);
 
-	const title = projection?.conversation_name ?? "";
+	const title =
+		projection?.conversation_name ||
+		(isCloudRoute ? spotSessionRow?.title : "") ||
+		"";
 	const { width: viewportWidth, height: viewportHeight } =
 		useWindowDimensions();
 	/* Short landscape only, and decided from the SCREEN's orientation so a keyboard-
@@ -1469,6 +1480,19 @@ function Session() {
 
 	// One notice owner: pending bodies already have a readable floor, whereas
 	// another list viewport cannot fit beside the pinned decision/composer.
+	// Provisioning is progress for the submitted prompt, not a pinned alert.
+	// Only actionable refusals and billing controls belong in the dock.
+	const cloudStatus = useMemo(
+		() =>
+			isCloudRoute ? (
+				<CloudSessionBanner
+					sessionId={bareId}
+					visible={isCloudRoute}
+					onSpotFallbackTap={() => setDismissedSpotScope(spotNoticeScope)}
+				/>
+			) : null,
+		[bareId, isCloudRoute, spotNoticeScope],
+	);
 	const transcriptNotice = useMemo(
 		() =>
 			pendingRecovery ? undefined : (
@@ -1489,14 +1513,14 @@ function Session() {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a re-render trigger for `t()`.
 	const transcriptEmpty = useMemo(
 		() =>
-			pendingEchoes.length > 0 ? null : (
+			pendingEchoes.length > 0 || inlineStart ? null : (
 				<EmptyState
 					headline={t("mobile.session.empty.headline")}
 					next={t("mobile.session.empty.next")}
 					testID={SURFACE.sessionTranscriptEmpty}
 				/>
 			),
-		[pendingEchoes.length, language],
+		[pendingEchoes.length, inlineStart, language],
 	);
 	const resolvedSupplementClient = useMemo(
 		() =>
@@ -1514,13 +1538,10 @@ function Session() {
 	 *  (`usePendingEchoes` keeps the array stable across frames). */
 	/* The outbox owns at most one send per session, so its actions are keyed by
 	 *  the session; the row's command id is not needed to address it. */
-	const outboxRetry = useCallback(
-		() => outbox.retryNow(sessionId),
-		[sessionId],
-	);
+	const outboxRetry = useCallback(() => outbox?.retryNow(slot), [outbox, slot]);
 	const outboxDiscard = useCallback(() => {
-		void outbox.discard(sessionId);
-	}, [sessionId]);
+		void outbox?.discard(slot);
+	}, [outbox, slot]);
 	/* THE TURN'S ONE LIVE INDICATOR on a phone or a tablet. The phone's working line
 	 *  is gone from the column (#425: a second spinner beside the turn bar was the
 	 *  duplicate) and the tablet's inline one yields while this asks (`regionNodes`
@@ -1553,19 +1574,46 @@ function Session() {
 		entries: runtime.entries,
 	});
 	if (nextBridge !== bridgeState) setBridgeState(nextBridge);
+	// The create request ID and the runner's opening row ID can differ.
+	// Keep the same normal turn bar through that handoff, not a setup card.
 	const bridgeUnanswered = nextBridge.active;
+	const cloudWaiting =
+		isCloudRoute &&
+		!runtime.streaming &&
+		(cloudPhase === "running" || !cloudPhase) &&
+		!projection?.stop_reason &&
+		!composer.error &&
+		(bridgeUnanswered ||
+			(requestedMode && runtime.entries.at(-1)?.kind === "user"));
+	const preRunLabel = inlineStart
+		? t("mobile.cloud_session.starting.title").replace(/(?:…|\.{3})$/u, "")
+		: cloudWaiting
+			? t("mobile.asks.state.open")
+			: null;
 	const liveBar = useMemo(
 		() =>
-			sessionLiveBar({
-				compact,
-				streaming: runtime.streaming,
-				unanswered: bridgeUnanswered,
-				decisionPending: !noDecisionPending,
-				startedS: liveBarStartedS,
-				testID: SURFACE.liveTurnBar,
-			}),
+			preRunLabel && noDecisionPending
+				? {
+						label: preRunLabel,
+						suppressElapsed: true,
+						unanswered: true,
+						testID: inlineStart
+							? SURFACE.cloudSessionStarting
+							: SURFACE.liveTurnBar,
+					}
+				: sessionLiveBar({
+						compact,
+						streaming: runtime.streaming,
+						unanswered: !isCloudRoute && bridgeUnanswered,
+						decisionPending: !noDecisionPending,
+						startedS: liveBarStartedS,
+						testID: SURFACE.liveTurnBar,
+					}),
 		[
 			compact,
+			isCloudRoute,
+			inlineStart,
+			preRunLabel,
 			runtime.streaming,
 			bridgeUnanswered,
 			noDecisionPending,
@@ -1618,7 +1666,8 @@ function Session() {
 			>
 				{transcriptNotice}
 			</ScrollView>
-		) : runtime.content === "loading" ? (
+		) : runtime.content === "loading" &&
+			!(isCloudRoute && pendingEchoes.length > 0) ? (
 			// Loading is a skeleton, never a spinner over a blank column: the three bars
 			// reserve the shape the transcript will take. `flex-1` is load-bearing and not
 			// cosmetic (design round D18): the transcript branch is a `FlatList`, which
@@ -2307,11 +2356,7 @@ function Session() {
 								rate={spotNoticeDismissed ? null : spotSwitchRate}
 								onDismiss={() => setDismissedSpotScope(spotNoticeScope)}
 							/>
-							<CloudSessionBanner
-								sessionId={bareId}
-								visible={isCloudRoute}
-								onSpotFallbackTap={() => setDismissedSpotScope(spotNoticeScope)}
-							/>
+							{cloudStatus}
 						</>
 					) : null}
 					{/* Intent belongs to the live transcript turn; the composer keeps
@@ -2428,6 +2473,11 @@ function Session() {
 						}}
 						onStop={composer.stop}
 						stopInert={stopInert}
+						stopAccessibilityLabel={
+							inlineStart
+								? t("mobile.cloud_session.starting.cancel")
+								: undefined
+						}
 						stopping={composer.stopping}
 						retainedMessage={
 							composer.retained !== null
@@ -2465,6 +2515,7 @@ function Session() {
 						/* A live model/effort switch awaiting its verdict: the run-settings
 						 * control becomes a spinner and reports busy (design D1). */
 						runSettingsPending={
+							cloudSettings.pending ||
 							storedModel.optimisticModel !== null ||
 							storedModel.optimisticEffort !== null
 						}
@@ -2565,12 +2616,14 @@ function Session() {
 					/* The sheet's "where is this running" sentence must name the
 					 *  owner for a remote conversation, never "your computer" (U1). */
 					detail={
-						isCloudRoute || health === null || ownerLabel === null
-							? undefined
-							: remoteHealthDetail(
-									healthDetailKey(health, projection),
-									ownerLabel,
-								)
+						isCloudRoute
+							? cloudOwnerLabel
+							: health === null || ownerLabel === null
+								? undefined
+								: remoteHealthDetail(
+										healthDetailKey(health, projection),
+										ownerLabel,
+									)
 					}
 					sheetOpen={healthSheetOpen}
 					onSheetOpenChange={setHealthSheetOpen}
@@ -2642,7 +2695,7 @@ function Session() {
 			    one-line tray — its own budgeted layout, outside this pass. */}
 			{/* The connection pill (spec §6): the list stream is down or stalled. It is
 			    a row under the header, so it never covers the transcript. */}
-			<AskConnectionPill onRefresh={refreshAsks} />
+			{!isCloudRoute ? <AskConnectionPill onRefresh={refreshAsks} /> : null}
 			{tray ? (
 				/* Short landscape: a pending decision owns the column, so the tray's 48 pt
 				 *  row yields (`statusTrayVisible`) — otherwise the pinned Approve/Deny sit
@@ -2799,6 +2852,10 @@ function Session() {
 				 *  stored-lane pick is serialized by `prepare` or handed off once the
 				 *  reopen lands (`use-stored-model.ts`, `reopening`). */
 				onPickModel={(model) => {
+					if (isCloudRoute) {
+						cloudSettings.selectModel(model);
+						return;
+					}
 					// The hook records the failure as `settingsError`; the rejection
 					// is only kept from going unhandled here.
 					void storedModel.selectModel(model).catch(() => {});
@@ -2807,6 +2864,10 @@ function Session() {
 					liveTeamPicker.dismissError();
 				}}
 				onPickEffort={(effort) => {
+					if (isCloudRoute) {
+						cloudSettings.selectEffort(effort);
+						return;
+					}
 					// The hook records the failure as `settingsError`; the rejection
 					// is only kept from going unhandled here.
 					void storedModel.selectEffort(effort, selectedModel).catch(() => {});

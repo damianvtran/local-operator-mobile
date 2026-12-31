@@ -9,6 +9,7 @@ import {
 	useConnection,
 	useConnectionState,
 } from "@/features/auth/connection-provider";
+import { deliveryFor } from "@/features/cloud-session/cloud-delivery";
 import { deviceStore } from "@/features/session/device-storage";
 import { envelopeStoreFor } from "@/features/session/envelope-store";
 import {
@@ -42,6 +43,25 @@ import { isUsable } from "@/state/connection-store";
  */
 export function OutboxHost(): null {
 	const connection = useConnection();
+	const grant = connection.cloudGrant;
+	useEffect(() => {
+		if (!grant?.current()) return;
+		const delivery = deliveryFor(grant);
+		const resume = () => {
+			if (!grant.current()) return;
+			delivery.queue.onForeground();
+			// An unreadable vault keeps the envelope for a later foreground.
+			void delivery.resume().catch(() => undefined);
+		};
+		resume();
+		const sub = AppState.addEventListener("change", (state) => {
+			if (state === "active") resume();
+		});
+		return () => {
+			sub.remove();
+			delivery.close();
+		};
+	}, [grant]);
 	const usable = useConnectionState((state) => isUsable(state));
 	/* Subscribed so a route switch re-renders this host: `relay()` reads a ref,
 	 *  and a live→live swap would otherwise leave the outbox the old client. */

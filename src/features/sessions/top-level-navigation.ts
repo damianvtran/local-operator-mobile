@@ -84,6 +84,13 @@ const routeKey = (name: string): string => {
 };
 
 const sameParams = (route: StackRouteLike, target: TopLevelTarget): boolean => {
+	// Unlike mesh owner hints, Cloud changes the transport and account boundary.
+	// A computer and Cloud may legitimately use the same bare session id.
+	if (
+		target.name === "session/[id]" &&
+		(route.params?.cloud === "1") !== (target.params?.cloud === "1")
+	)
+		return false;
 	const wanted = Object.entries(target.params ?? {});
 	return wanted.every(
 		([key, value]) => String(route.params?.[key]) === String(value),
@@ -167,7 +174,11 @@ export const pathForTarget = (target: TopLevelTarget): string => {
 	const path = visible.replace(/\[([^\]]+)\]/g, (_segment, key: string) =>
 		encodeURIComponent(target.params?.[key] ?? ""),
 	);
-	return `/${path}`;
+	const query = new URLSearchParams();
+	for (const [key, value] of Object.entries(target.params ?? {})) {
+		if (!visible.includes(`[${key}]`)) query.set(key, value);
+	}
+	return query.toString() ? `/${path}?${query}` : `/${path}`;
 };
 
 /**

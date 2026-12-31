@@ -131,8 +131,10 @@ describe("final design audit wiring", () => {
 			session.indexOf("sessionRunSettings({"),
 			session.indexOf("});", session.indexOf("sessionRunSettings({")),
 		);
-		expect(wiring).toContain(
-			'ended: headerHealth(projection, runtime.link) === "ended",',
+		expect(wiring).toContain("ended,");
+		expect(session).toContain('const ended = health === "ended";');
+		expect(session).toMatch(
+			/const health = headerHealth\(\s*runtime\.projection,\s*runtime\.link,\s*isCloudRoute,?\s*\);/,
 		);
 		/* Refusal also reaches the composer error line via `chipError` once the
 		 * sheet closes on pick; `error` still supports showing inside it too. */
@@ -152,8 +154,8 @@ describe("final design audit wiring", () => {
 		// An ended local chat chooses before reopening, so it is never "resume".
 		expect(wiring).toContain("stored: storedPicker");
 		const home = read("../../features/home/home.tsx");
-		expect(home).toContain(
-			"summary={runSettingsSummary(chips.model, chips.effort ?? null)}",
+		expect(home.replace(/\s+/g, " ")).toContain(
+			"summary={runSettingsSummary( chips.model, cloudTargetIsCloud ? null : (chips.effort ?? null), )}",
 		);
 		const sheet = read("../../features/session/components/model-sheet.tsx");
 		const sessionSheet = sheet.slice(

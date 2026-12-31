@@ -10,6 +10,7 @@ export type LiveBarSpec = {
 	/** The thinking-gap's own label (the optimistic "Starting with …"); `null`
 	 *  is the catalogued "Thinking". */
 	label?: string | null;
+	suppressElapsed?: boolean;
 	/** Seconds the current phase already ran, from the wire; seeds the clock. */
 	elapsedS?: number;
 	testID?: string;

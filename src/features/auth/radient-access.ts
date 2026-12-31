@@ -1,6 +1,13 @@
 import { accountIdFromToken } from "@/connection/radient-identity";
 import type { RadientTokens } from "@/connection/radient-oauth";
 
+export interface CloudGrant {
+	readonly accountId: string;
+	readonly generation: string;
+	current(): boolean;
+	access(options?: { force?: boolean }): Promise<string | null>;
+}
+
 /** A transport failure is not evidence that a rolling grant was revoked. */
 export class RadientAccessError extends Error {
 	readonly kind = "unavailable";
@@ -27,6 +34,8 @@ export function createRadientAccess(deps: {
 	now?: () => number;
 }) {
 	let generation = 0;
+	let cloud: CloudGrant | null = null;
+	let bound = bind();
 	let inFlight: Promise<string | null> | null = null;
 	let rawRefresh: {
 		held: RadientTokens;
@@ -40,6 +49,26 @@ export function createRadientAccess(deps: {
 		generation += 1;
 		inFlight = null;
 		rawRefresh = null;
+		bound = bind();
+		const accountId = accountIdFromToken(tokens?.access ?? null);
+		const storage = tokens?.cloud_generation;
+		cloud = null;
+		if (accountId && storage) {
+			const getToken = bound;
+			const grant: CloudGrant = {
+				accountId,
+				generation: storage,
+				current: () =>
+					cloud === grant &&
+					accountIdFromToken(deps.current()?.access ?? null) === accountId,
+				access: async (options) => {
+					if (!grant.current()) return null;
+					const token = await getToken(options);
+					return grant.current() ? token : null;
+				},
+			};
+			cloud = grant;
+		}
 		deps.publish(tokens);
 	}
 	async function persist(
@@ -143,6 +172,8 @@ export function createRadientAccess(deps: {
 				);
 			}
 			if (!owned()) return null;
+			const prior = accountIdFromToken(held.access);
+			if (prior && accountIdFromToken(next.access) !== prior) return null;
 			deps.publish(next);
 			await persist(next, owned);
 			return owned() ? next.access : null;
@@ -154,5 +185,29 @@ export function createRadientAccess(deps: {
 			if (inFlight === request) inFlight = null;
 		}
 	}
-	return { access, retirementAccess, replace, persist, retire, capture };
+	// An accessor handed to a request belongs to ONE grant, including its
+	// 401 retry. Refresh rotates credentials, not this identity. Replacement
+	// invalidates old references even on a second login to the same account.
+	function bind() {
+		const epoch = generation;
+		return async (options?: { force?: boolean }) => {
+			if (epoch !== generation) return null;
+			const token = await access(options);
+			return epoch === generation ? token : null;
+		};
+	}
+	return {
+		cloudGrant: () => cloud,
+		withdrawCloud() {
+			cloud = null;
+		},
+		get access() {
+			return bound;
+		},
+		retirementAccess,
+		replace,
+		persist,
+		retire,
+		capture,
+	};
 }

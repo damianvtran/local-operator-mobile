@@ -2622,6 +2622,7 @@ export const TranscriptList = ({
 	 * screen; spaced by the tier the real bar will take in this slot, so the
 	 * hand-over moves nothing. */
 	const liveBarLabel = liveBar?.label ?? null;
+	const suppressElapsed = liveBar?.suppressElapsed;
 	const liveBarElapsedS = liveBar?.elapsedS ?? 0;
 	const liveBarTestID = liveBar?.testID;
 	const liveBarWanted =
@@ -2633,6 +2634,7 @@ export const TranscriptList = ({
 			liveBarWanted ? (
 				<LiveTurnBar
 					label={liveBarLabel}
+					suppressElapsed={suppressElapsed}
 					elapsedS={liveBarElapsedS}
 					testID={liveBarTestID}
 					tier={tailSpacingTier(grouped.items, pending != null)}
@@ -2640,6 +2642,7 @@ export const TranscriptList = ({
 			) : null,
 		[
 			liveBarWanted,
+			suppressElapsed,
 			liveBarLabel,
 			liveBarElapsedS,
 			liveBarTestID,

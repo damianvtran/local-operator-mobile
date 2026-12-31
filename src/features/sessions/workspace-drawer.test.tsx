@@ -44,6 +44,7 @@ vi.mock("expo-router", () => ({
 		}, [effect, focused]);
 	},
 	usePathname: () => host.path,
+	useGlobalSearchParams: () => ({}),
 	useRouter: () => ({ navigate: host.navigate }),
 }));
 vi.mock("lucide-react-native", () => ({ Menu: () => null, X: () => null }));

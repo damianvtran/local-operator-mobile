@@ -88,6 +88,8 @@ export interface CloudTargetMachineState {
 	/** Per-unsent-draft fallback state; cleared once a conversation is created. */
 	draftKey: string | null;
 	draftTarget: ComputeTarget | null;
+	/** Explicit pick/undo wins over background health changes for this draft. */
+	draftPinned: boolean;
 	fallbackPrompt: FallbackPromptState | null;
 }
 
@@ -108,10 +110,12 @@ export const DEFAULT_CLOUD_TARGET_STATE: CloudTargetMachineState = {
 	lastFallbackAt: null,
 	draftKey: null,
 	draftTarget: null,
+	draftPinned: false,
 	fallbackPrompt: null,
 };
 
 export type CloudTargetEvent =
+	| { type: "route_changed" }
 	| {
 			type: "health_probe";
 			at: number;
@@ -214,7 +218,7 @@ function beginFallbackWait(
 ): CloudTargetMachineState {
 	const fallbackComputeMode: CloudComputeMode = "fast";
 	const policy = state.policy;
-	if (policy === "wait") {
+	if (policy === "wait" || state.draftPinned) {
 		return {
 			...state,
 			fallbackPrompt: {
@@ -269,9 +273,22 @@ export function cloudTargetReducer(
 	event: CloudTargetEvent,
 ): CloudTargetMachineState {
 	switch (event.type) {
+		case "route_changed":
+			// Health evidence belongs to one selected device, never to the account.
+			return {
+				...state,
+				failedProbeTimes: [],
+				consecutiveFailures: 0,
+				localUnreachable: false,
+				localLiveSince: null,
+				lastHealthyProbeAt: null,
+				lastFallbackAt: null,
+				fallbackPrompt: null,
+			};
 		case "health_probe": {
 			// Ignore 401/402 responses even if a caller mislabelled them non-ok.
-			if (event.status === 401 || event.status === 402) return state;
+			if (event.status === 401 || event.status === 402 || event.status === 403)
+				return state;
 			if (event.ok) {
 				const liveSince =
 					state.localLiveSince !== null && !state.localUnreachable
@@ -347,6 +364,10 @@ export function cloudTargetReducer(
 			return {
 				...state,
 				computeDefault: event.computeMode,
+				draftTarget:
+					state.draftTarget?.kind === "cloud" && !state.fallbackPrompt
+						? { kind: "cloud", computeMode: event.computeMode }
+						: state.draftTarget,
 				preferredNewChatTarget:
 					state.preferredNewChatTarget.kind === "cloud"
 						? { kind: "cloud", computeMode: event.computeMode }
@@ -374,6 +395,7 @@ export function cloudTargetReducer(
 				...state,
 				preferredNewChatTarget: event.target,
 				draftTarget: event.draftKey != null ? event.target : null,
+				draftPinned: (event.draftKey ?? state.draftKey) !== null,
 				draftKey: event.draftKey ?? state.draftKey,
 				// Explicit user pick cancels an active auto-fallback prompt on the draft
 				// and ends auto-fallback anti-flap hold (user chose directly).
@@ -382,6 +404,11 @@ export function cloudTargetReducer(
 			};
 
 		case "draft_opened": {
+			// Capacity, sign-in and health settle independently of Home mounting.
+			// Re-evaluate only an untouched draft; a pending Send owns its wait.
+			const sameDraft = state.draftKey === event.draftKey;
+			if (sameDraft && (state.draftPinned || state.fallbackPrompt !== null))
+				return state;
 			// A new draft defaults back to local once local has been continuously
 			// live for ≥60 s (anti-flap hysteresis); otherwise keeps preferred.
 			const stableLocal =
@@ -391,26 +418,53 @@ export function cloudTargetReducer(
 					CLOUD_TARGET_TIMING.stableLocalRevertMs;
 			let baseTarget = state.preferredNewChatTarget;
 			let lastFallbackAt = state.lastFallbackAt;
-			if (!event.hasUsableComputer && event.cloudAvailable) {
-				// Zero paired computers + signed-in cloud available → zero-device
-				// onboarding defaults straight to Radient Cloud `Faster`.
+			if (
+				baseTarget.kind === "computer" &&
+				event.cloudAvailable &&
+				!event.hasUsableComputer
+			) {
+				// No device is a landing, not a fallback. Respect a chosen tier.
+				baseTarget = { kind: "cloud", computeMode: state.computeDefault };
+			} else if (
+				baseTarget.kind === "computer" &&
+				event.cloudAvailable &&
+				state.cloudReady &&
+				state.policy === "auto" &&
+				state.localUnreachable
+			) {
 				baseTarget = { kind: "cloud", computeMode: "fast" };
-			} else if (state.lastFallbackAt !== null) {
+				lastFallbackAt ??= event.at;
+			} else if (
+				state.lastFallbackAt !== null &&
+				event.cloudAvailable &&
+				state.policy === "auto"
+			) {
 				// After an automatic fallback, new drafts revert to local ONLY once
 				// local has stayed continuously live for 60 s.
-				if (stableLocal && event.localConnected) {
+				if (!sameDraft && stableLocal && event.localConnected) {
 					baseTarget = { kind: "computer", route: null };
 					lastFallbackAt = null;
 				} else {
 					baseTarget = { kind: "cloud", computeMode: "fast" };
 				}
 			}
+			// Repeated health probes must not cause a render/dispatch loop.
+			if (
+				sameDraft &&
+				lastFallbackAt === state.lastFallbackAt &&
+				state.draftTarget?.kind === baseTarget.kind &&
+				(baseTarget.kind === "computer" ||
+					(state.draftTarget.kind === "cloud" &&
+						state.draftTarget.computeMode === baseTarget.computeMode))
+			)
+				return state;
 			// Switching to a new draft never changes `route`; resets per-draft state.
 			return {
 				...state,
 				lastFallbackAt,
 				draftKey: event.draftKey,
 				draftTarget: baseTarget,
+				draftPinned: false,
 				fallbackPrompt: null,
 			};
 		}
@@ -426,7 +480,7 @@ export function cloudTargetReducer(
 			if (state.localUnreachable) {
 				// Never route into an offline cloud API: when cloud is not ready the
 				// only honest option is to keep waiting on local.
-				if (state.policy === "wait" || !state.cloudReady) {
+				if (state.policy === "wait" || state.draftPinned || !state.cloudReady) {
 					return beginFallbackWait(state, {
 						draftKey: event.draftKey,
 						at: event.at,
@@ -499,15 +553,15 @@ export function cloudTargetReducer(
 					fallbackPrompt: { ...prompt, phase: "keep_waiting" },
 				};
 			}
-			if (state.policy === "auto" && prompt.autoAtDeadline) {
+			// A deadline limits how long Send waits; it isn't an outage probe.
+			// Discovery, inactive billing and a single transport blip all need an
+			// explicit choice unless the selected route actually failed its health window.
+			if (
+				state.policy === "auto" &&
+				prompt.autoAtDeadline &&
+				state.localUnreachable
+			) {
 				return activateCloudFallback(state, prompt.computerName, event.at);
-			}
-			if (state.policy === "auto" && !prompt.autoAtDeadline) {
-				// Policy flipped to `ask` during the wait.
-				return {
-					...state,
-					fallbackPrompt: { ...prompt, phase: "asking" },
-				};
 			}
 			return {
 				...state,
@@ -534,6 +588,7 @@ export function cloudTargetReducer(
 		case "keep_waiting_local":
 			return {
 				...state,
+				draftPinned: true,
 				draftTarget: {
 					kind: "computer",
 					route:
@@ -555,6 +610,7 @@ export function cloudTargetReducer(
 			// local, preserving typed text. Never touches `route` or live sessions.
 			return {
 				...state,
+				draftPinned: true,
 				draftTarget: {
 					kind: "computer",
 					route:
@@ -572,6 +628,8 @@ export function cloudTargetReducer(
 			return {
 				...state,
 				draftTarget: null,
+				draftKey: null,
+				draftPinned: false,
 				fallbackPrompt: null,
 			};
 	}

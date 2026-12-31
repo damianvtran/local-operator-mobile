@@ -185,7 +185,20 @@ async function cryptoFixture() {
 }
 const fakeFilesystem = filesystemFixture();
 let key: PrivateDataKey | null = null;
-async function restart() {
+let cloudKey: PrivateDataKey | null = null;
+async function restart(owner: "relay" | "cloud" = "relay") {
+	configurePrivateDataKeys(
+		{
+			read: async () => cloudKey,
+			write: async (value) => {
+				cloudKey = value;
+			},
+			clear: async () => {
+				cloudKey = null;
+			},
+		},
+		true,
+	);
 	configurePrivateDataKeys({
 		read: async () => key,
 		write: async (value) => {
@@ -196,39 +209,43 @@ async function restart() {
 		},
 	});
 	const crypto = await cryptoFixture();
-	return createNativePrivateStores({
-		filesystem: async () =>
-			fakeFilesystem as unknown as typeof import("expo-file-system"),
-		installId: async () => crypto.randomUUID(),
-		generateKey: async () =>
-			(await crypto.AESEncryptionKey.generate()).encoded(),
-		hash: (input) => crypto.digestStringAsync("sha256", input),
-		cipher: async (hex, installId) => {
-			const key = await crypto.AESEncryptionKey.import(hex);
-			const aad = (context: string) =>
-				new TextEncoder().encode(JSON.stringify([installId, context]));
-			return {
-				seal: async (plaintext, context) =>
-					(
-						await crypto.aesEncryptAsync(
-							new TextEncoder().encode(plaintext),
-							key,
-							{ additionalData: aad(context) },
-						)
-					).combined(),
-				open: async (sealed, context) =>
-					new TextDecoder().decode(
-						await crypto.aesDecryptAsync(
-							crypto.AESSealedData.fromCombined(sealed),
-							key,
-							{ additionalData: aad(context) },
+	return createNativePrivateStores(
+		{
+			filesystem: async () =>
+				fakeFilesystem as unknown as typeof import("expo-file-system"),
+			installId: async () => crypto.randomUUID(),
+			generateKey: async () =>
+				(await crypto.AESEncryptionKey.generate()).encoded(),
+			hash: (input) => crypto.digestStringAsync("sha256", input),
+			cipher: async (hex, installId) => {
+				const key = await crypto.AESEncryptionKey.import(hex);
+				const aad = (context: string) =>
+					new TextEncoder().encode(JSON.stringify([installId, context]));
+				return {
+					seal: async (plaintext, context) =>
+						(
+							await crypto.aesEncryptAsync(
+								new TextEncoder().encode(plaintext),
+								key,
+								{ additionalData: aad(context) },
+							)
+						).combined(),
+					open: async (sealed, context) =>
+						new TextDecoder().decode(
+							await crypto.aesDecryptAsync(
+								crypto.AESSealedData.fromCombined(sealed),
+								key,
+								{ additionalData: aad(context) },
+							),
 						),
-					),
-			};
+				};
+			},
 		},
-	});
+		owner,
+	);
 }
 beforeEach(() => {
+	cloudKey = null;
 	state.files.clear();
 	state.dirs.clear();
 	state.failWrite = false;
@@ -375,6 +392,27 @@ describe("native private adapter with Node platform ports", () => {
 		);
 		await (await restart()).nativePrivateStore("device").get("draft");
 		expect([...state.files.values()].join("")).not.toContain("legacy-private");
+	});
+	it("relay owner rotation preserves the Cloud grant across restart; logout erases it", async () => {
+		const relay = await restart();
+		const cloud = await restart("cloud");
+		await relay.nativePrivateStore("device").set("draft", "relay private");
+		const delivery = cloud.nativePrivateStore("cloud");
+		await delivery.set("draft", "cloud draft");
+		await delivery.set("envelope", "cloud steer");
+		expect(key).not.toEqual(cloudKey);
+		await relay.eraseNativePrivateInstallation();
+		expect(key).toBeNull();
+		const restored = await restart("cloud");
+		expect(await restored.nativePrivateStore("cloud").get("draft")).toBe(
+			"cloud draft",
+		);
+		expect(await restored.nativePrivateStore("cloud").get("envelope")).toBe(
+			"cloud steer",
+		);
+		await restored.eraseNativePrivateInstallation();
+		expect(cloudKey).toBeNull();
+		expect(state.files.size).toBe(0);
 	});
 	it("explicit installation erase removes all ciphertext and fixed-service key", async () => {
 		const api = await restart();

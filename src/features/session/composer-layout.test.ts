@@ -1090,7 +1090,7 @@ describe("a model/effort switch in flight shows where the reader is looking (des
 		);
 		expect(squeeze(SCREEN)).toContain(
 			squeeze(
-				"runSettingsPending={ storedModel.optimisticModel !== null || storedModel.optimisticEffort !== null }",
+				"runSettingsPending={ cloudSettings.pending || storedModel.optimisticModel !== null || storedModel.optimisticEffort !== null }",
 			),
 		);
 		/* Home pending derives from the shared lane's optimistic model. */

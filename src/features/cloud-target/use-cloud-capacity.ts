@@ -13,12 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
-import {
-	type CloudCapacity,
-	type CloudClient,
-	CloudError,
-	createCloudClient,
-} from "@/connection/cloud-client";
+import { type CloudClient, createCloudClient } from "@/connection/cloud-client";
 import { useConnection } from "@/features/auth/connection-provider";
 import {
 	canonicalCanRunCloudCompute,
@@ -91,6 +86,30 @@ function useCapacityLifecycle(
 	return refresh;
 }
 
+// The ordinary OAuth accessor remains usable while retiring the push device.
+// It must never restore Cloud authority after synchronous withdrawal.
+function useCloudAuthority() {
+	const { cloudGrant, radientSignedIn, radientAccountId, coldStartSettled } =
+		useConnection();
+	const grant =
+		radientSignedIn &&
+		cloudGrant?.current() &&
+		cloudGrant.accountId === radientAccountId
+			? cloudGrant
+			: null;
+	const access = grant?.access;
+	const client = useMemo(
+		() => createCloudClient({ accessToken: access ?? (async () => null) }),
+		[access],
+	);
+	return {
+		client,
+		radientAccountId: grant?.accountId ?? null,
+		radientSignedIn: grant !== null,
+		coldStartSettled,
+	};
+}
+
 /**
  * Primitive boolean-only subscription for sign-in/landing callers
  * (`welcome.tsx`, `sign-in.tsx`, `account-card.tsx`). Kicks the shared deduped
@@ -98,22 +117,11 @@ function useCapacityLifecycle(
  * background slice fields move without changing canonical `cloudAvailable`.
  */
 export function useCloudAvailability(): boolean {
-	const {
-		radientSignedIn,
-		radientAccountId,
-		coldStartSettled,
-		radientAccessToken,
-	} = useConnection();
-	const client = useMemo(
-		() =>
-			createCloudClient({
-				accessToken: radientAccessToken ?? (async () => null),
-			}),
-		[radientAccessToken],
-	);
+	const { client, radientAccountId, radientSignedIn, coldStartSettled } =
+		useCloudAuthority();
 	useCapacityLifecycle(
 		radientSignedIn,
-		radientAccountId ?? null,
+		radientAccountId,
 		coldStartSettled,
 		client,
 	);
@@ -135,18 +143,9 @@ export function useCloudAvailability(): boolean {
 }
 
 export function useCloudCapacity() {
-	const {
-		radientAccessToken,
-		radientSignedIn,
-		radientAccountId,
-		coldStartSettled,
-	} = useConnection();
+	const { client, radientAccountId, radientSignedIn, coldStartSettled } =
+		useCloudAuthority();
 	const slice = useCloudCapacitySlice();
-
-	const client = useMemo(
-		() => createCloudClient({ accessToken: radientAccessToken }),
-		[radientAccessToken],
-	);
 	const refresh = useCapacityLifecycle(
 		radientSignedIn,
 		radientAccountId,
@@ -166,7 +165,7 @@ export function useCloudCapacity() {
 	const cloudAvailable = selectCloudAvailable(
 		radientSignedIn,
 		capacityForAccount,
-		capacityForAccount === null && slice.accountId !== null && slice.failed,
+		failed,
 	);
 	const cloudReady = canonicalCloudReady({
 		capacityApiReachable:

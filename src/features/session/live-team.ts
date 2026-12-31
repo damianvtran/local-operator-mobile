@@ -35,6 +35,11 @@ export type LiveTeamOwner = {
 	kind: string;
 	frame: TeamFrame;
 	read: () => TeamFrame | null;
+	/** Runner-local roster and typed owner PATCH; never use the relay slash lane. */
+	cloud?: {
+		teams: readonly TeamChoice[];
+		select: (name: string) => Promise<void>;
+	};
 };
 
 export function liveTeamOwnerKey({ scope, pid, kind }: LiveTeamOwner): string {
@@ -262,7 +267,7 @@ export async function switchLiveTeam(
 	const key = liveTeamOwnerKey(owner);
 	const held = liveTeamSwitchState(owner.client, key);
 	if (held?.kind === "sending" || held?.kind === "waiting") return;
-	const args = teamArgs(choice);
+	const args = owner.cloud ? "" : teamArgs(choice);
 	if (
 		args === null ||
 		(choice !== null && !catalogue.some((team) => team.name === choice))
@@ -275,6 +280,12 @@ export async function switchLiveTeam(
 	update(owner, operation, { kind: "sending", choice });
 	const fallback = t("mobile.session.live_team.failed");
 	try {
+		if (owner.cloud) {
+			await owner.cloud.select(choice ?? "");
+			update(owner, operation, { kind: "waiting", choice });
+			checkLiveTeamSwitch(owner);
+			return;
+		}
 		const ack = await owner.client.command(owner.scope.sessionId, {
 			op: "slash_result",
 			command: "team",

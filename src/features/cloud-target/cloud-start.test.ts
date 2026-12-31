@@ -117,36 +117,55 @@ describe("resolveUnsentHomeSend", () => {
 		expect(store.getState().machine.draftTarget?.kind).toBe("cloud");
 	});
 
-	it("waits in grace window until 8 s send_tick, then resolves cloud", async () => {
-		const store = makeStore({
-			cloudReady: true,
-			policy: "auto",
-			localUnreachable: false,
-			preferredNewChatTarget: { kind: "computer", route: null },
-			draftTarget: { kind: "computer", route: null },
-		});
-		let resolved: unknown = null;
-		const promise = resolveUnsentHomeSend({
-			draftKey: "d1",
-			computerName: "Mac",
-			localConnected: false,
-			cloudAvailable: true,
-			store,
-		}).then((d) => {
-			resolved = d;
-			return d;
-		});
+	it.each([0, 1, 3])(
+		"at the deadline needs sustained health evidence, not elapsed time (%i failures)",
+		async (failures) => {
+			const store = makeStore({
+				cloudReady: true,
+				policy: "auto",
+				localUnreachable: false,
+				preferredNewChatTarget: { kind: "computer", route: null },
+				draftTarget: { kind: "computer", route: null },
+			});
+			const fail = (at: number) =>
+				store.getState().dispatch({
+					type: "health_probe",
+					ok: false,
+					transportFailure: true,
+					at,
+				});
+			if (failures === 3) {
+				fail(4_000);
+				fail(9_000);
+			}
+			let resolved: unknown = null;
+			const promise = resolveUnsentHomeSend({
+				draftKey: "d1",
+				computerName: "Mac",
+				localConnected: false,
+				cloudAvailable: true,
+				store,
+			}).then((d) => {
+				resolved = d;
+				return d;
+			});
 
-		await vi.advanceTimersByTimeAsync(7_900);
-		expect(resolved).toBeNull();
+			await vi.advanceTimersByTimeAsync(7_900);
+			expect(resolved).toBeNull();
 
-		// Drive machine tick at the 8 s cap (as the React timer driver does).
-		vi.setSystemTime(18_000);
-		store.getState().dispatch({ type: "send_tick", at: 18_000 });
-		await vi.advanceTimersByTimeAsync(10);
-		const decision = await promise;
-		expect(decision).toEqual({ kind: "cloud", computeMode: "fast" });
-	});
+			if (failures > 0) fail(17_900);
+			// Drive machine tick at the 8 s cap (as the React timer driver does).
+			vi.setSystemTime(18_000);
+			store.getState().dispatch({ type: "send_tick", at: 18_000 });
+			await vi.advanceTimersByTimeAsync(10);
+			const decision = await promise;
+			expect(decision).toEqual(
+				failures === 3
+					? { kind: "cloud", computeMode: "fast" }
+					: { kind: "ask" },
+			);
+		},
+	);
 
 	it("resolves cloud immediately when Use Radient Cloud now is pressed after 2 s", async () => {
 		const store = makeStore({

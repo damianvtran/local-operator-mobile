@@ -192,8 +192,13 @@ export function healthAnnouncement(
 export function headerHealth(
 	projection: HealthInput | null | undefined,
 	link: HealthLink,
+	cloud = false,
 ): SessionHealth | null {
 	if (projection == null) return null;
+	// A Cloud mirror has pid=0 before the runner attaches and again between
+	// leases. It is not a local disk rebuild. Sleeping/failed sessions have
+	// their own server status and controls, not local Resume advice.
+	if (cloud && (!projection.pid || projection.ended)) return null;
 	if (projection.ended === true) return "ended";
 	if (link === "stopped") return null;
 	return sessionHealth(projection, link === "up");

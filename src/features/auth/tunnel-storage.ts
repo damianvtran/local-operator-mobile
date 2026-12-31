@@ -83,6 +83,23 @@ configurePrivateDataKeys({
 	clear: async () => (await open()).storage.clearPrivateDataKey(),
 });
 
+// A relay ownership change erases its installation. Cloud recovery has its
+// own grant lifetime and needs an independently erasable device-only key.
+configurePrivateDataKeys(
+	{
+		read: async () =>
+			(await open()).storage.readPrivateDataKey(SECURE_KEYS.cloudDataKey),
+		write: async (value) =>
+			(await open()).storage.writePrivateDataKey(
+				value,
+				SECURE_KEYS.cloudDataKey,
+			),
+		clear: async () =>
+			(await open()).storage.clearPrivateDataKey(SECURE_KEYS.cloudDataKey),
+	},
+	true,
+);
+
 configureStartupAuthorizationStorage({
 	read: async () => (await open()).storage.readStartupAuthorization(),
 	write: async (record) =>

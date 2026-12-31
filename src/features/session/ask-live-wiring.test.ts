@@ -40,7 +40,9 @@ describe("the arrival host's pill judging", () => {
 
 describe("the conversation screen", () => {
 	it("draws the pill and refreshes the asks on a tap", () => {
-		expect(SCREEN).toContain("<AskConnectionPill onRefresh={refreshAsks} />");
+		expect(SCREEN).toContain(
+			"!isCloudRoute ? <AskConnectionPill onRefresh={refreshAsks} /> : null",
+		);
 		expect(SCREEN).toContain("void askWatch.refresh();");
 	});
 

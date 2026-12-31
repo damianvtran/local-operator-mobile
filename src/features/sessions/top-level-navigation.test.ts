@@ -126,6 +126,18 @@ describe("planTopLevelStack: the spec's stack table", () => {
 		);
 	});
 
+	it("keeps Cloud distinct from a same-id computer session, even before the stack is ready", () => {
+		const cloud = sessionTarget("s/1", { cloud: "1" });
+		const local = sessionTarget("s/1");
+		expect(pathForTarget(cloud)).toBe("/session/s%2F1?cloud=1");
+		expect(planTopLevelStack([home, cloud], local)[1]?.params).toEqual(
+			local.params,
+		);
+		expect(planTopLevelStack([home, local], cloud)[1]?.params).toEqual(
+			cloud.params,
+		);
+	});
+
 	it("Home keeps its route key across a pick", () => {
 		const next = planTopLevelStack(
 			[home, route("settings")],
