@@ -97,6 +97,36 @@ describe("useHomeCloudTarget mounted store subscriptions (B1)", () => {
 		});
 	});
 
+	it.each(["ask", "wait"] as const)(
+		"does not bypass %s when discovery found computers but no route was admitted",
+		async (policy) => {
+			h.signedIn = true;
+			h.route = null;
+			const Probe = () => {
+				useHomeCloudTarget("draft", true);
+				return null;
+			};
+			await act(async () => root.render(<Probe />));
+			await act(async () => {
+				const { dispatch } = useCloudTargetStore.getState();
+				dispatch({ type: "policy_changed", policy, at: 0 });
+				dispatch({
+					type: "send_requested",
+					draftKey: "draft",
+					localConnected: false,
+					cloudAvailable: true,
+					at: 1,
+				});
+				dispatch({ type: "send_tick", at: 9000 });
+			});
+			const { machine } = useCloudTargetStore.getState();
+			expect(machine.draftTarget?.kind).toBe("computer");
+			expect(machine.fallbackPrompt?.phase).toBe(
+				policy === "ask" ? "asking" : "keep_waiting",
+			);
+		},
+	);
+
 	it("switches the open unsent draft only on proven health failure, not a blip", async () => {
 		h.signedIn = true;
 		h.route = "tunnel-1";

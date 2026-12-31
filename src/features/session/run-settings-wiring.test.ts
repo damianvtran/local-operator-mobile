@@ -29,15 +29,18 @@ describe("the session screen's run-settings picks", () => {
 		const props = sheet.slice(0, sheet.indexOf("<FolderPicker"));
 		const pickModel = props.slice(props.indexOf("onPickModel="));
 		const pickEffort = props.slice(props.indexOf("onPickEffort="));
-		expect(pickModel).toContain(
-			"onPickModel={(model) => { void storedModel.selectModel(model)",
-		);
-		expect(pickModel.indexOf("void storedModel.selectModel(model)")).toBe(
-			"onPickModel={(model) => { ".length,
-		);
-		expect(pickEffort.indexOf("void storedModel.selectEffort(effort,")).toBe(
-			"onPickEffort={(effort) => { ".length,
-		);
+		// Each path must hand off immediately. The Cloud branch must return
+		// before the local command: checking mere presence misses a double send.
+		expect(
+			pickModel.startsWith(
+				"onPickModel={(model) => { if (isCloudRoute) { cloudSettings.selectModel(model); return; } void storedModel.selectModel(model)",
+			),
+		).toBe(true);
+		expect(
+			pickEffort.startsWith(
+				"onPickEffort={(effort) => { if (isCloudRoute) { cloudSettings.selectEffort(effort); return; } void storedModel.selectEffort(effort, selectedModel)",
+			),
+		).toBe(true);
 		expect(props).not.toContain("composer.sending");
 		expect(props).not.toContain("resume.busy");
 	});

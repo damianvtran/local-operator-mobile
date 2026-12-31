@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createCloudClient } from "@/connection/cloud-client";
 import type { RadientTokens } from "@/connection/radient-oauth";
 import { createRadientAccess, RadientAccessError } from "./radient-access";
 
@@ -20,6 +21,62 @@ const grant = (access = "old", expires_at = 0): RadientTokens => ({
 	account_label: null,
 });
 const invalid = new Error("invalid_grant");
+
+function account(sub: string, generation: string) {
+	return {
+		...grant(`test.${btoa(JSON.stringify({ sub }))}.synthetic`, 100),
+		cloud_generation: generation,
+	};
+}
+
+describe("Cloud OAuth generation", () => {
+	it.each(["create", "settings"])(
+		"does not replay a delayed %s 401 with a replacement grant",
+		async (operation) => {
+			const f = fixture();
+			f.manager.replace(account("a", "first"));
+			const started = deferred<void>();
+			const response = deferred<Response>();
+			const fetchImpl = vi.fn(async () => {
+				started.resolve();
+				return response.promise;
+			});
+			const client = createCloudClient({
+				accessToken: f.manager.access,
+				fetchImpl,
+			});
+			const request =
+				operation === "create"
+					? client.createSession({
+							client_request_id: "id",
+							compute_mode: "fast",
+							prompt: "private",
+						})
+					: client.changeSessionSetting("one", { effort: "high" });
+			await started.promise;
+			f.manager.replace(account("b", "second"));
+			response.resolve(Response.json({}, { status: 401 }));
+			await expect(request).rejects.toMatchObject({ kind: "sign_in" });
+			await expect(client.capacity()).rejects.toMatchObject({
+				kind: "sign_in",
+			});
+			expect(fetchImpl).toHaveBeenCalledTimes(1);
+			expect(f.refresh).not.toHaveBeenCalled();
+		},
+	);
+	it("closes Cloud immediately at sign-out, without withdrawing device retirement access", async () => {
+		const f = fixture();
+		f.manager.replace(account("same", "one"));
+		const held = f.manager.cloudGrant();
+		expect(held?.current()).toBe(true);
+		f.manager.withdrawCloud();
+		expect(await held?.access({ force: true })).toBeNull();
+		expect(await f.manager.retirementAccess()).not.toBeNull();
+		f.manager.replace(account("same", "two"));
+		expect(held?.current()).toBe(false);
+		expect(f.manager.cloudGrant()?.generation).toBe("two");
+	});
+});
 function fixture(
 	options: {
 		refresh?: (tokens: RadientTokens) => Promise<RadientTokens>;

@@ -42,6 +42,7 @@ import {
 } from "@/features/auth/refusal";
 import { SignInPanel } from "@/features/auth/sign-in-panel";
 import { TransientNotice } from "@/features/auth/transient-notice";
+import { cloudSlot } from "@/features/cloud-session/cloud-delivery";
 import { cloudRefusalCopy } from "@/features/cloud-session/cloud-refusal";
 import {
 	cloudSummaryToSessionSummary,
@@ -155,6 +156,7 @@ import { headerSubtitle } from "@/features/session/health-copy";
 import type { LiveSettingsProjection } from "@/features/session/live-settings";
 import type { LiveTeamOwner } from "@/features/session/live-team";
 import { OUTBOX_POLICY } from "@/features/session/outbox";
+import { registerPendingEcho } from "@/features/session/pending-echo";
 import { heldTimer } from "@/features/session/resume-hold";
 import { deviceOnline } from "@/features/session/runtime";
 import { useCameraVisit } from "@/features/session/use-camera-visit";
@@ -784,7 +786,7 @@ export default function Home({
 		client: cloudClient,
 		refresh: refreshCloudCapacity,
 	} = useCloudCapacity();
-	const { radientAccountId, radientSignedIn } = useConnection();
+	const { radientAccountId, radientSignedIn, cloudGrant } = useConnection();
 	const hasPairedComputer =
 		computers.length > 0 || savedTunnel !== null || route !== null;
 	// A saved/discovered computer is not necessarily the selected route. Keep
@@ -800,7 +802,7 @@ export default function Home({
 	const [cloudStarting, setCloudStarting] = useState(false);
 	const cloudTarget = useHomeCloudTarget(
 		cloudDraftKey,
-		routed || awaitingDevice,
+		hasPairedComputer || awaitingDevice,
 		focused && unsent && !cloudStarting && !offline,
 	);
 	const cloudTargetIsCloud =
@@ -814,7 +816,11 @@ export default function Home({
 	} = homeCloudSendGates({
 		cloudTargetIsCloud,
 		cloudAvailable:
-			unsent && cloudAvailable && !!radientAccountId && !mfaRequirement,
+			unsent &&
+			cloudAvailable &&
+			!!radientAccountId &&
+			!!cloudGrant &&
+			!mfaRequirement,
 		connected: localForSend,
 		offline,
 		refusalKind: refusal?.kind ?? null,
@@ -847,8 +853,8 @@ export default function Home({
 
 	const [cloudModelsAttempt, retryCloudModels] = useState(0);
 	const sendScope = useMemo(
-		() => ({ accountId: radientAccountId, generation }),
-		[radientAccountId, generation],
+		() => ({ accountId: radientAccountId, generation, cloudGrant }),
+		[radientAccountId, generation, cloudGrant],
 	);
 	const activeScope = useRef<typeof sendScope | null>(sendScope);
 	useEffect(() => {
@@ -858,11 +864,12 @@ export default function Home({
 		};
 	}, [sendScope]);
 	useEffect(() => {
-		if (radientAccountId !== null) setCloudPick(null);
+		if (cloudGrant || radientAccountId !== null) setCloudPick(null);
 		setCloudRepoUrl("");
 		cloudAttemptRef.current = null;
 		setCloudRefusal(null);
-	}, [radientAccountId]);
+		setCloudStarting(false);
+	}, [radientAccountId, cloudGrant]);
 	// Radient Pass `/v1/models` for cloud Home model chip + picker (B1, M2).
 	useEffect(() => {
 		void cloudModelsAttempt; // A retry re-reads only the account catalogue.
@@ -1399,14 +1406,14 @@ export default function Home({
 				connected: cloudTargetIsCloud ? cloudAvailable : connected,
 				modelsRead: runModelsRead,
 				chosenModel: cloudTargetIsCloud ? verifiedCloudPick : chosenModel,
-				chosenEffort,
+				chosenEffort: cloudTargetIsCloud ? null : chosenEffort,
 				models: runModels,
 				catalogueDefault: runCatalogueDefault,
-				offer,
-				defaultEffort,
+				offer: cloudTargetIsCloud ? { kind: "none" } : offer,
+				defaultEffort: cloudTargetIsCloud ? null : defaultEffort,
 				projection: adoptedSettingsProjection,
 				optimistic: {
-					model: modelSwitch.optimisticModel,
+					model: cloudTargetIsCloud ? null : modelSwitch.optimisticModel,
 					effort: null,
 				},
 			}),
@@ -1478,10 +1485,12 @@ export default function Home({
 	const executeCloudStart = async (
 		text: string,
 		computeMode: CloudComputeMode,
+		clearSubmitted: () => boolean,
 		onAccepted?: () => void,
 	) => {
 		if (
 			!canCloudStart ||
+			!cloudGrant?.current() ||
 			!radientAccountId ||
 			activeScope.current !== sendScope
 		)
@@ -1506,7 +1515,7 @@ export default function Home({
 					verifiedCloudPick?.selector ?? cloudDefaultModel?.selector;
 				try {
 					const created = await startCloudSessionFromPrompt({
-						client: cloudClientRef.current,
+						client: cloudClient,
 						text,
 						computeMode: mode,
 						idleTimeoutSeconds: cloudTarget.idleTimeoutSeconds,
@@ -1515,18 +1524,30 @@ export default function Home({
 						...(cloudRepoUrl !== "" ? { repoUrl: cloudRepoUrl } : {}),
 						clientRequestId,
 					});
-					if (activeScope.current !== sendScope) return;
+					if (activeScope.current !== sendScope || !cloudGrant.current())
+						return;
+					registerPendingEcho(
+						cloudSlot(created.sessionId, cloudGrant.generation),
+						{
+							commandId: clientRequestId,
+							text,
+							imageCount: 0,
+							op: "prompt",
+							accepted: true,
+							cloudStart: true,
+						},
+					);
 					cloudAttemptRef.current = null;
 					cloudTarget.markConversationStarted({
 						kind: "cloud",
 						computeMode: mode,
 					});
-					onAccepted?.();
-					modelSwitch.clear();
-					setDraft("");
-					setImages([]);
-					setComposerError(null);
-					setAttachNotice(null);
+					if (clearSubmitted()) {
+						onAccepted?.();
+						modelSwitch.clear();
+						setComposerError(null);
+						setAttachNotice(null);
+					}
 					if (radientAccountId !== null) {
 						cloudSessionListStore.getState().upsertRow(radientAccountId, {
 							session_id: created.sessionId,
@@ -1569,7 +1590,8 @@ export default function Home({
 						},
 					});
 				} catch (cause) {
-					if (activeScope.current !== sendScope) return;
+					if (activeScope.current !== sendScope || !cloudGrant.current())
+						return;
 					if (
 						allowSpotSwitch &&
 						cloudTarget.spotFallback &&
@@ -1627,8 +1649,14 @@ export default function Home({
 			}
 			const text = draft;
 			if (text.trim() === "") return;
+			const clearSubmitted = startup.captureDraft();
 			if (cloudTargetIsCloud && cloudAvailable) {
-				void executeCloudStart(text, cloudTarget.computeMode, onAccepted);
+				void executeCloudStart(
+					text,
+					cloudTarget.computeMode,
+					clearSubmitted,
+					onAccepted,
+				);
 				return;
 			}
 			void (async () => {
@@ -1655,6 +1683,7 @@ export default function Home({
 					await executeCloudStartRef.current(
 						text,
 						decision.computeMode,
+						clearSubmitted,
 						onAccepted,
 					);
 				} finally {
@@ -1961,7 +1990,7 @@ export default function Home({
 									!cloudStarting &&
 									images.length === 0
 								) {
-									void executeCloudStart(draft, "fast");
+									void executeCloudStart(draft, "fast", startup.captureDraft());
 									return;
 								}
 								runCloudNowAction();
@@ -2102,7 +2131,11 @@ export default function Home({
 											cloudAvailable &&
 											!cloudStarting
 										) {
-											void executeCloudStart(draft, "fast");
+											void executeCloudStart(
+												draft,
+												"fast",
+												startup.captureDraft(),
+											);
 										}
 									}}
 									testID={CONTROL.cloudHomeSwitchFast}
@@ -2205,7 +2238,7 @@ export default function Home({
 						<TransientNotice />
 					</View>
 				) : null}
-				{directoriesError !== null ? (
+				{!cloudTargetIsCloud && directoriesError !== null ? (
 					<View className="px-4 pb-2">
 						<Alert
 							severity="warning"
@@ -2236,7 +2269,7 @@ export default function Home({
 				 *  read never had. This banner is the ONLY place that failure is told: the
 				 *  chip keeps saying "Default" because the computer's default still runs (a
 				 *  failed read loses the menu, not the model — design D2 / UX U1). */}
-				{modelsRead === "failed" ? (
+				{!cloudTargetIsCloud && modelsRead === "failed" ? (
 					<View className="px-4 pb-2">
 						<Alert
 							severity="warning"
@@ -2384,7 +2417,7 @@ export default function Home({
 					}
 					bottomInset={insets.bottom}
 					modelChip={chips.model}
-					effortChip={chips.effort}
+					effortChip={cloudTargetIsCloud ? null : chips.effort}
 					onOpenRunSettings={modelSwitch.openPicker}
 					runSettingsCustom={runSettings.custom}
 					/* A live model switch awaiting its verdict: the run-settings control
@@ -2606,11 +2639,16 @@ export default function Home({
 				error={modelSwitch.error}
 				effortEditable={selectionEditable}
 				language={language}
-				summary={runSettingsSummary(chips.model, chips.effort ?? null)}
+				summary={runSettingsSummary(
+					chips.model,
+					cloudTargetIsCloud ? null : (chips.effort ?? null),
+				)}
 				model={{
 					models: runModels,
 					rows: runSettings.rows,
-					pendingSelector: modelSwitch.optimisticModel?.selector ?? null,
+					pendingSelector: cloudTargetIsCloud
+						? null
+						: (modelSwitch.optimisticModel?.selector ?? null),
 					chosen:
 						!adopted &&
 						(cloudTargetIsCloud ? verifiedCloudPick : chosenModel) !== null,

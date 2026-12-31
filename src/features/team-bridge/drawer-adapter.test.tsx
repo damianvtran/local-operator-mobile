@@ -66,6 +66,7 @@ const setBridge = (next: Partial<BridgeSlice>) => {
 };
 vi.mock("expo-router", () => ({
 	usePathname: () => host.pathname,
+	useGlobalSearchParams: () => ({}),
 	useRouter: () => ({
 		navigate: host.navigate,
 		push: host.push,

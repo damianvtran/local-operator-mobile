@@ -872,6 +872,12 @@ export function createCloudEndpoints(
 						sessionId,
 					);
 					rememberSummary(sessionSummary);
+					if (typeof sum.status === "string")
+						scheduleSidebarUpsert(
+							sessionSummary,
+							owningAccountId,
+							() => stopped,
+						);
 					if (typeof sum.turn_running === "boolean")
 						streaming = sum.turn_running;
 				}
@@ -1044,6 +1050,23 @@ export function createCloudEndpoints(
 
 		const connectionImpl = new CloudSseConnection(
 			async (signal) => {
+				// Every opener represents a new gateway lease. The snapshot lacks
+				// runner generation, so invalidate before it can enable controls.
+				if (
+					currentEpoch !== null ||
+					Object.keys(facts).length > 0 ||
+					streaming !== undefined ||
+					activity !== undefined
+				) {
+					facts = {};
+					activity = undefined;
+					streaming = undefined;
+					generation = undefined;
+					// The previous summary can itself carry model/effort/turn flags.
+					sessionSummary = null;
+					lastSummary.delete(sessionId);
+					emitProjection();
+				}
 				currentEpoch = null;
 				lastEventVersion = 0;
 				try {

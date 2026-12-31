@@ -14,6 +14,7 @@ import {
 } from "@/connection/startup-authorization";
 
 import type { Capabilities, PromptImage, SlashCommand } from "@/contracts";
+import type { CloudDelivery } from "@/features/cloud-session/cloud-delivery";
 import {
 	planApprovalFailure,
 	readLocalApprovalAuthority,
@@ -49,7 +50,10 @@ import type {
 	InlineReplies,
 	ReplyEditor,
 } from "@/features/session/inline-replies";
-import { outbox, useOutboxEntry } from "@/features/session/outbox";
+import {
+	outbox as relayOutbox,
+	useOutboxEntry,
+} from "@/features/session/outbox";
 import {
 	type EchoDraft,
 	earlierNotSentMessage,
@@ -263,6 +267,7 @@ export const useComposer = (input: {
 	 *  route (`send-command.ts`). */
 	child?: ComposerChild | null;
 	source: SessionRelaySource;
+	cloud?: { slot: string; delivery: CloudDelivery | null; starting: boolean };
 	streaming: boolean;
 	ended: boolean;
 	/** The screen shows the warm-cache frame (`runtime.hydrated`). Every send
@@ -335,7 +340,11 @@ export const useComposer = (input: {
 	/* THE ONE KEY every per-session store takes (§8 risk: a single missed
 	 * `sessionId` key silently cross-wires parent and child drafts). Wire calls
 	 * keep `sessionId`; storage and latches take `slot`. */
-	const slot = composerSlot(sessionId, jobId);
+	const cloud = input.cloud;
+	const slot = cloud?.slot ?? composerSlot(sessionId, jobId);
+	const delivery = cloud?.delivery;
+	const starting = cloud?.starting === true;
+	const outbox = delivery?.queue ?? relayOutbox;
 	/* A child's snapshot facts, as refs: the send reads them at PRESS time, and
 	 * the resume decision must be the frame the reader saw when they pressed, not
 	 * one a repaint landed between admission and acknowledgement. */
@@ -353,13 +362,13 @@ export const useComposer = (input: {
 	const canActOnVisit = input.canActOnVisit;
 	const beforeSend = input.beforeSend;
 	const onSendFailed = input.onSendFailed;
-	const endpoints = source.endpoints;
+	const endpoints = cloud && !delivery ? null : source.endpoints;
 	const authorization = useSyncExternalStore(
 		subscribeStartupAuthorization,
 		getStartupAuthorization,
 		getStartupAuthorization,
 	);
-	const scope = authorization?.scope ?? null;
+	const scope = cloud ? null : (authorization?.scope ?? null);
 	const storageIdentity = JSON.stringify([scope, slot]);
 	const currentStorage = useRef(storageIdentity);
 	currentStorage.current = storageIdentity;
@@ -398,7 +407,7 @@ export const useComposer = (input: {
 	/* ONE store per session, shared process-wide: two instances on one session
 	 * would each mint an id for the same typed instruction, which is the duplicate
 	 * POST the retry envelope exists to prevent. See `envelope-store.ts`. */
-	const envelopeStore = envelopeStoreFor(slot, scope);
+	const envelopeStore = delivery?.envelopes ?? envelopeStoreFor(slot, scope);
 
 	const [privateDraft, setPrivateDraft] = useState("");
 	// Mask the submitted editor immediately, without persisting an empty
@@ -491,7 +500,7 @@ export const useComposer = (input: {
 	/* The outbox's send for this session, if it owns one. While it does, the
 	 * primary stays disabled (one unresolved instruction per session, as for a
 	 * retained envelope) and the row — not the composer — carries the state. */
-	const outboxEntry = useOutboxEntry(slot);
+	const outboxEntry = useOutboxEntry(slot, outbox);
 	const outboxOwns = outboxEntry !== null;
 	useEffect(() => {
 		/* The host resumed a held envelope after this composer read it on mount:
@@ -621,7 +630,10 @@ export const useComposer = (input: {
 		clearedProvenanceRef.current = null;
 		setHasDictatedText(false);
 		replyAttempt.current = null;
-		readDraft(slot, scope).then((stored) => {
+		(delivery
+			? delivery.readDraft(slot).catch(() => "")
+			: readDraft(slot, scope)
+		).then((stored) => {
 			if (cancelled) return;
 			setPrivateDraft(stored);
 			setDraftReadFor(storageIdentity);
@@ -644,7 +656,7 @@ export const useComposer = (input: {
 		return () => {
 			cancelled = true;
 		};
-	}, [slot, envelopeStore, scope, storageIdentity, setError]);
+	}, [slot, delivery, outbox, envelopeStore, scope, storageIdentity, setError]);
 
 	/* Pushing `/pair` blurs this route without unmounting it, so the session-reset
 	 * effect above does not run on return. Capture the displayed authority refusal
@@ -707,12 +719,14 @@ export const useComposer = (input: {
 	const commitDraft = useCallback(
 		(text: string) => {
 			setDraftState(text);
-			if (editor === undefined && scope !== null)
-				void writeDraft(slot, text, scope).catch(() =>
-					setError("Could not save the draft on this device."),
-				);
+			if (editor === undefined && (delivery || scope !== null))
+				void (
+					delivery
+						? delivery.writeDraft(slot, text)
+						: writeDraft(slot, text, scope)
+				).catch(() => setError("Could not save the draft on this device."));
 		},
-		[slot, scope, editor, setDraftState, setError],
+		[slot, delivery, scope, editor, setDraftState, setError],
 	);
 
 	/** Classifies one USER-driven draft change (typing, a slash fill, an ack clear):
@@ -1026,7 +1040,9 @@ export const useComposer = (input: {
 			// must never paint, clear or restore bytes into the replacement editor.
 			const current = () =>
 				currentStorage.current === storageIdentity &&
-				getStartupAuthorization() === authorization;
+				(delivery
+					? delivery.grant.current()
+					: getStartupAuthorization() === authorization);
 			try {
 				if (parsed !== null) {
 					const visit = slashVisit.current.token;
@@ -1299,6 +1315,8 @@ export const useComposer = (input: {
 		[
 			endpoints,
 			slot,
+			delivery,
+			outbox,
 			envelopeStore,
 			storageIdentity,
 			authorization,
@@ -1472,7 +1490,9 @@ export const useComposer = (input: {
 			inFlight.current = true;
 			const current = () =>
 				currentStorage.current === storageIdentity &&
-				getStartupAuthorization() === authorization;
+				(delivery
+					? delivery.grant.current()
+					: getStartupAuthorization() === authorization);
 			const pending = envelopeStore.peek(slot);
 			const ready = pending.then(
 				(item) =>
@@ -1645,6 +1665,8 @@ export const useComposer = (input: {
 	}, [
 		endpoints,
 		envelopeStore,
+		delivery,
+		outbox,
 		retained,
 		storageIdentity,
 		authorization,
@@ -1707,6 +1729,8 @@ export const useComposer = (input: {
 						setError(composerCopy().steerError);
 						return false;
 					}
+				} else if (starting && delivery) {
+					await delivery.cancelStart(sessionId);
 				} else await endpoints.command(sessionId, { op: "abort" });
 				return true;
 			} catch (failure) {
@@ -1718,7 +1742,16 @@ export const useComposer = (input: {
 				return false;
 			}
 		});
-	}, [endpoints, sessionId, slot, jobId, canActOnVisit, setError]);
+	}, [
+		endpoints,
+		sessionId,
+		slot,
+		jobId,
+		canActOnVisit,
+		setError,
+		starting,
+		delivery,
+	]);
 	const recall = useCallback(
 		async (commandId: string): Promise<boolean> => {
 			if (endpoints === null || canActOnVisit?.() === false) return false;
@@ -1750,7 +1783,7 @@ export const useComposer = (input: {
 	// A retained or cached frame cannot tell us that the stopped turn ended.
 	const stopping = useTurnStopping(
 		slot,
-		awaitingVisit || cached ? null : streaming,
+		awaitingVisit || cached ? null : streaming || starting,
 		canActOnVisit,
 	);
 
@@ -1938,7 +1971,7 @@ export const useComposer = (input: {
 				awaitingVisit,
 				// Keep the composer in its running layout while a retained busy frame
 				// waits for authority. The press-time visit check still fences dispatch.
-				streaming,
+				streaming: streaming || starting,
 				hasDraft:
 					(reply?.draft ?? draft).trim().length > 0 &&
 					(!reply || voice.phase === "idle"),
@@ -1955,6 +1988,7 @@ export const useComposer = (input: {
 		[
 			localModel,
 			streaming,
+			starting,
 			draft,
 			reply,
 			voice.phase,

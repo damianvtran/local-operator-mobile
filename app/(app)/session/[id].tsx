@@ -15,6 +15,7 @@ import {
 	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { normalizeCloudStatus } from "@/connection/cloud-endpoints";
 import type { PendingAsk, PromptImage, SessionSummary } from "@/contracts";
 import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { HeaderAgentAvatar } from "@/features/agent-avatar/agent-avatar-view";
@@ -24,6 +25,10 @@ import {
 	useListState,
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
+import {
+	cloudSlot,
+	deliveryFor,
+} from "@/features/cloud-session/cloud-delivery";
 import {
 	bareCloudSessionId,
 	isCloudListRow,
@@ -145,7 +150,7 @@ import {
 	sessionWorkingRegion,
 } from "@/features/session/live-bar";
 import { useLiveTeamOwner } from "@/features/session/live-team";
-import { outbox } from "@/features/session/outbox";
+import { outbox as relayOutbox } from "@/features/session/outbox";
 import { rosterNeedsAttention } from "@/features/session/panels";
 import { type PendingView, pendingView } from "@/features/session/pending";
 import { usePendingEchoes } from "@/features/session/pending-echo";
@@ -306,6 +311,7 @@ export default function SessionRoute() {
 		state.sessions.find((session) => session.session_id === id),
 	);
 	const generation = useListState((state) => state.connectionGeneration);
+	const { cloudGrant } = useConnection();
 	const sawLiveList = useListState((state) => state.liveFrameAt !== null);
 	// Keep a remote URL hint until the relay has supplied a list. Cached
 	// locality cannot admit a recalled conversation through the remote gate.
@@ -317,7 +323,7 @@ export default function SessionRoute() {
 		(remote === "1" && !sawLiveList) || remoteConversationOf(row, remote);
 	return (
 		<RemoteSessionGate
-			key={`${isCloudRoute ? "cloud" : generation}:${id}:${owner ?? ""}`}
+			key={`${isCloudRoute ? `cloud:${cloudGrant?.generation ?? ""}` : generation}:${id}:${owner ?? ""}`}
 			remote={remoteRoute && !isCloudRoute}
 		>
 			<Session isCloudRoute={isCloudRoute} />
@@ -366,7 +372,13 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	const [tagsOpen, setTagsOpen] = useState(false);
 
 	const focused = useIsFocused();
-	const { radientAccountId } = useConnection();
+	const { radientAccountId, cloudGrant } = useConnection();
+	const delivery =
+		isCloudRoute && cloudGrant?.current() ? deliveryFor(cloudGrant) : null;
+	const slot = isCloudRoute
+		? cloudSlot(sessionId, cloudGrant?.generation ?? "")
+		: sessionId;
+	const outbox = isCloudRoute ? delivery?.queue : relayOutbox;
 	const { capacity: cloudCap, client: cloudClient } = useCloudCapacity();
 	const bareId = sessionId;
 	const runtime = useSessionRuntime(sessionId, focused, {
@@ -403,7 +415,11 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 				? spotSessionRow.price_usd_per_hour
 				: null,
 	});
-	const provisional = useStartup(null, sessionId);
+	const cloudPhase = isCloudRoute
+		? normalizeCloudStatus(spotSessionRow?.status ?? "")
+		: "";
+	const inlineStart = cloudPhase === "provisioning";
+	const provisional = useStartup(null, sessionId, isCloudRoute);
 	const provisionalEditor =
 		provisional.coordinator === null
 			? undefined
@@ -539,6 +555,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	};
 	const runSettingsOpen = runSettingsOwner === runSettingsToken;
 	const composer = useComposer({
+		cloud: isCloudRoute ? { delivery, slot, starting: inlineStart } : undefined,
 		onOpenModel: openRunSettings,
 		reply,
 		restoreReply: replies.restore,
@@ -620,7 +637,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 		runtime.turnActionsReady && controlPolicy.allows("ask_respond");
 	/* What the reader just sent and the transcript does not carry yet, resolved by
 	 *  command id against the rows (`pending-echo.ts`). */
-	const pendingEchoes = usePendingEchoes(sessionId, runtime.entries);
+	const pendingEchoes = usePendingEchoes(slot, runtime.entries);
 
 	const supplementsAvailable = sessionSupplementsAvailable(
 		capabilities,
@@ -1477,12 +1494,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	// One notice owner: pending bodies already have a readable floor, whereas
 	// another list viewport cannot fit beside the pinned decision/composer.
 	// Provisioning is progress for the submitted prompt, not a pinned alert.
-	// Keep refusals and billing controls in the dock, even during recovery.
-	const inlineStart =
-		isCloudRoute &&
-		spotSessionRow?.status === "provisioning" &&
-		runtime.content === "transcript" &&
-		!pendingRecovery;
+	// Only actionable refusals and billing controls belong in the dock.
 	const cloudStatus = useMemo(
 		() =>
 			isCloudRoute ? (
@@ -1499,7 +1511,6 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 			pendingRecovery ? undefined : (
 				<>
 					{connectionBanner}
-					{inlineStart ? cloudStatus : null}
 					<RemoteFeatureNotice
 						remote={remoteConversation && !supplementsAvailable}
 					/>
@@ -1507,8 +1518,6 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 			),
 		[
 			pendingRecovery,
-			inlineStart,
-			cloudStatus,
 			connectionBanner,
 			remoteConversation,
 			supplementsAvailable,
@@ -1542,13 +1551,10 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	 *  (`usePendingEchoes` keeps the array stable across frames). */
 	/* The outbox owns at most one send per session, so its actions are keyed by
 	 *  the session; the row's command id is not needed to address it. */
-	const outboxRetry = useCallback(
-		() => outbox.retryNow(sessionId),
-		[sessionId],
-	);
+	const outboxRetry = useCallback(() => outbox?.retryNow(slot), [outbox, slot]);
 	const outboxDiscard = useCallback(() => {
-		void outbox.discard(sessionId);
-	}, [sessionId]);
+		void outbox?.discard(slot);
+	}, [outbox, slot]);
 	/* THE TURN'S ONE LIVE INDICATOR on a phone or a tablet. The phone's working line
 	 *  is gone from the column (#425: a second spinner beside the turn bar was the
 	 *  duplicate) and the tablet's inline one yields while this asks (`regionNodes`
@@ -1581,19 +1587,46 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 		entries: runtime.entries,
 	});
 	if (nextBridge !== bridgeState) setBridgeState(nextBridge);
+	// The create request ID and the runner's opening row ID can differ.
+	// Keep the same normal turn bar through that handoff, not a setup card.
 	const bridgeUnanswered = nextBridge.active;
+	const cloudWaiting =
+		isCloudRoute &&
+		!runtime.streaming &&
+		(cloudPhase === "running" || !cloudPhase) &&
+		!projection?.stop_reason &&
+		!composer.error &&
+		(bridgeUnanswered ||
+			(requestedMode && runtime.entries.at(-1)?.kind === "user"));
+	const preRunLabel = inlineStart
+		? t("mobile.cloud_session.starting.title").replace(/(?:…|\.{3})$/u, "")
+		: cloudWaiting
+			? t("mobile.asks.state.open")
+			: null;
 	const liveBar = useMemo(
 		() =>
-			sessionLiveBar({
-				compact,
-				streaming: runtime.streaming,
-				unanswered: bridgeUnanswered,
-				decisionPending: !noDecisionPending,
-				startedS: liveBarStartedS,
-				testID: SURFACE.liveTurnBar,
-			}),
+			preRunLabel && noDecisionPending
+				? {
+						label: preRunLabel,
+						suppressElapsed: true,
+						unanswered: true,
+						testID: inlineStart
+							? SURFACE.cloudSessionStarting
+							: SURFACE.liveTurnBar,
+					}
+				: sessionLiveBar({
+						compact,
+						streaming: runtime.streaming,
+						unanswered: !isCloudRoute && bridgeUnanswered,
+						decisionPending: !noDecisionPending,
+						startedS: liveBarStartedS,
+						testID: SURFACE.liveTurnBar,
+					}),
 		[
 			compact,
+			isCloudRoute,
+			inlineStart,
+			preRunLabel,
 			runtime.streaming,
 			bridgeUnanswered,
 			noDecisionPending,
@@ -1646,7 +1679,8 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 			>
 				{transcriptNotice}
 			</ScrollView>
-		) : runtime.content === "loading" ? (
+		) : runtime.content === "loading" &&
+			!(isCloudRoute && pendingEchoes.length > 0) ? (
 			// Loading is a skeleton, never a spinner over a blank column: the three bars
 			// reserve the shape the transcript will take. `flex-1` is load-bearing and not
 			// cosmetic (design round D18): the transcript branch is a `FlatList`, which
@@ -2335,7 +2369,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 								rate={spotNoticeDismissed ? null : spotSwitchRate}
 								onDismiss={() => setDismissedSpotScope(spotNoticeScope)}
 							/>
-							{inlineStart ? null : cloudStatus}
+							{cloudStatus}
 						</>
 					) : null}
 					{/* Intent belongs to the live transcript turn; the composer keeps
@@ -2452,6 +2486,11 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 						}}
 						onStop={composer.stop}
 						stopInert={stopInert}
+						stopAccessibilityLabel={
+							inlineStart
+								? t("mobile.cloud_session.starting.cancel")
+								: undefined
+						}
 						stopping={composer.stopping}
 						retainedMessage={
 							composer.retained !== null
@@ -2667,7 +2706,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 			    one-line tray — its own budgeted layout, outside this pass. */}
 			{/* The connection pill (spec §6): the list stream is down or stalled. It is
 			    a row under the header, so it never covers the transcript. */}
-			<AskConnectionPill onRefresh={refreshAsks} />
+			{!isCloudRoute ? <AskConnectionPill onRefresh={refreshAsks} /> : null}
 			{tray ? (
 				/* Short landscape: a pending decision owns the column, so the tray's 48 pt
 				 *  row yields (`statusTrayVisible`) — otherwise the pinned Approve/Deny sit

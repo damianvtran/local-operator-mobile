@@ -352,6 +352,22 @@ describe("the list adds the live bar only where no row carries the turn", () => 
 		expect(tail()).toMatchObject({ tier: "block" });
 	});
 
+	it("hands the Cloud opening bubble to history without adding a second bar or starting model time", async () => {
+		for (const [entries, label] of [
+			[[], "Starting on Radient Cloud"],
+			[[user], "Waiting"],
+		] as const) {
+			await render([...entries], {
+				turnLive: false,
+				pending: entries.length ? null : PENDING,
+				liveBar: { label, unanswered: true, suppressElapsed: true },
+			});
+			expect(tail()).toMatchObject({ label, suppressElapsed: true });
+		}
+		await render([user], { liveBar: SPEC });
+		expect(tail()).toMatchObject({ label: null, elapsedS: 4 });
+	});
+
 	it("the bar leaves the moment a row carries the turn", async () => {
 		await render([user], { liveBar: SPEC });
 		expect(tail()).not.toBeNull();

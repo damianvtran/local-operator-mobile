@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/features/auth/connection-provider", () => {
+	const access = async () => "tok-oauth";
 	const state = () => ({
 		route: { mode: "lan", baseUrl: "https://relay.invalid" },
 		phase: "live",
@@ -51,7 +52,7 @@ vi.mock("@/features/auth/connection-provider", () => {
 			lastError: null,
 			radientSignedIn: h.signedIn,
 			radientAccountId: h.accountId,
-			radientAccessToken: async () => "tok-oauth",
+			radientAccessToken: access,
 			relay: () => null,
 			route: null,
 		}),

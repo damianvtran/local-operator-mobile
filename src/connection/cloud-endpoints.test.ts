@@ -215,6 +215,79 @@ describe("cloud-endpoints RelayEndpoints adapter over /v1/remote-compute/cloud",
 		expect(ep.photoUploadAvailable("s1")).toBe(false);
 	});
 
+	it("clears the previous runner on reconnect before a generation-less snapshot", async () => {
+		const snapshots: Array<{ pid?: number }> = [];
+		let secondOpen = -1;
+		const { fetchImpl } = mockCloudFetch({
+			streamFactory: (n) => {
+				if (n === 2) secondOpen = snapshots.length;
+				return sseResponse([
+					{
+						event: "snapshot",
+						data: {
+							type: "snapshot",
+							epoch: String(n),
+							version: 1,
+							session: { session_id: "scope", status: "running" },
+						},
+					},
+					{
+						event: "projection",
+						data: {
+							type: "projection",
+							epoch: String(n),
+							version: 2,
+							projection:
+								n === 1
+									? {
+											pid: 37,
+											effort: "high",
+											model_selector: "old",
+											context_tokens: 95,
+											cumulative_parent_cost: 3.5,
+										}
+									: { pid: 77 },
+						},
+					},
+				]);
+			},
+		});
+		const endpoints = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "fixture",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		const stream = endpoints.sessionStream("scope", {
+			onFrame: (frame) => {
+				if (frame.kind === "projection") snapshots.push(frame.data);
+			},
+		});
+		stream.connection.start();
+		try {
+			await vi.waitFor(
+				() => expect(snapshots.some((row) => row.pid === 77)).toBe(true),
+				{ timeout: 3000 },
+			);
+			// An initial history response may emit another first-lease frame.
+			expect(secondOpen).toBeGreaterThan(0);
+			expect(snapshots.slice(0, secondOpen).some((row) => row.pid === 37)).toBe(
+				true,
+			);
+			const after = snapshots.slice(secondOpen - 1);
+			expect(after[0]?.pid).toBe(0);
+			for (const frame of after)
+				expect(frame).toMatchObject({
+					model_selector: "",
+					effort: "",
+					context_tokens: null,
+					cumulative_parent_cost: null,
+				});
+		} finally {
+			stream.stop();
+		}
+	});
+
 	it("retains runner readings over status/deltas and clears them on explicit null or replacement", async () => {
 		const facts = {
 			pid: 42,

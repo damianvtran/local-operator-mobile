@@ -506,21 +506,27 @@ export const useSessionRuntime = (
 		snapshot.phase === "discovering";
 	/* A cloud conversation's transport is `api.radienthq.com` bound to the Radient
 	 *  OAuth token — never the computer's relay route, cookie or admission state.
-	 *  The token accessor is held through a ref so a token refresh never tears
-	 *  down the session's SSE stream mid-visit. */
-	const radientAccessTokenRef = useRef(providerConnection.radientAccessToken);
-	radientAccessTokenRef.current = providerConnection.radientAccessToken;
+	 *  A rotation retains this accessor; a replacement grant invalidates it. */
+	const radientAccessToken =
+		providerConnection.cloudGrant?.access ??
+		providerConnection.radientAccessToken;
 	const cloudAccountId = providerConnection.radientAccountId;
+	const cloudGeneration = providerConnection.cloudGrant?.generation;
 	const cloudEndpoints = useMemo(
 		() =>
 			cloudMode && providerConnection.radientSignedIn && cloudAccountId
 				? createCloudEndpoints(
 						createCloudClient({
-							accessToken: (opts) => radientAccessTokenRef.current(opts),
+							accessToken: radientAccessToken,
 						}),
 					)
 				: null,
-		[cloudMode, providerConnection.radientSignedIn, cloudAccountId],
+		[
+			cloudMode,
+			providerConnection.radientSignedIn,
+			cloudAccountId,
+			radientAccessToken,
+		],
 	);
 	const source = useMemo(
 		() =>
@@ -557,7 +563,7 @@ export const useSessionRuntime = (
 			cloudMode
 				? {
 						revision: -1,
-						tunnelId: cloudAccountId ?? "radient-cloud",
+						tunnelId: cloudGeneration ?? cloudAccountId ?? "radient-cloud",
 						sessionId,
 					}
 				: {
@@ -568,6 +574,7 @@ export const useSessionRuntime = (
 		[
 			cloudMode,
 			cloudAccountId,
+			cloudGeneration,
 			snapshot.revision,
 			snapshot.tunnelId,
 			sessionId,
@@ -661,11 +668,11 @@ export const useSessionRuntime = (
 			// is filled from the relay without the reader acting (the TestFlight
 			// "Reload from latest messages" report); only a fill that runs out of
 			// budget surfaces, as a quiet notice.
-			{ autoHeal: true },
+			{ autoHeal: true, allowEmptyNewest: cloudMode },
 		);
 		registerHistoryDelegate(reader, delegate);
 		return reader;
-	}, [endpoints, identity, sessionId]);
+	}, [cloudMode, endpoints, identity, sessionId]);
 	useEffect(() => {
 		historyWindow.activate();
 		return () => historyWindow.retire();
@@ -1784,7 +1791,8 @@ export const useSessionRuntime = (
 		 * `error` left the dot saying "Reconnecting — keeps trying" beside a
 		 * banner naming the remedy, after the phone had stopped retrying (UX
 		 * round 2, U4). */
-		stoppedOnError: (error ?? providerConnection.lastError) !== null,
+		stoppedOnError:
+			(cloudMode ? error : (error ?? providerConnection.lastError)) !== null,
 		/* The loop's own end, so a terminal failure the provider never saw still
 		 *  reads as stopped (QA round 3, Q10). */
 		streamClosed: facts.state === "closed",
@@ -1811,7 +1819,7 @@ export const useSessionRuntime = (
 			droppedSinceFrame: droppedGrace,
 			reconnectExpired: facts.overdue,
 			online: deviceOnline(),
-			error: error ?? providerConnection.lastError,
+			error: cloudMode ? error : (error ?? providerConnection.lastError),
 			entry,
 			/* The DOT's ended verdict (pid 0 included), not `projection.ended`
 			 *  alone: a history rebuild is ended too, and a band saying "Not
@@ -1836,9 +1844,11 @@ export const useSessionRuntime = (
 			// `relaySentence`, which is the one place that decides what a failure is
 			// allowed to say.
 			phaseDetail:
-				snapshot.detail ??
+				(cloudMode ? null : snapshot.detail) ??
 				(error === null ? null : (relaySentence(error) ?? null)),
-			phaseSurface: snapshot.surface ?? (error === null ? null : error.surface),
+			phaseSurface:
+				(cloudMode ? null : snapshot.surface) ??
+				(error === null ? null : error.surface),
 		};
 		return connectionView(factsForView);
 	}, [
@@ -2139,7 +2149,7 @@ export const useSessionRuntime = (
 		// session's stream reports an error. Publish the same typed failure the
 		// banner already uses, so screen/composer facts cannot claim a healthy
 		// session while authenticated readiness has correctly been withdrawn.
-		error: error ?? providerConnection.lastError,
+		error: cloudMode ? error : (error ?? providerConnection.lastError),
 		loadImage,
 		loadInlineImage,
 		loadFile,

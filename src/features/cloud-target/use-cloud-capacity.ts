@@ -132,15 +132,17 @@ export function useCloudAvailability(): boolean {
 export function useCloudCapacity() {
 	const {
 		radientAccessToken,
+		cloudGrant,
 		radientSignedIn,
 		radientAccountId,
 		coldStartSettled,
 	} = useConnection();
 	const slice = useCloudCapacitySlice();
 
+	const accessToken = cloudGrant?.access ?? radientAccessToken;
 	const client = useMemo(
-		() => createCloudClient({ accessToken: radientAccessToken }),
-		[radientAccessToken],
+		() => createCloudClient({ accessToken }),
+		[accessToken],
 	);
 	const refresh = useCapacityLifecycle(
 		radientSignedIn,

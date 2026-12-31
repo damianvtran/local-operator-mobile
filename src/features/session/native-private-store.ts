@@ -9,7 +9,7 @@ const SENTINEL = "lo-mobile-private-installation-v1";
 const HASH_NAME = /^[a-f0-9]{64}$/i;
 /* `warm` is the conversation/list cache (`state/warm-cache.ts`): its own family
  * so the authorization purge can drop it whole without touching drafts. */
-type Family = "device" | "startup" | "recovery" | "warm";
+type Family = "device" | "startup" | "recovery" | "warm" | "cloud";
 type StorageStage = "installation" | "encryption" | "commit";
 
 /** Fixed, content-free diagnostic metadata. Preserve the underlying exception

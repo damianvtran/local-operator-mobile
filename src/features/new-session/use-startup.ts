@@ -51,6 +51,7 @@ const emptySnapshot = () => EMPTY;
 export function useStartup(
 	selection: StartSessionRequest | null,
 	sessionId?: string,
+	cloudSession = false,
 ) {
 	const authorization = useSyncExternalStore(
 		subscribeStartupAuthorization,
@@ -62,8 +63,16 @@ export function useStartup(
 		getDraftRecoveryRevision,
 		getDraftRecoveryRevision,
 	);
-	const { relay } = useConnection();
-	const client = relay();
+	const { relay, radientAccountId, cloudGrant } = useConnection();
+	const client = cloudSession ? null : relay();
+	// The unpaired editor never acquires a relay authorization. Its owner
+	// still changes on logout, a new grant or a different Radient account.
+	const account = cloudGrant?.generation ?? radientAccountId ?? null;
+	const editorOwner = useRef(account);
+	const editorChanged = editorOwner.current !== account;
+	const latestOwner = useRef(account);
+	latestOwner.current = account;
+	const revision = useRef(0);
 	type Visit = { owner: StartupCoordinator | null };
 	const [owner, setOwner] = useState<{
 		visit: Visit;
@@ -83,6 +92,7 @@ export function useStartup(
 	// in a later visit, even when both share one provisional identity.
 	const visit = useRef<Visit | null>(null);
 	const active =
+		!cloudSession &&
 		owner !== null &&
 		owner.auth.scope === authorization?.scope &&
 		owner.auth.revision === authorization.revision &&
@@ -97,8 +107,8 @@ export function useStartup(
 
 	useEffect(() => {
 		if (
-			previousAuth.current !== null &&
-			previousAuth.current !== authorization
+			editorChanged ||
+			(previousAuth.current !== null && previousAuth.current !== authorization)
 		) {
 			localRef.current = { text: "", images: [] };
 			typedLocally.current = false;
@@ -106,7 +116,8 @@ export function useStartup(
 			owner?.coordinator.pause();
 		}
 		previousAuth.current = authorization;
-	}, [authorization, owner]);
+		editorOwner.current = account;
+	}, [account, editorChanged, authorization, owner]);
 
 	useFocusEffect(
 		useCallback(() => {
@@ -134,7 +145,12 @@ export function useStartup(
 							if (live) setOwner(null);
 							return;
 						}
-						if (!live || getStartupAuthorization() !== authorization) return;
+						if (
+							!live ||
+							latestOwner.current !== account ||
+							getStartupAuthorization() !== authorization
+						)
+							return;
 						currentVisit.owner = next;
 						if (typedLocally.current) {
 							next.edit(localRef.current.text, localRef.current.images);
@@ -161,7 +177,7 @@ export function useStartup(
 				currentVisit.owner?.detach();
 				visit.current = null;
 			};
-		}, [authorization, client, sessionId, recoveryRevision]),
+		}, [account, authorization, client, sessionId, recoveryRevision]),
 	);
 
 	useEffect(() => {
@@ -193,7 +209,12 @@ export function useStartup(
 			: Promise.resolve();
 
 	const edit = (text: string, images: PromptImage[]) => {
-		if (authorization !== getStartupAuthorization()) return;
+		if (
+			latestOwner.current !== account ||
+			authorization !== getStartupAuthorization()
+		)
+			return;
+		revision.current++;
 		if (coordinator) coordinator.edit(text, images);
 		else {
 			typedLocally.current = true;
@@ -203,12 +224,32 @@ export function useStartup(
 	};
 	const draft = coordinator
 		? snapshot.draft
-		: previousAuth.current !== null && previousAuth.current !== authorization
+		: editorChanged ||
+				(previousAuth.current !== null &&
+					previousAuth.current !== authorization)
 			? EMPTY.draft
 			: local;
 	return {
 		coordinator,
 		snapshot: { ...snapshot, draft, error: openingError ?? snapshot.error },
+		// Capture at press, before any async fallback decision. Equal text is
+		// still a new edit; never clear a different revision on acknowledgement.
+		captureDraft: () => {
+			const submitted = revision.current;
+			const value = coordinator?.snapshot().draft ?? localRef.current;
+			return () => {
+				if (
+					latestOwner.current !== account ||
+					cloudGrant?.current() === false ||
+					authorization !== getStartupAuthorization() ||
+					submitted !== revision.current ||
+					value !== (coordinator?.snapshot().draft ?? localRef.current)
+				)
+					return false;
+				edit("", []);
+				return true;
+			};
+		},
 		setText: (text: string) =>
 			edit(
 				text,

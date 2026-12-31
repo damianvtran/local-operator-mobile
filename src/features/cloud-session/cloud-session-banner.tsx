@@ -2,9 +2,7 @@
  * Lifecycle & billing remedy banner for an open Radient Cloud conversation.
  *
  * Mounted on `session/[id].tsx` for Cloud routes.
- * - `provisioning`: inline transcript progress `starting.body` +
- *   server estimate (`starting.estimate` / `starting.overdue` when server
- *   `expected_start_seconds` is published) + `Cancel start` (`starting.cancel`).
+ * - Startup uses the normal transcript turn bar and composer Stop.
  * - `capacity_unavailable`: `spot.fallback_prompt` (with server `fast` rate) or
  *   `refusal.capacity_unavailable` + primary `Switch to Faster`
  *   (`PATCH compute_mode=fast` then `/wake`, explicit tap only) and `Try again`
@@ -24,13 +22,9 @@
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { X } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, Text, View } from "react-native";
-import {
-	CloudError,
-	type CloudErrorKind,
-	createCloudClient,
-} from "@/connection/cloud-client";
+import { CloudError, type CloudErrorKind } from "@/connection/cloud-client";
 import { normalizeCloudStatus } from "@/connection/cloud-endpoints";
 import { useConnection } from "@/features/auth/connection-provider";
 import { RADIENT_CONSOLE_BILLING_URL } from "@/features/auth/refusal";
@@ -83,17 +77,6 @@ export function CloudSpotSwitchNotice({
 	);
 }
 
-const epochMs = (raw: unknown, fallback: number): number => {
-	if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
-		return raw < 1e12 ? raw * 1000 : raw;
-	}
-	if (typeof raw === "string") {
-		const parsed = Date.parse(raw);
-		if (Number.isFinite(parsed)) return parsed;
-	}
-	return fallback;
-};
-
 export function CloudSessionBanner({
 	sessionId,
 	visible,
@@ -104,17 +87,13 @@ export function CloudSessionBanner({
 	onSpotFallbackTap?: () => void;
 }) {
 	const router = useRouter();
-	const { radientAccessToken, radientAccountId, radientSignedIn } =
-		useConnection();
-	const accessFnRef = useRef(radientAccessToken);
-	accessFnRef.current = radientAccessToken;
-	const client = useMemo(
-		() =>
-			createCloudClient({ accessToken: (opts) => accessFnRef.current(opts) }),
-		[],
-	);
+	const { radientAccountId, radientSignedIn } = useConnection();
 	const accountId = radientAccountId;
-	const { capacity, refresh: refreshCloudCapacity } = useCloudCapacity();
+	const {
+		capacity,
+		refresh: refreshCloudCapacity,
+		client,
+	} = useCloudCapacity();
 
 	const cloudRow = cloudSessionListStore((s) =>
 		accountId !== null &&
@@ -128,14 +107,11 @@ export function CloudSessionBanner({
 		selectFencedCloudActionError(s, accountId, sessionId),
 	);
 
-	const [busyAction, setBusyAction] = useState<
-		"wake" | "fast" | "cancel" | "check"
-	>();
+	const [busyAction, setBusyAction] = useState<"wake" | "fast" | "check">();
 	const [localRefusal, setLocalRefusal] =
 		useState<ReturnType<typeof cloudRefusalCopy>>();
 	const [retryAt, setRetryAt] = useState(0);
 	const [now, setNow] = useState(() => Date.now());
-	const mountedAtRef = useRef(Date.now());
 
 	const status = normalizeCloudStatus(cloudRow?.status ?? "");
 	const reason = cloudRow?.reason_code ?? "";
@@ -221,13 +197,6 @@ export function CloudSessionBanner({
 		return () => sub.remove();
 	}, [visible, radientSignedIn, refreshSummary, refreshCloudCapacity]);
 
-	// 1 s tick ONLY while provisioning (estimate / overdue elapsed text).
-	useEffect(() => {
-		if (!visible || status !== "provisioning") return;
-		const timer = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(timer);
-	}, [visible, status]);
-
 	// Re-enable retry after Retry-After window elapses.
 	useEffect(() => {
 		if (retryAt <= Date.now()) return;
@@ -265,20 +234,6 @@ export function CloudSessionBanner({
 			clearBannerRefusal();
 			await refreshSummary();
 			void refreshCloudCapacity(true);
-		} catch (cause) {
-			applyStatusError(cause);
-		} finally {
-			setBusyAction(undefined);
-		}
-	};
-
-	const cancelStart = async () => {
-		if (busyAction !== undefined) return;
-		setBusyAction("cancel");
-		try {
-			await client.stop(sessionId, "hibernate");
-			clearBannerRefusal();
-			await refreshSummary();
 		} catch (cause) {
 			applyStatusError(cause);
 		} finally {
@@ -519,61 +474,6 @@ export function CloudSessionBanner({
 							void checkAgainCredits();
 						}}
 						testID={CONTROL.cloudSessionCheckAgain}
-					/>
-				</View>
-			</View>
-		);
-	}
-
-	if (status === "provisioning") {
-		const sessionMode = cloudRow?.compute_mode;
-		const estimateSec =
-			(
-				capacity?.compute_modes?.find(
-					(m) =>
-						m.id === sessionMode &&
-						typeof m.expected_start_seconds === "number" &&
-						m.expected_start_seconds > 0,
-				) ??
-				capacity?.compute_modes?.find(
-					(m) =>
-						typeof m.expected_start_seconds === "number" &&
-						m.expected_start_seconds > 0,
-				)
-			)?.expected_start_seconds ?? undefined;
-		const startedAt = epochMs(cloudRow?.created_at, mountedAtRef.current);
-		const elapsedSec = Math.max(0, Math.floor((now - startedAt) / 1000));
-		return (
-			<View
-				accessibilityLiveRegion="polite"
-				className="gap-1 py-2"
-				testID={SURFACE.cloudSessionStarting}
-			>
-				<Text className="text-body-sm text-ink-muted">
-					{t("mobile.cloud_session.starting.body")}
-				</Text>
-				{estimateSec !== undefined ? (
-					<Text className="text-body-sm text-ink-muted">
-						{elapsedSec > estimateSec * 2
-							? t("mobile.cloud_session.starting.overdue", {
-									seconds: elapsedSec,
-								})
-							: t("mobile.cloud_session.starting.estimate", {
-									seconds: estimateSec,
-								})}
-					</Text>
-				) : null}
-				<View className="flex-row flex-wrap gap-2">
-					<Button
-						size="sm"
-						variant="outline"
-						label={t("mobile.cloud_session.starting.cancel")}
-						loading={busyAction === "cancel"}
-						disabled={busyAction !== undefined}
-						onPress={() => {
-							void cancelStart();
-						}}
-						testID={CONTROL.cloudSessionCancelStart}
 					/>
 				</View>
 			</View>

@@ -43,8 +43,8 @@ import {
 	type TextStyle,
 	View,
 } from "react-native";
-import {
-	type CloudComputeMode,
+import type {
+	CloudComputeMode,
 	createCloudClient,
 } from "@/connection/cloud-client";
 import type { SessionSummary } from "@/contracts";
@@ -694,16 +694,11 @@ export const ConversationsPane = ({
 		() => drawerRows(rawSessions, reads),
 		[rawSessions, reads],
 	);
-	const { radientAccountId, radientSignedIn, radientAccessToken } =
-		useConnection();
+	const { radientAccountId, radientSignedIn } = useConnection();
 	// Never bucket into a shared "radient-account" sentinel (Reviewer M4).
 	const cloudAccountId =
 		radientSignedIn && radientAccountId !== null ? radientAccountId : null;
-	const cloudClient = useMemo(() => {
-		const access = radientAccessToken;
-		return createCloudClient({ accessToken: (opts) => access(opts) });
-	}, [radientAccessToken]);
-	const { cloudAvailable } = useCloudCapacity();
+	const { cloudAvailable, client: cloudClient } = useCloudCapacity();
 	const cloudSummaries = cloudSessionListStore((state) =>
 		selectFencedCloudSummaries(state, {
 			cloudAvailable,

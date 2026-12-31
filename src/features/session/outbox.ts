@@ -107,6 +107,10 @@ import {
 	transportError,
 	wireSessionOf,
 } from "@/relay";
+import {
+	type CommandAdmission,
+	DispatchClosedError,
+} from "@/relay/command-lifecycle";
 
 /**
  * The retry budget. The AGENTS.md rule is "no cap without the distribution it
@@ -288,6 +292,9 @@ type CommandClient = Pick<
 >;
 
 export interface OutboxDeps {
+	/** A grant-owned outbox never adopts a different transport, even if a
+	 * foreground wake replaces the process-wide relay. */
+	bound?: { client: CommandClient; admission: CommandAdmission };
 	policy?: OutboxPolicy;
 	now?: () => number;
 	random?: () => number;
@@ -405,6 +412,7 @@ function outboxBusy(sessionId: string): RelayError {
 }
 
 export class Outbox {
+	private readonly bound: OutboxDeps["bound"];
 	private readonly policy: OutboxPolicy;
 	private readonly now: () => number;
 	private readonly random: () => number;
@@ -419,6 +427,7 @@ export class Outbox {
 	private snapshot: ReadonlyMap<string, OutboxEntry> = new Map();
 
 	constructor(deps: OutboxDeps = {}) {
+		this.bound = deps.bound;
 		this.policy = deps.policy ?? OUTBOX_POLICY;
 		this.now = deps.now ?? Date.now;
 		this.random = deps.random ?? Math.random;
@@ -480,6 +489,8 @@ export class Outbox {
 	 * a first attempt that failed definitively or needs the reader.
 	 */
 	deliver(input: OutboxSendInput): Promise<OutboxOutcome> {
+		if (this.bound && !this.bound.admission.current())
+			return Promise.reject(new DispatchClosedError());
 		const existing = this.jobs.get(input.sessionId);
 		if (existing) {
 			const sameCommand =
@@ -525,6 +536,7 @@ export class Outbox {
 			} catch {
 				continue;
 			}
+			if (this.bound && !this.bound.admission.current()) return;
 			/* Re-checked after the await: the composer may have started a send. */
 			if (this.jobs.has(sessionId)) continue;
 			if (envelope === null) {
@@ -734,7 +746,9 @@ export class Outbox {
 			 * mark with no envelope, which `resume` drops as stale. `finish`
 			 * removes it on every terminal outcome. */
 			if (first) await this.note(sessionId, true);
-			const client = first ? job.client : (this.client ?? job.client);
+			const client =
+				this.bound?.client ??
+				(first ? job.client : (this.client ?? job.client));
 			if (client === null) {
 				/* No usable route right now (reconnecting, minting): a temporary
 				 * state like any other, so wait and try again. */
@@ -769,7 +783,12 @@ export class Outbox {
 				 * A miss (read failed, row past the page, `queue` delivery not yet
 				 * journaled) still replays the SAME id, which core answers once. */
 				if (
-					await this.reconcile(client, sessionId, held.command_id, held.child)
+					await this.reconcile(
+						client,
+						this.bound ? wireSessionOf(sessionId) : sessionId,
+						held.command_id,
+						held.child,
+					)
 				) {
 					await job.envelopes
 						.settle(sessionId, { kind: "ack" })
@@ -806,9 +825,13 @@ export class Outbox {
 			try {
 				result = await sendPersistedCommand({
 					...input,
+					client,
+					admission: this.bound?.admission,
 					// Discard vetoes future requests, but must not abort an already
 					// dispatched command whose acknowledgement can still arrive.
 					beforeDispatch: () => {
+						if (this.bound && !this.bound.admission.current())
+							throw new DispatchClosedError();
 						if (job.cancelled)
 							throw transportError(undefined, "outbox discard", "aborted");
 					},
@@ -984,10 +1007,13 @@ export const outbox = new Outbox();
 const NO_ENTRY = (): null => null;
 
 /** This session's outbox entry, or `null`; re-renders on change. */
-export function useOutboxEntry(sessionId: string): OutboxEntry | null {
+export function useOutboxEntry(
+	sessionId: string,
+	queue = outbox,
+): OutboxEntry | null {
 	return useSyncExternalStore(
-		outbox.subscribe,
-		() => outbox.entryFor(sessionId),
+		queue.subscribe,
+		() => queue.entryFor(sessionId),
 		NO_ENTRY,
 	);
 }

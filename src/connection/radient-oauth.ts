@@ -85,6 +85,9 @@ export interface RadientTokens {
 	 * and a response without an `id_token` keeps the previous value.
 	 */
 	account_id?: string | null;
+	/** Random local namespace, persisted with this OAuth proof only. Never
+	 * sent to the service or derived from token bytes or a display identity. */
+	cloud_generation?: string;
 }
 
 /**
@@ -765,13 +768,18 @@ export async function refreshRadientTokens(
 		deps,
 		"the Radient token refresh",
 	);
-	return tokensFromResponse(
-		body,
-		now,
-		tokens.refresh,
-		tokens.account_id ?? null,
-		tokens.account_label,
-	);
+	return {
+		...tokensFromResponse(
+			body,
+			now,
+			tokens.refresh,
+			tokens.account_id ?? null,
+			tokens.account_label,
+		),
+		...(tokens.cloud_generation
+			? { cloud_generation: tokens.cloud_generation }
+			: {}),
+	};
 }
 
 /**

@@ -70,6 +70,9 @@ import { sameImages } from "@/relay/retry-envelope";
 
 /** One in-flight command, as the row that stands in for it needs it. */
 export interface PendingEcho {
+	/** The create idempotency key is not necessarily the runner's row id.
+	 * A successful create owns exactly the first user turn in this new chat. */
+	cloudStart?: boolean;
 	/** The envelope's id, and the id the session will write its row under. */
 	commandId: string;
 	/** Exactly the body the envelope carries — never the live draft. */
@@ -564,6 +567,11 @@ export function seedPendingEchoImages(
 
 /** Drop every echo on this device — for the auth boundary: a signed-out user's
  *  words must not be shown to whoever signs in next. */
+export function clearPendingEchoScope(suffix: string): void {
+	for (const key of echoes.keys()) if (key.endsWith(suffix)) echoes.delete(key);
+	emit();
+}
+
 export function clearPendingEchoes(): void {
 	/* The seeded copies of sent images outlive their echo (they are what the
 	 *  settled row paints from), so they leave here even when no echo is left.
@@ -592,7 +600,11 @@ export function owedPendingEchoes(
 	entries: readonly TranscriptEntry[],
 ): PendingEcho[] {
 	const projected = projectedCommandIds(entries);
-	return held.filter((echo) => !projected.has(echo.commandId));
+	const hasOpeningPrompt = entries.some((entry) => entry.kind === "user");
+	return held.filter(
+		(echo) =>
+			!(echo.cloudStart && hasOpeningPrompt) && !projected.has(echo.commandId),
+	);
 }
 
 /** The echoes this session still owes a row for — excluding any the transcript
@@ -609,7 +621,13 @@ export function usePendingEchoes(
 		() => echoes.get(sessionId) ?? NONE,
 		() => echoes.get(sessionId) ?? NONE,
 	);
-	const projected = useMemo(() => projectedCommandIds(entries), [entries]);
+	const projected = useMemo(() => {
+		const ids = projectedCommandIds(entries);
+		if (entries.some((entry) => entry.kind === "user")) {
+			for (const echo of held) if (echo.cloudStart) ids.add(echo.commandId);
+		}
+		return ids;
+	}, [entries, held]);
 	/* Kept referentially STABLE while its contents are: `entries` is a new array
 	 * on every streamed frame, so a plain memo would still hand the screen a new
 	 * list ten times a second and re-render the footer that hosts the rows. */

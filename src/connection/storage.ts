@@ -83,6 +83,7 @@ export interface RadientOAuthSet {
 	/** The opaque Radient account id (`RadientTokens.account_id`). Optional so a
 	 *  set stored before it existed still parses. */
 	account_id?: string | null;
+	cloud_generation?: string;
 	scope: string;
 	token_type: string;
 }
@@ -551,6 +552,10 @@ function parseOauth(value: unknown): RadientOAuthSet | null {
 			candidate.account_id.length > 0
 				? candidate.account_id
 				: null,
+		...(typeof candidate.cloud_generation === "string" &&
+		/^[A-Za-z0-9_-]{22}$/.test(candidate.cloud_generation)
+			? { cloud_generation: candidate.cloud_generation }
+			: {}),
 		scope: typeof candidate.scope === "string" ? candidate.scope : "",
 		token_type:
 			typeof candidate.token_type === "string"
@@ -719,6 +724,9 @@ export function oauthSetFromTokens(tokens: RadientTokens): RadientOAuthSet {
 		account_label: tokens.account_label,
 		/* Only when known: a lossless round trip (an absent id stays absent). */
 		...(tokens.account_id != null ? { account_id: tokens.account_id } : {}),
+		...(tokens.cloud_generation
+			? { cloud_generation: tokens.cloud_generation }
+			: {}),
 		scope: tokens.scope,
 		token_type: tokens.token_type,
 	};
@@ -731,6 +739,7 @@ export function tokensFromOauthSet(set: RadientOAuthSet): RadientTokens {
 		expires_at: set.expires_at,
 		account_label: set.account_label,
 		...(set.account_id != null ? { account_id: set.account_id } : {}),
+		...(set.cloud_generation ? { cloud_generation: set.cloud_generation } : {}),
 		scope: set.scope,
 		token_type: set.token_type,
 	};

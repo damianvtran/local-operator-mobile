@@ -59,6 +59,8 @@ type GapScan = { before: string; through: number };
 type Gap = { before: string; scan?: GapScan };
 
 export interface HistoryWindowOptions {
+	/** A new Cloud mirror may legitimately have no journal yet. */
+	allowEmptyNewest?: boolean;
 	/** Fill a detected reconnect/refresh hole without the reader acting.
 	 * Off by default so the PR #207 reader tests keep pinning the bare
 	 * detection contract; the session screen turns it on. */
@@ -805,7 +807,15 @@ export class HistoryWindow {
 					// Rare cold/no-addressable-live-tail fallback: this endpoint returns a
 					// rendered seed. Its has_more is NOT a retained-journal verdict.
 					this.seedCursor(page.entries);
-					if (this.cursor === undefined) throw new Error("failed");
+					if (
+						this.cursor === undefined &&
+						!(
+							this.options.allowEmptyNewest &&
+							page.entries.length === 0 &&
+							!page.has_more
+						)
+					)
+						throw new Error("failed");
 				}
 				this.read = "ok";
 			})
