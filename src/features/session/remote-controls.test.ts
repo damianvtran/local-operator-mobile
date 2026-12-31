@@ -35,6 +35,31 @@ const OWNER = "Studio computer";
 const OWNER_TO_TRANSPORT = /endpoints\.[a-z_]+\([^)]*ownerLabel/i;
 
 describe("sessionControlPolicy", () => {
+	it("requires an implemented Cloud decision transport, not an advertised op or a paired relay", () => {
+		const decisions = [
+			"approval_answer",
+			"ask_answer",
+			"ask_respond",
+			"ask_decline",
+			"ask_dismiss",
+		] as const;
+		const capabilities = capabilitiesSchema.parse({
+			remote_sessions: { supported_command_ops: [...decisions] },
+		});
+		const cloud = sessionControlPolicy(capabilities, false, true, [
+			"stop",
+			...decisions,
+		]);
+		for (const op of decisions) {
+			expect(cloud.allows(op)).toBe(false);
+			expect(sessionControlPolicy(capabilities, true).allows(op)).toBe(true);
+			expect(sessionControlPolicy(null, false).allows(op)).toBe(true);
+		}
+		expect(cloud.allows("abort")).toBe(true);
+		expect(
+			sessionControlPolicy(null, false, true, ["steer"]).allows("abort"),
+		).toBe(false);
+	});
 	it("withholds every op the v1 relay does not forward for a remote conversation", () => {
 		const policy = sessionControlPolicy(V1, true);
 		expect(policy.allows("prompt")).toBe(true);

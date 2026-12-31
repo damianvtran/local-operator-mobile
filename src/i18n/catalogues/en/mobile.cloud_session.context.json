@@ -322,5 +322,17 @@
 	"mobile.cloud_session.workspace.repo_placeholder": {
 		"role": "meta",
 		"note": "Format example only, do not translate: owner/repo GitHub repository slug placeholder inside the clone repository URL input."
+	},
+	"mobile.cloud_session.wait.approval": {
+		"role": "status",
+		"note": "Cloud session paused for an approval. Static heading above the composer, not a button."
+	},
+	"mobile.cloud_session.wait.response": {
+		"role": "status",
+		"note": "A Cloud question or other request needs a response. The agent may still be working. Do not imply the phone can submit one."
+	},
+	"mobile.cloud_session.wait.unsupported": {
+		"role": "help",
+		"note": "Explains why this phone offers no decision controls for a Cloud request. Do not imply other devices cannot respond."
 	}
 }

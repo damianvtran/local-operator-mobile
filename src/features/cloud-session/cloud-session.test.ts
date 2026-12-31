@@ -322,7 +322,17 @@ describe("mobile i18n copy deck 7.4 integrity across all 12 locales", () => {
 		// (92) & spot.switch_fast (16), C12 switcher.ready_subtitle (15), and RFC §7.4 3e
 		// sleeping.label (52, Designer M3).
 		expect(entries.length).toBe(Object.keys(enCs).length);
-		expect(entries.length).toBe(81);
+		// The pre-existing 81 keys plus three status-only decision messages.
+		expect(entries.length).toBe(84);
+		expect(enCs["mobile.cloud_session.wait.approval"]).toBe(
+			"Waiting for approval",
+		);
+		expect(enCs["mobile.cloud_session.wait.response"]).toBe(
+			"Response requested",
+		);
+		expect(enCs["mobile.cloud_session.wait.unsupported"]).toBe(
+			"You can’t respond to this Cloud request here.",
+		);
 		expect(enCs["mobile.cloud_session.refusal.sign_in"]).toBe(
 			"Sign in with Radient to run on Radient Cloud.",
 		);

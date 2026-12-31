@@ -79,5 +79,8 @@
 	"mobile.cloud_session.switcher.ready_subtitle": "준비됨 · {speed}",
 	"mobile.cloud_session.spot.switched_notice": "spot 용량이 가득 차서 시간당 {rate} 빠른 속도로 전환했습니다.",
 	"mobile.cloud_session.menu.rename": "채팅 이름 변경",
-	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
+	"mobile.cloud_session.wait.approval": "승인 대기 중",
+	"mobile.cloud_session.wait.response": "응답 요청",
+	"mobile.cloud_session.wait.unsupported": "여기서는 이 Cloud 요청에 응답할 수 없습니다."
 }

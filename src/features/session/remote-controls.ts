@@ -68,6 +68,9 @@ export const sessionControlPolicy = (
 		return {
 			remote: false,
 			allows: (op) => {
+				// Advertising a decision op is not a signing/answer contract. Never
+				// open the paired device's decision flow on a Cloud conversation.
+				if (op === "approval_answer" || op.startsWith("ask_")) return false;
 				if (op === "prompt") return ops.has("prompt");
 				if (op === "steer") return ops.has("steer");
 				if (op === "abort") {

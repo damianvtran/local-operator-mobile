@@ -276,6 +276,9 @@ export type CatalogueKey =
 	| "mobile.cloud_session.tier.faster_desc"
 	| "mobile.cloud_session.tier.faster_rate"
 	| "mobile.cloud_session.tier.faster_title"
+	| "mobile.cloud_session.wait.approval"
+	| "mobile.cloud_session.wait.response"
+	| "mobile.cloud_session.wait.unsupported"
 	| "mobile.cloud_session.workspace.clone"
 	| "mobile.cloud_session.workspace.download"
 	| "mobile.cloud_session.workspace.empty"
@@ -2535,6 +2538,9 @@ export type NoParamKey =
 	| "mobile.cloud_session.tier.cheaper_title"
 	| "mobile.cloud_session.tier.faster_desc"
 	| "mobile.cloud_session.tier.faster_title"
+	| "mobile.cloud_session.wait.approval"
+	| "mobile.cloud_session.wait.response"
+	| "mobile.cloud_session.wait.unsupported"
 	| "mobile.cloud_session.workspace.clone"
 	| "mobile.cloud_session.workspace.download"
 	| "mobile.cloud_session.workspace.empty"
@@ -4457,6 +4463,9 @@ export type MessageParams = {
 	"mobile.cloud_session.tier.faster_desc": NoParams;
 	"mobile.cloud_session.tier.faster_rate": { rate: string | number };
 	"mobile.cloud_session.tier.faster_title": NoParams;
+	"mobile.cloud_session.wait.approval": NoParams;
+	"mobile.cloud_session.wait.response": NoParams;
+	"mobile.cloud_session.wait.unsupported": NoParams;
 	"mobile.cloud_session.workspace.clone": NoParams;
 	"mobile.cloud_session.workspace.download": NoParams;
 	"mobile.cloud_session.workspace.empty": NoParams;
@@ -6789,6 +6798,9 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.cloud_session.tier.faster_desc": "On-demand capacity for steadier starts and fewer interruptions. Higher hourly price.",
 	"mobile.cloud_session.tier.faster_rate": "On-demand rate: {rate} per hour",
 	"mobile.cloud_session.tier.faster_title": "Faster",
+	"mobile.cloud_session.wait.approval": "Waiting for approval",
+	"mobile.cloud_session.wait.response": "Response requested",
+	"mobile.cloud_session.wait.unsupported": "You can’t respond to this Cloud request here.",
 	"mobile.cloud_session.workspace.clone": "Clone a repository…",
 	"mobile.cloud_session.workspace.download": "Download files",
 	"mobile.cloud_session.workspace.empty": "Empty cloud workspace",
@@ -9106,6 +9118,9 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.cloud_session.tier.faster_desc": { role: "help", note: "Compute speed sheet row and Settings default compute speed label/rate; compare Cheaper (spot) vs Faster (on-demand)." },
 	"mobile.cloud_session.tier.faster_rate": { role: "meta", note: "Compute speed sheet row and Settings default compute speed label/rate; compare Cheaper (spot) vs Faster (on-demand). Placeholders {rate} are filled by the app; do not translate placeholder names." },
 	"mobile.cloud_session.tier.faster_title": { role: "button", note: "Compute speed sheet row and Settings default compute speed label/rate; compare Cheaper (spot) vs Faster (on-demand)." },
+	"mobile.cloud_session.wait.approval": { role: "status", note: "Cloud session paused for an approval. Static heading above the composer, not a button." },
+	"mobile.cloud_session.wait.response": { role: "status", note: "A Cloud question or other request needs a response. The agent may still be working. Do not imply the phone can submit one." },
+	"mobile.cloud_session.wait.unsupported": { role: "help", note: "Explains why this phone offers no decision controls for a Cloud request. Do not imply other devices cannot respond." },
 	"mobile.cloud_session.workspace.clone": { role: "button", note: "Cloud workspace picker option or label (cloud workspace only, never local device folder)." },
 	"mobile.cloud_session.workspace.download": { role: "button", note: "Cloud workspace picker option or label (cloud workspace only, never local device folder)." },
 	"mobile.cloud_session.workspace.empty": { role: "button", note: "Cloud workspace picker option or label (cloud workspace only, never local device folder)." },
@@ -11437,6 +11452,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "سعة عند الطلب لبدء أكثر ثباتًا وتوقفات أقل. سعر أعلى في الساعة.",
 		"mobile.cloud_session.tier.faster_rate": "سعر السعة عند الطلب: {rate} في الساعة",
 		"mobile.cloud_session.tier.faster_title": "الأسرع",
+		"mobile.cloud_session.wait.approval": "بانتظار الموافقة",
+		"mobile.cloud_session.wait.response": "مطلوب ردّ",
+		"mobile.cloud_session.wait.unsupported": "لا يمكنك الردّ على طلب السحابة هذا من هنا.",
 		"mobile.cloud_session.workspace.clone": "استنساخ مستودع…",
 		"mobile.cloud_session.workspace.download": "تنزيل الملفات",
 		"mobile.cloud_session.workspace.empty": "مساحة عمل سحابية فارغة",
@@ -13752,6 +13770,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "Capacidad bajo demanda para inicios más estables y menos interrupciones. Mayor precio por hora.",
 		"mobile.cloud_session.tier.faster_rate": "Tarifa bajo demanda: {rate} por hora",
 		"mobile.cloud_session.tier.faster_title": "Más rápido",
+		"mobile.cloud_session.wait.approval": "Esperando aprobación",
+		"mobile.cloud_session.wait.response": "Se solicita una respuesta",
+		"mobile.cloud_session.wait.unsupported": "No puedes responder a esta solicitud de Cloud desde aquí.",
 		"mobile.cloud_session.workspace.clone": "Clonar un repositorio…",
 		"mobile.cloud_session.workspace.download": "Descargar archivos",
 		"mobile.cloud_session.workspace.empty": "Espacio de trabajo en la nube vacío",
@@ -16067,6 +16088,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "Capacité à la demande pour des démarrages plus stables et moins d'interruptions. Prix horaire plus élevé.",
 		"mobile.cloud_session.tier.faster_rate": "Tarif à la demande : {rate} par heure",
 		"mobile.cloud_session.tier.faster_title": "Plus rapide",
+		"mobile.cloud_session.wait.approval": "En attente d’approbation",
+		"mobile.cloud_session.wait.response": "Réponse demandée",
+		"mobile.cloud_session.wait.unsupported": "Vous ne pouvez pas répondre à cette demande Cloud ici.",
 		"mobile.cloud_session.workspace.clone": "Cloner un dépôt…",
 		"mobile.cloud_session.workspace.download": "Télécharger les fichiers",
 		"mobile.cloud_session.workspace.empty": "Espace de travail cloud vide",
@@ -18382,6 +18406,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "अधिक स्थिर शुरुआत और कम बाधा के लिए ऑन-डिमांड क्षमता। घंटे का दाम ज़्यादा।",
 		"mobile.cloud_session.tier.faster_rate": "ऑन-डिमांड दर: {rate} प्रति घंटा",
 		"mobile.cloud_session.tier.faster_title": "तेज़",
+		"mobile.cloud_session.wait.approval": "मंज़ूरी का इंतज़ार है",
+		"mobile.cloud_session.wait.response": "जवाब माँगा गया है",
+		"mobile.cloud_session.wait.unsupported": "यहाँ से इस Cloud अनुरोध का जवाब नहीं दिया जा सकता।",
 		"mobile.cloud_session.workspace.clone": "रिपॉज़िटरी क्लोन करें…",
 		"mobile.cloud_session.workspace.download": "फ़ाइलें डाउनलोड करें",
 		"mobile.cloud_session.workspace.empty": "खाली क्लाउड वर्कस्पेस",
@@ -20697,6 +20724,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "더 안정적인 시작과 적은 중단을 위한 온디맨드 용량입니다. 시간당 요금이 더 높습니다.",
 		"mobile.cloud_session.tier.faster_rate": "온디맨드 요금: 시간당 {rate}",
 		"mobile.cloud_session.tier.faster_title": "빠른 속도",
+		"mobile.cloud_session.wait.approval": "승인 대기 중",
+		"mobile.cloud_session.wait.response": "응답 요청",
+		"mobile.cloud_session.wait.unsupported": "여기서는 이 Cloud 요청에 응답할 수 없습니다.",
 		"mobile.cloud_session.workspace.clone": "저장소 복제…",
 		"mobile.cloud_session.workspace.download": "파일 다운로드",
 		"mobile.cloud_session.workspace.empty": "빈 클우드 작업 공간",
@@ -23012,6 +23042,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "Capacidade sob procura para arranques mais estáveis e menos interrupções. Preço horário mais alto.",
 		"mobile.cloud_session.tier.faster_rate": "Tarifa sob procura: {rate} por hora",
 		"mobile.cloud_session.tier.faster_title": "Mais rápido",
+		"mobile.cloud_session.wait.approval": "Aguardando aprovação",
+		"mobile.cloud_session.wait.response": "Resposta solicitada",
+		"mobile.cloud_session.wait.unsupported": "Você não pode responder a esta solicitação da Cloud por aqui.",
 		"mobile.cloud_session.workspace.clone": "Clonar um repositório…",
 		"mobile.cloud_session.workspace.download": "Descarregar ficheiros",
 		"mobile.cloud_session.workspace.empty": "Espaço de trabalho na nuvem vazio",
@@ -25327,6 +25360,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "Выделенные по запросу мощности для более стабильного старта и меньшего числа прерываний. Выше почасовая цена.",
 		"mobile.cloud_session.tier.faster_rate": "Тариф по запросу: {rate} в час",
 		"mobile.cloud_session.tier.faster_title": "Быстрее",
+		"mobile.cloud_session.wait.approval": "Ожидание одобрения",
+		"mobile.cloud_session.wait.response": "Требуется ответ",
+		"mobile.cloud_session.wait.unsupported": "Здесь нельзя ответить на этот запрос из Cloud.",
 		"mobile.cloud_session.workspace.clone": "Клонировать репозиторий…",
 		"mobile.cloud_session.workspace.download": "Скачать файлы",
 		"mobile.cloud_session.workspace.empty": "Пустое облачное рабочее пространство",
@@ -27642,6 +27678,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "Потужності на вимогу для стабільнішого старту й менше перерв. Вища ціна за годину.",
 		"mobile.cloud_session.tier.faster_rate": "Тариф на вимогу: {rate} за годину",
 		"mobile.cloud_session.tier.faster_title": "Швидше",
+		"mobile.cloud_session.wait.approval": "Очікування схвалення",
+		"mobile.cloud_session.wait.response": "Потрібна відповідь",
+		"mobile.cloud_session.wait.unsupported": "Тут не можна відповісти на цей запит із Cloud.",
 		"mobile.cloud_session.workspace.clone": "Клонувати репозиторій…",
 		"mobile.cloud_session.workspace.download": "Завантажити файли (експорт)",
 		"mobile.cloud_session.workspace.empty": "Порожній хмарний робочий простір",
@@ -29957,6 +29996,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "زیادہ مستحکم آغاز اور کم رکاوٹ کے لیے آن ڈیمانڈ گنجائش۔ فی گھنٹہ قیمت زیادہ۔",
 		"mobile.cloud_session.tier.faster_rate": "آن ڈیمانڈ ریٹ: {rate} فی گھنٹہ",
 		"mobile.cloud_session.tier.faster_title": "تیز",
+		"mobile.cloud_session.wait.approval": "منظوری کا انتظار ہے",
+		"mobile.cloud_session.wait.response": "جواب درکار ہے",
+		"mobile.cloud_session.wait.unsupported": "آپ یہاں سے اس Cloud درخواست کا جواب نہیں دے سکتے۔",
 		"mobile.cloud_session.workspace.clone": "ریپازٹری کلون کریں…",
 		"mobile.cloud_session.workspace.download": "فائلیں ڈاؤن لوڈ کریں",
 		"mobile.cloud_session.workspace.empty": "خالی کلاؤڈ ورک اسپیس",
@@ -32272,6 +32314,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "Dung lượng theo yêu cầu cho khởi động ổn định và ít gián đoạn hơn. Giá mỗi giờ cao hơn.",
 		"mobile.cloud_session.tier.faster_rate": "Giá theo yêu cầu: {rate} mỗi giờ",
 		"mobile.cloud_session.tier.faster_title": "Nhanh hơn",
+		"mobile.cloud_session.wait.approval": "Đang chờ phê duyệt",
+		"mobile.cloud_session.wait.response": "Có yêu cầu phản hồi",
+		"mobile.cloud_session.wait.unsupported": "Bạn không thể phản hồi yêu cầu Cloud này tại đây.",
 		"mobile.cloud_session.workspace.clone": "Nhân bản kho lưu trữ…",
 		"mobile.cloud_session.workspace.download": "Tải tệp xuống",
 		"mobile.cloud_session.workspace.empty": "Không gian làm việc đám mây trống",
@@ -34587,6 +34632,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.cloud_session.tier.faster_desc": "按需容量带来更稳定的启动和更少的中断。小时价格更高。",
 		"mobile.cloud_session.tier.faster_rate": "按需价格：每小时 {rate}",
 		"mobile.cloud_session.tier.faster_title": "更快",
+		"mobile.cloud_session.wait.approval": "等待批准",
+		"mobile.cloud_session.wait.response": "有请求需要回复",
+		"mobile.cloud_session.wait.unsupported": "无法在此处回应这项云端请求。",
 		"mobile.cloud_session.workspace.clone": "克隆仓库…",
 		"mobile.cloud_session.workspace.download": "下载文件",
 		"mobile.cloud_session.workspace.empty": "云端工作空间为空",

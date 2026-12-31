@@ -79,5 +79,8 @@
 	"mobile.cloud_session.switcher.ready_subtitle": "Ready · {speed}",
 	"mobile.cloud_session.spot.switched_notice": "Switched to Faster at {rate} per hour because spot capacity is full.",
 	"mobile.cloud_session.menu.rename": "Rename chat",
-	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
+	"mobile.cloud_session.wait.approval": "Waiting for approval",
+	"mobile.cloud_session.wait.response": "Response requested",
+	"mobile.cloud_session.wait.unsupported": "You can’t respond to this Cloud request here."
 }

@@ -79,5 +79,8 @@
 	"mobile.cloud_session.switcher.ready_subtitle": "तैयार · {speed}",
 	"mobile.cloud_session.spot.switched_notice": "spot क्षमता भर जाने के कारण तेज़ पर स्विच किया गया है, प्रति घंटे {rate}।",
 	"mobile.cloud_session.menu.rename": "चैट का नाम बदलें",
-	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
+	"mobile.cloud_session.wait.approval": "मंज़ूरी का इंतज़ार है",
+	"mobile.cloud_session.wait.response": "जवाब माँगा गया है",
+	"mobile.cloud_session.wait.unsupported": "यहाँ से इस Cloud अनुरोध का जवाब नहीं दिया जा सकता।"
 }
