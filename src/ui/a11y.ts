@@ -1768,6 +1768,7 @@ export const SURFACE = {
 	cloudSpotSwitchedNotice: "cloud-spot-switched-notice",
 	cloudSessionStarting: "cloud-session-starting",
 	cloudSessionSleeping: "cloud-session-sleeping",
+	cloudSessionWaiting: "cloud-session-waiting",
 	settingsCloudSection: "settings-cloud-section",
 	settingsCloudFreeHours: "settings-cloud-free-hours",
 	switcherCloudSection: "switcher-cloud-section",

@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import type { SessionProjection } from "@/contracts";
+import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-list";
 import type { RelayError } from "@/relay/errors";
+import mirroredAsk from "../../fixtures/relay/synthetic/sse-projection-asks.json";
+import legacyAsk from "../../fixtures/relay/synthetic/sse-projection-pending-ask.json";
 import { createCloudClient } from "./cloud-client";
 import { createCloudEndpoints } from "./cloud-endpoints";
+import { CloudWait, cloudWaitKind } from "./cloud-wait";
 
 const enc = new TextEncoder();
 const SESSION_DETAIL_RE = /\/sessions\/[^/]+$/;
@@ -41,6 +46,7 @@ const json = (result: unknown, status = 200, code?: string) =>
 
 function mockCloudFetch(overrides?: {
 	onSteer?: () => Response;
+	onDetail?: () => Promise<Response>;
 	streamFactory?: (call: number) => Response;
 }) {
 	const requests: Array<{
@@ -94,6 +100,7 @@ function mockCloudFetch(overrides?: {
 				return json({ data: [{ id: "anthropic/claude-sonnet-4" }] });
 			}
 			if (SESSION_DETAIL_RE.test(pathname)) {
+				if (overrides?.onDetail) return overrides.onDetail();
 				return json({
 					session_id: pathname.split("/").pop(),
 					title: "Cloud chat",
@@ -213,6 +220,421 @@ describe("cloud-endpoints RelayEndpoints adapter over /v1/remote-compute/cloud",
 		expect(page.entries[0]?.kind).toBe("user");
 		expect(page.entries[1]?.text).toBe("hi there");
 		expect(ep.photoUploadAvailable("s1")).toBe(false);
+	});
+
+	it("holds only a safe approval/ask wait across sparse, replayed and reconnect frames", async () => {
+		// A held-open response lets us check each published projection, not just the
+		// final state after the async initial history races the first frame.
+		let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+		const { fetchImpl, requests } = mockCloudFetch({
+			streamFactory: () =>
+				new Response(
+					new ReadableStream<Uint8Array>({
+						start(c) {
+							controller = c;
+						},
+					}),
+					{ headers: { "content-type": "text/event-stream" } },
+				),
+		});
+		const adapter = () =>
+			createCloudEndpoints(
+				createCloudClient({
+					accessToken: async () => "fixture",
+					fetchImpl: fetchImpl as unknown as typeof fetch,
+				}),
+			);
+		const first = adapter();
+		const frames: SessionProjection[] = [];
+		function open(ep: ReturnType<typeof adapter>) {
+			controller = undefined;
+			const stream = ep.sessionStream("gate", {
+				onFrame: (f) => {
+					if (f.kind === "projection") frames.push(f.data);
+				},
+			});
+			stream.connection.start();
+			return stream;
+		}
+		const send = async (
+			type: string,
+			version: number,
+			data: Record<string, unknown> = {},
+			epoch = "a",
+		) => {
+			const before = frames.length;
+			controller?.enqueue(
+				enc.encode(
+					`event: ${type}\ndata: ${JSON.stringify({ type, version, epoch, ...data })}\n\n`,
+				),
+			);
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			return frames.slice(before);
+		};
+		const latest = () => {
+			const frame = frames.at(-1);
+			if (!frame) throw new Error("Missing Cloud projection");
+			return frame;
+		};
+		const secret = "synthetic-private-canary";
+		const pending = {
+			request_id: secret,
+			kind: "approval",
+			title: secret,
+			detail: secret,
+			options: [],
+			secret: true,
+			question_index: 0,
+			question_total: 1,
+			recommended: null,
+			persist: false,
+		};
+		let stream = open(first);
+		try {
+			await vi.waitFor(() => expect(controller).toBeDefined());
+			const session = {
+				session_id: "gate",
+				status: "running",
+				turn_running: true,
+			};
+			await send("snapshot", 1, { session });
+			await send("projection", 2, {
+				projection: {
+					pid: 4,
+					streaming: true,
+					activity: "Running bash",
+					activity_started_s: 660,
+					pending,
+					pending_count: 1,
+					ask_proof: { challenge: secret },
+					challenge: secret,
+					context_tokens: 135,
+				},
+			});
+			expect(latest()).toMatchObject({
+				pending: null,
+				pending_count: 1,
+				activity: "",
+				activity_started_s: null,
+				streaming: false,
+				context_tokens: 135,
+			});
+			await send("session_status", 3, { session, turn_running: false });
+			expect(cloudWaitKind(latest())).toBe("approval");
+			await send("projection_delta", 4, { streaming: true });
+			expect(cloudWaitKind(latest())).toBe("approval");
+			stream.stop();
+			const offset = frames.length;
+			stream = open(first);
+			await vi.waitFor(() => expect(controller).toBeDefined());
+			await send("snapshot", 1, { session }, "b");
+			expect(frames.length).toBeGreaterThan(offset);
+			for (const f of frames.slice(offset))
+				expect(cloudWaitKind(f)).toBe("approval");
+			await send(
+				"projection",
+				2,
+				{
+					projection: {
+						pending: { ...pending, kind: "ask" },
+						pending_count: 0,
+					},
+				},
+				"b",
+			);
+			expect(cloudWaitKind(latest())).toBe("response");
+			await send(
+				"projection",
+				3,
+				{
+					projection: {
+						pending: null,
+						asks: [
+							{
+								ask_id: secret,
+								status: "open",
+								questions: [{ secret: true, question: secret }],
+							},
+						],
+					},
+				},
+				"b",
+			);
+			expect(cloudWaitKind(latest())).toBe("question");
+			expect(latest().streaming).toBe(true);
+			await send(
+				"projection",
+				4,
+				{ projection: { asks: [{ status: "timed_out" }], asks_open: 0 } },
+				"b",
+			);
+			expect(cloudWaitKind(latest())).toBeNull();
+			await send(
+				"approval_request",
+				5,
+				{ request_id: secret, detail: secret },
+				"b",
+			);
+			expect(cloudWaitKind(latest())).toBe("approval");
+			await send(
+				"projection",
+				6,
+				{
+					projection: {
+						pending: null,
+						pending_count: 0,
+						streaming: true,
+						activity: "Continuing",
+					},
+				},
+				"b",
+			);
+			expect(latest()).toMatchObject({
+				activity: "Continuing",
+				streaming: true,
+				pending_count: 0,
+			});
+			for (const [v, extra, epoch] of [
+				[5, {}, "b"],
+				[7, {}, "a"],
+				[7, { session_id: "other" }, "b"],
+				[7, { projection: { session_id: "other" } }, "b"],
+			] as const) {
+				expect(await send("approval_request", v, extra, epoch)).toHaveLength(0);
+			}
+			expect(cloudWaitKind(latest())).toBeNull();
+			await send("approval_request", 7, {}, "b");
+			expect(cloudWaitKind(latest())).toBe("approval");
+			stream.stop();
+			stream = open(adapter());
+			await vi.waitFor(() => expect(controller).toBeDefined());
+			await send("snapshot", 1, { session });
+			expect(cloudWaitKind(latest())).toBeNull();
+			expect(JSON.stringify(frames)).not.toContain(secret);
+			expect(requests.every((r) => r.method === "GET")).toBe(true);
+		} finally {
+			stream.stop();
+		}
+	});
+
+	it("uses the real legacy and queued ask front instead of the overloaded pending_count", async () => {
+		const { fetchImpl } = mockCloudFetch({
+			streamFactory: () =>
+				sseResponse(
+					[legacyAsk, mirroredAsk].map(({ data }) => ({
+						event: "projection",
+						data: {
+							type: "projection",
+							projection: { ...data, session_id: "gate" },
+						},
+					})),
+				),
+		});
+		const ep = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "fixture",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		const states: Array<[string | null, boolean, string]> = [];
+		const stream = ep.sessionStream("gate", {
+			onFrame: (f) => {
+				if (f.kind === "projection" && f.data.pid === legacyAsk.data.pid)
+					states.push([
+						cloudWaitKind(f.data),
+						f.data.streaming,
+						f.data.activity,
+					]);
+			},
+		});
+		try {
+			stream.connection.start();
+			await vi.waitFor(() =>
+				expect(states).toContainEqual([
+					"question",
+					true,
+					mirroredAsk.data.activity,
+				]),
+			);
+			expect(states).toContainEqual(["response", false, ""]);
+			expect(states.map(([kind]) => kind)).not.toContain("approval");
+		} finally {
+			stream.stop();
+		}
+	});
+
+	it("accepts only same-session summary evidence not superseded by newer decision events", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		cloudSessionListStore.getState().setAccount("synthetic");
+		const reads: Array<(response: Response) => void> = [];
+		let controller: ReadableStreamDefaultController<Uint8Array>;
+		const { fetchImpl, requests } = mockCloudFetch({
+			onDetail: () => new Promise<Response>((resolve) => reads.push(resolve)),
+			streamFactory: () =>
+				new Response(
+					new ReadableStream<Uint8Array>({
+						start(c) {
+							controller = c;
+						},
+					}),
+					{ headers: { "content-type": "text/event-stream" } },
+				),
+		});
+		const ep = createCloudEndpoints(
+			createCloudClient({
+				accessToken: async () => "fixture",
+				fetchImpl: fetchImpl as unknown as typeof fetch,
+			}),
+		);
+		const frames: SessionProjection[] = [];
+		const open = () => {
+			const next = ep.sessionStream("gate", {
+				onFrame: (f) => {
+					if (f.kind === "projection") frames.push(f.data);
+				},
+			});
+			next.connection.start();
+			return next;
+		};
+		const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+		const session = {
+			session_id: "gate",
+			status: "running",
+			compute_mode: "fast",
+		};
+		const fulfill = async (fields: Record<string, unknown>) => {
+			const reply = reads.shift();
+			if (!reply) throw new Error("Expected a pending GET");
+			reply(json({ ...session, ...fields }));
+			await flush();
+		};
+		const send = async (type: string, fields: Record<string, unknown> = {}) => {
+			controller.enqueue(
+				enc.encode(
+					`event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`,
+				),
+			);
+			await flush();
+		};
+		const resync = async () => {
+			await send("projection_delta");
+			await vi.advanceTimersByTimeAsync(250);
+			await flush();
+		};
+		const latest = () => {
+			const frame = frames.at(-1);
+			if (!frame) throw new Error("Missing Cloud projection");
+			return frame;
+		};
+		const foreign = {
+			session_id: "other",
+			pending: "approval",
+			title: "foreign-title",
+			turn_running: true,
+		};
+		const canary = "private-fixture";
+		const extraneous = {
+			challenge: canary,
+			request_id: canary,
+			unknown: { proof: canary },
+			cost: { amount_usd: 0.25, challenge: canary },
+			model: { selector: "provider/model", request_id: canary },
+		};
+		let stream = open();
+		try {
+			await flush();
+			await fulfill(foreign);
+			expect(latest()).toMatchObject({
+				pending_count: 0,
+				streaming: false,
+				conversation_name: "",
+			});
+			await resync();
+			await fulfill(foreign);
+			expect(latest()).toMatchObject({
+				pending_count: 0,
+				streaming: false,
+				conversation_name: "",
+			});
+			await resync();
+			await send("approval_request", { request_id: canary });
+			await fulfill({ pending: null });
+			expect(cloudWaitKind(latest())).toBe("approval");
+			stream.stop();
+			stream = open();
+			await flush();
+			await send("snapshot", {
+				epoch: "new",
+				version: 1,
+				session: { ...session, ...extraneous, title: "safe" },
+			});
+			expect(cloudWaitKind(latest())).toBe("approval");
+			expect(
+				JSON.stringify(cloudSessionListStore.getState().sessions),
+			).not.toContain(canary);
+			await fulfill({ pending: null, title: "older" });
+			expect(cloudWaitKind(latest())).toBeNull();
+			expect(latest().conversation_name).toBe("safe");
+			await resync();
+			await send("projection", { pending: null, pending_count: 0 });
+			await fulfill({ pending: "approval" });
+			expect(cloudWaitKind(latest())).toBeNull();
+			await resync();
+			await send("session_status", {
+				version: 2,
+				session: { ...session, ...extraneous, effort: "high" },
+			});
+			await fulfill({ pending: "approval" });
+			expect(cloudWaitKind(latest())).toBe("approval");
+			const rows = cloudSessionListStore.getState().sessions;
+			expect(rows).toMatchObject([
+				{
+					session_id: "gate",
+					model: { selector: "provider/model" },
+					cost: { amount_usd: 0.25 },
+					effort: "high",
+				},
+			]);
+			expect(JSON.stringify(rows)).not.toContain(canary);
+			expect(JSON.stringify(frames)).not.toContain(canary);
+			expect(JSON.stringify(frames)).not.toContain("foreign-title");
+			await send("projection_delta", { meta: { pending: null, asks_open: 1 } });
+			expect(cloudWaitKind(latest())).toBe("question");
+			await send("projection_delta", { remove_meta: ["asks", "asks_open"] });
+			expect(cloudWaitKind(latest())).toBeNull();
+			await send("projection_delta", {
+				remove_meta: ["asks_open"],
+				meta: { asks_open: 2 },
+			});
+			expect(cloudWaitKind(latest())).toBe("question");
+			expect(requests.every((r) => r.method === "GET")).toBe(true);
+		} finally {
+			stream.stop();
+			cloudSessionListStore.getState().reset();
+			vi.useRealTimers();
+		}
+	});
+
+	it("clears waits at runner replacement, terminal status or explicit clear, never on a sparse update", () => {
+		const wait = new CloudWait();
+		const observe = (row: Record<string, unknown>) => {
+			wait.observe(row);
+			return cloudWaitKind(wait.counts);
+		};
+		expect(observe({ pid: 5, active_generation: 1, pending: "approval" })).toBe(
+			"approval",
+		);
+		expect(observe({ status: "running", busy: false })).toBe("approval");
+		expect(observe({ pid: 8 })).toBeNull();
+		expect(observe({ pending_count: 2 })).toBe("approval");
+		expect(observe({ pending_count: 0 })).toBeNull();
+		expect(observe({ pending: { kind: "approval" } })).toBe("approval");
+		expect(observe({ pending: null })).toBeNull();
+		expect(observe({ pending_kind: "ask" })).toBe("response");
+		expect(observe({ active_generation: 2 })).toBeNull();
+		expect(observe({ asks_open: 2, pending: "approval" })).toBe("approval");
+		expect(observe({ pending: null, pending_count: 0 })).toBe("question");
+		expect(observe({ status: "hibernated" })).toBeNull();
 	});
 
 	it("clears the previous runner on reconnect before a generation-less snapshot", async () => {

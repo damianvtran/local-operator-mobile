@@ -14,6 +14,7 @@ import {
 	type CloudClient,
 	type CloudSessionSummary,
 	isCloudError,
+	retainCloudSummary,
 } from "@/connection/cloud-client";
 import {
 	SESSION_READ_MAX_PAGES,
@@ -96,7 +97,7 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 		setRows: (accountId, rows) => {
 			if (get().accountId !== accountId) return;
 			set({
-				sessions: [...rows],
+				sessions: rows.map(retainCloudSummary),
 				loading: false,
 				loadingAccountId: null,
 				failed: false,
@@ -108,11 +109,12 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 		upsertRow: (accountId, row) => {
 			if (get().accountId !== accountId) return;
 			const current = get().sessions;
+			const safe = retainCloudSummary(row);
 			const idx = current.findIndex((r) => r.session_id === row.session_id);
 			const next =
 				idx >= 0
-					? current.map((r, i) => (i === idx ? { ...r, ...row } : r))
-					: [row, ...current];
+					? current.map((r, i) => (i === idx ? { ...r, ...safe } : r))
+					: [safe, ...current];
 			set({ sessions: next });
 		},
 
@@ -146,7 +148,8 @@ export const cloudSessionListStore = create<CloudSessionListState>(
 						});
 						if (get().accountId !== accountId || seq !== listRequestSeq) return;
 						for (const row of res.sessions)
-							if (!rows.has(row.session_id)) rows.set(row.session_id, row);
+							if (!rows.has(row.session_id))
+								rows.set(row.session_id, retainCloudSummary(row));
 						cursor = res.next_cursor || undefined;
 						if (!cursor?.trim()) {
 							complete = true;

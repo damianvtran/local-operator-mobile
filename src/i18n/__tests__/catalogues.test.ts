@@ -502,7 +502,7 @@ const NAMESPACES = [
 		name: "mobile.cloud_session",
 		messages: cloudSession,
 		context: cloudSessionContext,
-		expected: 81,
+		expected: 84, // +3 Cloud decision states: approval, response, unsupported here.
 	},
 	{
 		/* The shared date/time words (O3-a): inbox and Team Bridge day buckets,

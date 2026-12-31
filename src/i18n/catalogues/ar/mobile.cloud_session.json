@@ -79,5 +79,8 @@
 	"mobile.cloud_session.switcher.ready_subtitle": "جاهز · {speed}",
 	"mobile.cloud_session.spot.switched_notice": "تم التبديل إلى الأسرع بسعر {rate} في الساعة لأن سعة spot ممتلئة.",
 	"mobile.cloud_session.menu.rename": "إعادة تسمية المحادثة",
-	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
+	"mobile.cloud_session.wait.approval": "بانتظار الموافقة",
+	"mobile.cloud_session.wait.response": "مطلوب ردّ",
+	"mobile.cloud_session.wait.unsupported": "لا يمكنك الردّ على طلب السحابة هذا من هنا."
 }

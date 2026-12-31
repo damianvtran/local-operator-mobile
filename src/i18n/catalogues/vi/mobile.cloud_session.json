@@ -79,5 +79,8 @@
 	"mobile.cloud_session.switcher.ready_subtitle": "Sẵn sàng · {speed}",
 	"mobile.cloud_session.spot.switched_notice": "Đã chuyển sang Nhanh hơn với giá {rate} mỗi giờ vì dung lượng spot đã đầy.",
 	"mobile.cloud_session.menu.rename": "Đổi tên cuộc trò chuyện",
-	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
+	"mobile.cloud_session.wait.approval": "Đang chờ phê duyệt",
+	"mobile.cloud_session.wait.response": "Có yêu cầu phản hồi",
+	"mobile.cloud_session.wait.unsupported": "Bạn không thể phản hồi yêu cầu Cloud này tại đây."
 }

@@ -52,6 +52,31 @@ export {
 	resolveSpotSwitchedNoticeRate,
 } from "./cloud-spot-notice";
 
+/** Status only. Stop remains the composer's existing, capability-gated action. */
+export function CloudWaitNotice({
+	kind,
+}: {
+	kind: "approval" | "response" | "question";
+}) {
+	return (
+		<View
+			accessible
+			accessibilityLiveRegion="polite"
+			className="gap-1 px-2 py-1"
+			testID={SURFACE.cloudSessionWaiting}
+		>
+			<Text className="text-body-sm font-medium text-ink">
+				{kind === "approval"
+					? t("mobile.cloud_session.wait.approval")
+					: t("mobile.cloud_session.wait.response")}
+			</Text>
+			<Text className="text-body-sm text-ink-muted">
+				{t("mobile.cloud_session.wait.unsupported")}
+			</Text>
+		</View>
+	);
+}
+
 export function CloudSpotSwitchNotice({
 	rate,
 	onDismiss,

@@ -79,5 +79,8 @@
 	"mobile.cloud_session.switcher.ready_subtitle": "就绪 · {speed}",
 	"mobile.cloud_session.spot.switched_notice": "由于 spot 算力已满，已切换到更快（每小时 {rate}）。",
 	"mobile.cloud_session.menu.rename": "重命名对话",
-	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
+	"mobile.cloud_session.wait.approval": "等待批准",
+	"mobile.cloud_session.wait.response": "有请求需要回复",
+	"mobile.cloud_session.wait.unsupported": "无法在此处回应这项云端请求。"
 }

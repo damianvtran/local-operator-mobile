@@ -799,7 +799,7 @@ describe("the cached-frame gate is wired end to end (PR #246 R1)", () => {
 
 	it("a cached frame offers no pending approval card to answer", () => {
 		expect(flat(screen)).toContain(
-			"const pending = runtime.turnActionsReady ? blockingPending(projection?.pending ?? null, projection?.asks) : null;",
+			"const pending = !isCloudRoute && runtime.turnActionsReady ? blockingPending(projection?.pending ?? null, projection?.asks) : null;",
 		);
 		const runtime = readFileSync(
 			new URL("./use-session.ts", import.meta.url),

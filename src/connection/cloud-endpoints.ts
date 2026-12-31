@@ -27,6 +27,7 @@
 
 import { parsePayload, safeParsePayload } from "@/contracts/parse";
 import type { Payload } from "@/contracts/schemas";
+import { sessionProjectionSchema } from "@/contracts/schemas";
 import { cloudRefusalCopy } from "@/features/cloud-session/cloud-refusal";
 import { bareCloudSessionId } from "@/features/cloud-session/cloud-row-model";
 import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-list";
@@ -55,7 +56,9 @@ import {
 	openCloudByteStream,
 	RADIENT_CLOUD_ORIGIN,
 	RADIENT_CLOUD_PATH,
+	retainCloudSummary,
 } from "./cloud-client";
+import { CloudWait, cloudWaitKind } from "./cloud-wait";
 
 type StreamOptions = Parameters<RelayEndpoints["sessionStream"]>[1];
 type TranscriptEntry = Payload<"history">["entries"][number];
@@ -240,6 +243,15 @@ function entryText(raw: Record<string, unknown>): string {
 	return "";
 }
 
+const CLOUD_REQUEST_FIELDS = new Set([
+	"pending",
+	"pending_count",
+	"asks",
+	"asks_open",
+	"asks_truncated",
+	"ask_proof",
+	"location_prompt",
+]);
 const MESSAGE_ROLES = new Set(["user", "assistant", "system", "tool"]);
 
 /** Convert one server mirror row into a valid `transcriptEntry`, or `null`. */
@@ -472,6 +484,9 @@ export function createCloudEndpoints(
 	};
 
 	const lastSummary = new Map<string, CloudSessionSummary>();
+	// A foreground reopen may rebuild the stream. Retain only waiting counts on
+	// this grant-bound adapter; never put a request or proof in shared state.
+	const waits = new Map<string, CloudWait>();
 	const rememberSummary = (summary: CloudSessionSummary | null | undefined) => {
 		if (summary?.session_id) lastSummary.set(summary.session_id, summary);
 	};
@@ -598,6 +613,9 @@ export function createCloudEndpoints(
 		options: StreamOptions,
 	): RelayStream => {
 		let stopped = false;
+		const wait = waits.get(sessionId) ?? new CloudWait();
+		waits.set(sessionId, wait);
+		let liveFrames = 0;
 		let currentEpoch: string | null = null;
 		let lastEventVersion = 0;
 		let sessionSummary: CloudSessionSummary | null =
@@ -650,13 +668,20 @@ export function createCloudEndpoints(
 				transcriptHasOlder,
 			});
 			if (!extras) return { ...base, ...facts };
+			// A loose relay schema is not authority to forward arbitrary request fields
+			// (including secret questions and signing challenges) to the phone UI.
+			const display: Record<string, unknown> = {};
+			for (const key of Object.keys(sessionProjectionSchema.shape)) {
+				if (Object.hasOwn(extras, key) && !CLOUD_REQUEST_FIELDS.has(key))
+					display[key] = extras[key];
+			}
 			// Unwrap daemon projection onto the known-good baseline so partial
 			// gateway projections (messages-only) and full runner projections
 			// both validate, and `session_id` always names the cloud session.
 			const candidate = safeParsePayload("sessionProjection", {
 				...base,
 				...facts,
-				...extras,
+				...display,
 				session_id: sessionId,
 				version: base.version,
 				transcript: [...nextEntries],
@@ -694,29 +719,64 @@ export function createCloudEndpoints(
 
 		const emitProjection = (extras?: Record<string, unknown> | null) => {
 			if (stopped) return;
+			const projection = buildProjection(entries, extras);
+			const counts = wait.counts;
+			const kind = cloudWaitKind(counts);
+			const paused = kind === "approval" || kind === "response";
+			// A sparse clear must not resurrect a pre-decision tool and its clock.
+			if (paused) {
+				activity = undefined;
+				delete facts.activity_started_s;
+			}
 			options.onFrame({
 				kind: "projection",
-				data: buildProjection(entries, extras),
+				data: {
+					...projection,
+					...counts,
+					...(paused
+						? { activity: "", activity_started_s: null, streaming: false }
+						: {}),
+				},
 			});
 		};
 
+		// Summary reads race live frames, including unversioned ones. A sparse
+		// snapshot supersedes runner metadata, not a decision that it omitted.
+		let latestRead = 0;
+		const beginSummaryRead = () => {
+			const atFrame = liveFrames;
+			const order = wait.reserveRead();
+			latestRead = order;
+			return (result: PromiseSettledResult<CloudSessionSummary>) => {
+				if (
+					result.status !== "fulfilled" ||
+					result.value.session_id !== bareSessionKey
+				)
+					return;
+				const row = result.value;
+				wait.observe(row, order);
+				if (atFrame !== liveFrames || order !== latestRead) return;
+				observeRunner(row);
+				sessionSummary = retainCloudSummary(row);
+				lastSummary.set(sessionId, sessionSummary);
+			};
+		};
 		const runResync = async () => {
 			if (stopped || resyncRunning) return;
+			const applySummary = beginSummaryRead();
 			resyncRunning = true;
 			try {
 				const [summaryRes, historyRes] = await Promise.allSettled([
-					client.getSession(sessionId, { signal: resyncController.signal }),
-					client.history(sessionId, {
+					client.getSession(bareSessionKey, {
+						signal: resyncController.signal,
+					}),
+					client.history(bareSessionKey, {
 						limit: options.tail ?? 100,
 						signal: resyncController.signal,
 					}),
 				]);
 				if (stopped) return;
-				if (summaryRes.status === "fulfilled") {
-					observeRunner(summaryRes.value);
-					sessionSummary = summaryRes.value;
-					rememberSummary(sessionSummary);
-				}
+				applySummary(summaryRes);
 				if (historyRes.status === "fulfilled") {
 					const fetched = normalizeCloudHistory(
 						historyRes.value.entries,
@@ -770,6 +830,7 @@ export function createCloudEndpoints(
 					: null) ??
 				body;
 			observeRunner(payload);
+			wait.observe(payload);
 			entries = mergeRawMessages(
 				[
 					payload.transcript,
@@ -845,8 +906,20 @@ export function createCloudEndpoints(
 					? "projection"
 					: "");
 			if (!kind || kind === "heartbeat") return;
+			for (const nested of [body.session, body.projection, body.data]) {
+				const id = asRecord(nested)?.session_id;
+				if (typeof id === "string" && id !== bareSessionKey) return;
+			}
 
 			if (kind === "snapshot") {
+				if (
+					currentEpoch !== null &&
+					body.epoch === currentEpoch &&
+					typeof body.version === "number" &&
+					body.version <= lastEventVersion
+				)
+					return;
+				liveFrames++;
 				// New stream epochs have no proof of runner continuity until a
 				// fresh projection arrives. Never reuse the previous runner's facts.
 				if (currentEpoch !== null && currentEpoch !== body.epoch) {
@@ -865,6 +938,7 @@ export function createCloudEndpoints(
 						? body.version
 						: 1;
 				const sum = asRecord(body.session);
+				wait.observe({ ...sum, ...body, ...asRecord(body.projection) });
 				if (sum) {
 					observeRunner(sum);
 					sessionSummary = normalizeSummaryLoose(
@@ -911,7 +985,14 @@ export function createCloudEndpoints(
 				lastEventVersion = eventVersion;
 			}
 
+			liveFrames++;
 			switch (kind) {
+				case "approval_request":
+					// Some stream producers send only this signal, not a full projection.
+					// No request body or request id is needed to display the wait.
+					wait.observe({ ...body, pending: "approval" });
+					emitProjection();
+					break;
 				case "projection": {
 					applyProjectionBody(body);
 					if (gap) scheduleResync();
@@ -921,6 +1002,7 @@ export function createCloudEndpoints(
 					// Apply embedded messages immediately when present, and always
 					// reconcile via coalesced summary+history refetch (never dropped).
 					const payload = asRecord(body.projection) ?? body;
+					wait.observe({ ...payload, ...asRecord(payload.meta) });
 					entries = mergeRawMessages(
 						[
 							payload.messages,
@@ -983,6 +1065,7 @@ export function createCloudEndpoints(
 					break;
 				}
 				case "turn_status": {
+					wait.observe(body);
 					if (typeof body.streaming === "boolean") streaming = body.streaming;
 					else if (typeof body.turn_running === "boolean")
 						streaming = body.turn_running;
@@ -1005,6 +1088,7 @@ export function createCloudEndpoints(
 				}
 				case "session_status": {
 					const sum = asRecord(body.session);
+					wait.observe({ ...sum, ...body });
 					const patch: Record<string, unknown> = { ...(sessionSummary ?? {}) };
 					if (sum) Object.assign(patch, sum);
 					for (const field of [
@@ -1042,7 +1126,7 @@ export function createCloudEndpoints(
 					break;
 				}
 				default:
-					// billing_warning / approval_request / queue_changed / restore_status
+					// billing_warning / queue_changed / restore_status
 					// are non-fatal to the transcript projection.
 					break;
 			}
@@ -1140,6 +1224,7 @@ export function createCloudEndpoints(
 		// Also read initial summary + history so the transcript paints immediately
 		// even before the gateway snapshot arrives (or when proxying deltas only).
 		void (async () => {
+			const applySummary = beginSummaryRead();
 			const [summaryRes, historyRes] = await Promise.allSettled([
 				client.getSession(bareSessionKey, { signal: abortInitial.signal }),
 				client.history(bareSessionKey, {
@@ -1148,13 +1233,7 @@ export function createCloudEndpoints(
 				}),
 			]);
 			if (stopped) return;
-			if (summaryRes.status === "fulfilled") {
-				lastSummary.set(sessionId, summaryRes.value);
-				if (!sessionSummary) {
-					observeRunner(summaryRes.value);
-					sessionSummary = summaryRes.value;
-				}
-			}
+			applySummary(summaryRes);
 			if (historyRes.status === "fulfilled") {
 				transcriptHasOlder = historyRes.value.has_more;
 				recordHistoryCursorPage(
@@ -1432,7 +1511,7 @@ function normalizeSummaryLoose(
 	fallbackId: string,
 ): CloudSessionSummary {
 	const obj = raw ?? {};
-	return {
+	return retainCloudSummary({
 		...obj,
 		session_id:
 			typeof obj.session_id === "string" ? obj.session_id : fallbackId,
@@ -1440,7 +1519,7 @@ function normalizeSummaryLoose(
 		compute_mode: obj.compute_mode === "cheap" ? "cheap" : "fast",
 		status: typeof obj.status === "string" ? obj.status : "provisioning",
 		pinned: obj.pinned === true,
-	} as CloudSessionSummary;
+	} as CloudSessionSummary);
 }
 
 /** Direct byte-stream helper re-exported for incremental-header tests. */

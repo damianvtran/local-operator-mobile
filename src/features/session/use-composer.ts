@@ -363,6 +363,9 @@ export const useComposer = (input: {
 	const beforeSend = input.beforeSend;
 	const onSendFailed = input.onSendFailed;
 	const endpoints = cloud && !delivery ? null : source.endpoints;
+	// No Cloud decision endpoint or signing challenge is implemented. Even a
+	// stale or programmatic callback must not start a local authority flow.
+	const decisionEndpoints = cloud ? null : endpoints;
 	const authorization = useSyncExternalStore(
 		subscribeStartupAuthorization,
 		getStartupAuthorization,
@@ -1792,12 +1795,12 @@ export const useComposer = (input: {
 	const answerApproval = useCallback(
 		(requestId: string, approved: boolean, remember: boolean) => {
 			void (async () => {
-				if (endpoints === null || canActOnVisit?.() === false) return;
+				if (decisionEndpoints === null || canActOnVisit?.() === false) return;
 				setSending(true);
 				setError(null);
 				try {
 					await submitApprovalAnswer({
-						endpoints,
+						endpoints: decisionEndpoints,
 						sessionId,
 						requestId,
 						approved,
@@ -1826,17 +1829,17 @@ export const useComposer = (input: {
 				}
 			})();
 		},
-		[endpoints, sessionId, canActOnVisit, setError],
+		[decisionEndpoints, sessionId, canActOnVisit, setError],
 	);
 
 	const answerAsk = useCallback(
 		(requestId: string, value: string, questionIndex: number) => {
 			void (async () => {
-				if (endpoints === null || canActOnVisit?.() === false) return;
+				if (decisionEndpoints === null || canActOnVisit?.() === false) return;
 				setSending(true);
 				setError(null);
 				try {
-					await endpoints.command(sessionId, {
+					await decisionEndpoints.command(sessionId, {
 						op: "ask_answer",
 						request_id: requestId,
 						value,
@@ -1853,7 +1856,7 @@ export const useComposer = (input: {
 				}
 			})();
 		},
-		[endpoints, sessionId, canActOnVisit, setError],
+		[decisionEndpoints, sessionId, canActOnVisit, setError],
 	);
 
 	// setImages targets the latest editor via a ref. A late camera result must

@@ -79,5 +79,8 @@
 	"mobile.cloud_session.switcher.ready_subtitle": "Prêt · {speed}",
 	"mobile.cloud_session.spot.switched_notice": "Bascule sur Plus rapide à {rate} par heure, car la capacité spot est complète.",
 	"mobile.cloud_session.menu.rename": "Renommer la conversation",
-	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo"
+	"mobile.cloud_session.workspace.repo_placeholder": "owner/repo",
+	"mobile.cloud_session.wait.approval": "En attente d’approbation",
+	"mobile.cloud_session.wait.response": "Réponse demandée",
+	"mobile.cloud_session.wait.unsupported": "Vous ne pouvez pas répondre à cette demande Cloud ici."
 }

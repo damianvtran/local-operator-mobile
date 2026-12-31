@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { normalizeCloudStatus } from "@/connection/cloud-endpoints";
+import { cloudWaitKind } from "@/connection/cloud-wait";
 import type { PendingAsk, PromptImage, SessionSummary } from "@/contracts";
 import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { HeaderAgentAvatar } from "@/features/agent-avatar/agent-avatar-view";
@@ -36,6 +37,7 @@ import {
 import {
 	CloudSessionBanner,
 	CloudSpotSwitchNotice,
+	CloudWaitNotice,
 } from "@/features/cloud-session/cloud-session-banner";
 import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-list";
 import { resolveSpotSwitchedNoticeRate } from "@/features/cloud-session/cloud-spot-notice";
@@ -418,7 +420,12 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	const cloudPhase = isCloudRoute
 		? normalizeCloudStatus(spotSessionRow?.status ?? "")
 		: "";
-	const inlineStart = cloudPhase === "provisioning";
+	// A pending Cloud turn can still be interrupted. It is not executing
+	// a tool, and must never enter the paired computer's approval workflow.
+	const cloudWait =
+		delivery && runtime.projection ? cloudWaitKind(runtime.projection) : null;
+	const blockedOnCloud = cloudWait === "approval" || cloudWait === "response";
+	const inlineStart = !blockedOnCloud && cloudPhase === "provisioning";
 	// Every control and VoiceOver announcement reads the same verdict.
 	const health = headerHealth(runtime.projection, runtime.link, isCloudRoute);
 	const ended = health === "ended";
@@ -540,8 +547,10 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 			listRow?.owner_device ?? owner,
 		]),
 		runtime.entries,
-		blockingPending(runtime.projection?.pending, runtime.projection?.asks) !==
-			null || outstandingAsks(runtime.projection?.asks).length > 0,
+		cloudWait !== null ||
+			blockingPending(runtime.projection?.pending, runtime.projection?.asks) !==
+				null ||
+			outstandingAsks(runtime.projection?.asks).length > 0,
 	);
 	const reply = replies.editor;
 	const runSettingsVisit = useRef({ sessionId, token: {} });
@@ -568,7 +577,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 		onSendFailed: storedModel.sendFailed,
 		sessionId,
 		source: runtime.source,
-		streaming: runtime.streaming,
+		streaming: runtime.streaming || blockedOnCloud,
 		focused,
 		/* A warm-cache frame is a picture, not a conversation: no send until the
 		 *  first live frame replaces it (PR #246 R1). */
@@ -1010,9 +1019,10 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	 *  same ask twice and collect a second answer. Approvals are unaffected. */
 	/* A saved or retained approval may already be answered on the desktop.
 	 * Wait for this visit's accepted projection before offering a decision. */
-	const pending = runtime.turnActionsReady
-		? blockingPending(projection?.pending ?? null, projection?.asks)
-		: null;
+	const pending =
+		!isCloudRoute && runtime.turnActionsReady
+			? blockingPending(projection?.pending ?? null, projection?.asks)
+			: null;
 
 	/* The one error line the composer paints (a blocking ask suppresses it; then
 	 * the composer's own error, a failed team switch, a refused model/effort
@@ -1551,7 +1561,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	 *  session included — which wears plain "Thinking" with no label swap, operator
 	 *  2026-12-25). Who asks, and when, is `sessionLiveBar`. */
 	const liveBarStartedS = working?.startedS ?? null;
-	const noDecisionPending = pendingViewProps === null;
+	const noDecisionPending = pendingViewProps === null && !blockedOnCloud;
 	/* Bridge the send's healthy echo to its projected user row until `streaming`
 	 * carries the turn. React's render-time state adjustment (never an effect)
 	 * applies it before paint, so `LiveTurnBar` never unmounts for a frame; the
@@ -2356,6 +2366,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 								rate={spotNoticeDismissed ? null : spotSwitchRate}
 								onDismiss={() => setDismissedSpotScope(spotNoticeScope)}
 							/>
+							{cloudWait ? <CloudWaitNotice kind={cloudWait} /> : null}
 							{cloudStatus}
 						</>
 					) : null}
