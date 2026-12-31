@@ -369,15 +369,14 @@ export const cloudCapacitySchema = z.looseObject({
 });
 export type CloudCapacity = z.infer<typeof cloudCapacitySchema>;
 
-const looseCostSchema = z
-	.looseObject({
-		basis: z.string().optional(),
-		amount_usd: z.number().optional(),
-		allowance_discount_usd: z.number().optional(),
-		uncollected_usd: z.number().optional(),
-		pool: z.string().optional(),
-	})
-	.nullish();
+const cloudCostFields = {
+	basis: z.string().optional(),
+	amount_usd: z.number().optional(),
+	allowance_discount_usd: z.number().optional(),
+	uncollected_usd: z.number().optional(),
+	pool: z.string().optional(),
+};
+const looseCostSchema = z.looseObject(cloudCostFields).nullish();
 
 /**
  * Server timestamps are accepted as epoch seconds/ms numbers or RFC3339 strings
@@ -412,6 +411,43 @@ export const cloudSessionSummarySchema = z.looseObject({
 	pending: z.string().nullable().optional(),
 });
 export type CloudSessionSummary = z.infer<typeof cloudSessionSummarySchema>;
+
+// GET detail, stream snapshots and status patches are open wire objects. A
+// sidebar row is not: retain display/lifecycle data only, including inside
+// model and cost, and never retain a request, challenge or decision proof.
+const retainedSummary = z.object({
+	...cloudSessionSummarySchema.omit({ pending: true }).shape,
+	model: z
+		.union([
+			z.string(),
+			z.object({
+				name: z.string().optional(),
+				id: z.string().optional(),
+				selector: z.string().optional(),
+			}),
+		])
+		.nullish()
+		.catch(undefined),
+	cost: z.object(cloudCostFields).nullish().catch(undefined),
+	effort: z.string().optional().catch(undefined),
+	active_generation: z.number().optional().catch(undefined),
+	price_usd_per_hour: z.string().nullish().catch(undefined),
+});
+export function retainCloudSummary(
+	row: CloudSessionSummary,
+): CloudSessionSummary {
+	const parsed = retainedSummary.safeParse(row);
+	if (parsed.success) return parsed.data;
+	// Partial SSE rows may have ill-typed optional fields. Never fall back to
+	// copying the raw object or refusing the whole projection.
+	return {
+		session_id: row.session_id,
+		title: row.title,
+		compute_mode: row.compute_mode,
+		status: row.status,
+		pinned: row.pinned,
+	};
+}
 
 /** Converts server timestamps to epoch SECONDS (the mobile list's unit). */
 export function cloudEpochSeconds(value: unknown): number {
@@ -1230,7 +1266,10 @@ export function createCloudClient(deps: CloudClientDeps) {
 			);
 			const record = asRecord(result);
 			const row = record && "session" in record ? record.session : result;
-			return parseWith(cloudSessionSummarySchema, row);
+			const summary = parseWith(cloudSessionSummarySchema, row);
+			if (summary.session_id !== bareCloudPathId(sessionId))
+				throw new CloudError({ kind: "malformed" });
+			return summary;
 		},
 
 		/**

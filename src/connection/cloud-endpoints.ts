@@ -56,6 +56,7 @@ import {
 	openCloudByteStream,
 	RADIENT_CLOUD_ORIGIN,
 	RADIENT_CLOUD_PATH,
+	retainCloudSummary,
 } from "./cloud-client";
 import { CloudWait, cloudWaitKind } from "./cloud-wait";
 
@@ -614,7 +615,7 @@ export function createCloudEndpoints(
 		let stopped = false;
 		const wait = waits.get(sessionId) ?? new CloudWait();
 		waits.set(sessionId, wait);
-		let receivedLiveFrame = false;
+		let liveFrames = 0;
 		let currentEpoch: string | null = null;
 		let lastEventVersion = 0;
 		let sessionSummary: CloudSessionSummary | null =
@@ -739,30 +740,43 @@ export function createCloudEndpoints(
 			});
 		};
 
+		// Summary reads race live frames, including unversioned ones. A sparse
+		// snapshot supersedes runner metadata, not a decision that it omitted.
+		let latestRead = 0;
+		const beginSummaryRead = () => {
+			const atFrame = liveFrames;
+			const order = wait.reserveRead();
+			latestRead = order;
+			return (result: PromiseSettledResult<CloudSessionSummary>) => {
+				if (
+					result.status !== "fulfilled" ||
+					result.value.session_id !== bareSessionKey
+				)
+					return;
+				const row = result.value;
+				wait.observe(row, order);
+				if (atFrame !== liveFrames || order !== latestRead) return;
+				observeRunner(row);
+				sessionSummary = retainCloudSummary(row);
+				lastSummary.set(sessionId, sessionSummary);
+			};
+		};
 		const runResync = async () => {
 			if (stopped || resyncRunning) return;
-			const versionAtRead = lastEventVersion;
-			const epochAtRead = currentEpoch;
+			const applySummary = beginSummaryRead();
 			resyncRunning = true;
 			try {
 				const [summaryRes, historyRes] = await Promise.allSettled([
-					client.getSession(sessionId, { signal: resyncController.signal }),
-					client.history(sessionId, {
+					client.getSession(bareSessionKey, {
+						signal: resyncController.signal,
+					}),
+					client.history(bareSessionKey, {
 						limit: options.tail ?? 100,
 						signal: resyncController.signal,
 					}),
 				]);
 				if (stopped) return;
-				if (
-					summaryRes.status === "fulfilled" &&
-					lastEventVersion === versionAtRead &&
-					currentEpoch === epochAtRead
-				) {
-					observeRunner(summaryRes.value);
-					wait.observe(summaryRes.value);
-					sessionSummary = summaryRes.value;
-					rememberSummary(sessionSummary);
-				}
+				applySummary(summaryRes);
 				if (historyRes.status === "fulfilled") {
 					const fetched = normalizeCloudHistory(
 						historyRes.value.entries,
@@ -905,7 +919,7 @@ export function createCloudEndpoints(
 					body.version <= lastEventVersion
 				)
 					return;
-				receivedLiveFrame = true;
+				liveFrames++;
 				// New stream epochs have no proof of runner continuity until a
 				// fresh projection arrives. Never reuse the previous runner's facts.
 				if (currentEpoch !== null && currentEpoch !== body.epoch) {
@@ -971,7 +985,7 @@ export function createCloudEndpoints(
 				lastEventVersion = eventVersion;
 			}
 
-			receivedLiveFrame = true;
+			liveFrames++;
 			switch (kind) {
 				case "approval_request":
 					// Some stream producers send only this signal, not a full projection.
@@ -1210,6 +1224,7 @@ export function createCloudEndpoints(
 		// Also read initial summary + history so the transcript paints immediately
 		// even before the gateway snapshot arrives (or when proxying deltas only).
 		void (async () => {
+			const applySummary = beginSummaryRead();
 			const [summaryRes, historyRes] = await Promise.allSettled([
 				client.getSession(bareSessionKey, { signal: abortInitial.signal }),
 				client.history(bareSessionKey, {
@@ -1218,14 +1233,7 @@ export function createCloudEndpoints(
 				}),
 			]);
 			if (stopped) return;
-			if (summaryRes.status === "fulfilled" && !receivedLiveFrame) {
-				wait.observe(summaryRes.value);
-				lastSummary.set(sessionId, summaryRes.value);
-				if (!sessionSummary) {
-					observeRunner(summaryRes.value);
-					sessionSummary = summaryRes.value;
-				}
-			}
+			applySummary(summaryRes);
 			if (historyRes.status === "fulfilled") {
 				transcriptHasOlder = historyRes.value.has_more;
 				recordHistoryCursorPage(
@@ -1503,19 +1511,15 @@ function normalizeSummaryLoose(
 	fallbackId: string,
 ): CloudSessionSummary {
 	const obj = raw ?? {};
-	// session_status is also copied into the account list. Never copy
-	// request bodies (in particular, secret questions) into that store.
-	const summary = { ...obj };
-	for (const key of CLOUD_REQUEST_FIELDS) delete summary[key];
-	return {
-		...summary,
+	return retainCloudSummary({
+		...obj,
 		session_id:
 			typeof obj.session_id === "string" ? obj.session_id : fallbackId,
 		title: typeof obj.title === "string" ? obj.title : "",
 		compute_mode: obj.compute_mode === "cheap" ? "cheap" : "fast",
 		status: typeof obj.status === "string" ? obj.status : "provisioning",
 		pinned: obj.pinned === true,
-	} as CloudSessionSummary;
+	} as CloudSessionSummary);
 }
 
 /** Direct byte-stream helper re-exported for incremental-header tests. */
