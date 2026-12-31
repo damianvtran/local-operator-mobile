@@ -204,6 +204,136 @@ function detail(item: RequestItem) {
 	};
 }
 
+// v1.1 GET /requests/{id}?attempt_id=…: a removed item may leave only
+// a terminal identity. It is not a local payload or a fresh action offer.
+describe("terminal Cloud request detail", () => {
+	const cases = [
+		{ name: "day_one_answer", source: ask, input: decision(), ack: receipt },
+		{
+			name: "deny",
+			source: gate,
+			input: { action: "deny" },
+			ack: {
+				id: gate.id,
+				action: "deny",
+				status: "settled",
+				revision: "g5",
+				state: "denied",
+			},
+		},
+		{
+			name: "timed_out_dismiss",
+			source: lapsed,
+			input: { action: "ask_dismiss" },
+			ack: {
+				id: lapsed.id,
+				action: "ask_dismiss",
+				status: "settled",
+				revision: "q7",
+				state: "dismissed",
+			},
+		},
+	] as const;
+	function terminal(index: 0 | 1 | 2, attempt_id: string) {
+		const { source, ack } = cases[index];
+		return {
+			...detail(ask),
+			set_revision: "s31",
+			trust_revision: null,
+			item: {
+				id: source.id,
+				kind: source.kind,
+				origin: source.origin,
+				state: ack.state,
+				revision: ack.revision,
+				detail_complete: false,
+				actions: [],
+			},
+			receipt: { ...ack, attempt_id },
+		};
+	}
+	async function lost(
+		index: 0 | 1 | 2,
+		change?: (body: ReturnType<typeof terminal>) => unknown,
+	) {
+		const { source, input } = cases[index];
+		const pending = Promise.withResolvers<unknown>();
+		const { client, item, send } = connect([
+			new CloudError({ kind: "transport" }),
+			pending.promise,
+			{ ...page, total: 0, pending_count: 0, asks_open: 0, items: [] },
+		]);
+		client.observe({ requests: { ...page, total: 1, items: [source] } });
+		const posted = client.submit(item(0), input);
+		const id = client.snapshot().outcome?.attempt.attempt_id;
+		if (!id) throw new Error("Missing attempt");
+		const body = terminal(index, id);
+		pending.resolve(change ? change(body) : body);
+		await posted;
+		expect(send.mock.calls.map(([verb]) => verb)).toEqual([
+			"POST",
+			"GET",
+			"GET",
+		]);
+		expect(send.mock.calls[1]?.[2].query).toEqual({ attempt_id: id });
+		expect(client.snapshot().set?.items).toEqual([]);
+		expect(client.snapshot().outcome?.result).toEqual(
+			change ? "unconfirmed" : body.receipt,
+		);
+		return body;
+	}
+	it.each([0, 1, 2] as const)(
+		"reconciles terminal vector %i only on the receipt path",
+		async (index) => {
+			const body = await lost(index);
+			expect(
+				requestSetSchema.safeParse({ ...page, items: [body.item] }).success,
+			).toBe(false);
+			const api = cloudRequestApi(async () => ({ status: 200, result: body }));
+			expect(
+				await api.detail(sid, body.item.id, new AbortController().signal),
+			).toBeNull();
+		},
+	);
+	it("rejects mismatched or unsupported tombstones without resubmission", async () => {
+		await lost(0, (b) => ({ ...b, receipt: undefined }));
+		await lost(0, (b) => ({
+			...b,
+			receipt: { ...b.receipt, attempt_id: receipt.attempt_id },
+		}));
+		await lost(0, (b) => ({
+			...b,
+			receipt: { ...b.receipt, id: "r_another" },
+		}));
+		await lost(0, (b) => ({ ...b, generation: 4 }));
+		await lost(1, (b) => ({ ...b, item: { ...b.item, state: "pending" } }));
+		for (const patch of [
+			{ state: "open" },
+			{ actions: [{ action: "ask_respond", proof: "none" }] },
+			{ revision: "q4" },
+			{ state: "declined" },
+			{ ask: { status: "answered" } },
+			{ kind: "approval" },
+			{ origin: "other" },
+			{ binding: "still-active" },
+			{ id: "r_another" },
+		])
+			await lost(0, (b) => ({ ...b, item: { ...b.item, ...patch } }));
+		for (const patch of [
+			{ status: "accepted" },
+			{ answer_proof: undefined },
+			{ action: "ask_revise" },
+		])
+			await lost(0, (b) => ({ ...b, receipt: { ...b.receipt, ...patch } }));
+		await lost(0, (b) => ({ ...b, session_id: "foreign" }));
+		await lost(0, (b) => ({
+			...b,
+			item: { ...b.item, state: "open" },
+			receipt: { ...b.receipt, state: "open" },
+		}));
+	});
+});
+
 describe("Cloud request projection and gesture binding", () => {
 	it("rejects ambiguous JSON, foreign IDs, mixed records and false claims of consent", () => {
 		expect(parseRequestJson(JSON.stringify(page))).toEqual(page);

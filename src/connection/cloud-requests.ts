@@ -440,11 +440,37 @@ export function confirmedReceipt(
 	return r;
 }
 
-export const requestDetailSchema = z.strictObject({
+const fullDetailSchema = z.strictObject({
 	...identity,
 	item: itemSchema,
 	receipt: z.unknown().optional(),
 });
+// After a lost ACK the owner may no longer have a full row. Never let
+// this exception relax list, stream, or plain detail/form validation.
+const terminalDetailSchema = z
+	.strictObject({
+		...identity,
+		item: z.strictObject({
+			...itemFields,
+			origin: z.literal("self"),
+			detail_complete: z.literal(false),
+			actions: z.tuple([]),
+		}),
+		receipt: receiptSchema,
+	})
+	.refine(
+		({ item, receipt }) =>
+			receipt.status === "settled" &&
+			item.id === receipt.id &&
+			item.revision === receipt.revision &&
+			item.state === receipt.state &&
+			Object.hasOwn(resultingStates, receipt.action) &&
+			resultingStates[receipt.action as RequestAction].includes(item.state),
+	);
+export const requestDetailSchema = z.union([
+	fullDetailSchema,
+	terminalDetailSchema,
+]);
 
 /** The transport accepts no arbitrary path or op from an answer form. Its
  * request mode is bare JSON with no replay, including after a 401. */
@@ -492,13 +518,37 @@ export function cloudRequestApi(
 				signal,
 				query: { attempt_id },
 			});
-			const detail = requestDetailSchema.safeParse(res.result);
-			return res.status === 200 &&
-				detail.success &&
-				detail.data.session_id === sid &&
-				detail.data.item.id === id
-				? detail.data
-				: null;
+			const detail = (
+				attempt_id ? requestDetailSchema : fullDetailSchema
+			).safeParse(res.result);
+			if (
+				res.status !== 200 ||
+				!detail.success ||
+				detail.data.session_id !== sid ||
+				detail.data.item.id !== id
+			)
+				return null;
+			const { item, receipt } = detail.data;
+			if (attempt_id && receipt !== undefined) {
+				// All first-slice actions are owner-only and uniquely determine their
+				// class. A full current row can be newer than the matching receipt.
+				const ack = receiptSchema.safeParse(receipt).data;
+				if (
+					!ack ||
+					ack.attempt_id !== attempt_id ||
+					ack.id !== id ||
+					item.origin !== "self"
+				)
+					return null;
+				const kind =
+					ack.action === "deny"
+						? "approval"
+						: ack.action === "ask_answer"
+							? "blocking_ask"
+							: "ask";
+				if (item.kind !== kind) return null;
+			}
+			return detail.data;
 		},
 		async answer(
 			set: RequestSet,
