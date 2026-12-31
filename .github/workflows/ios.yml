@@ -106,6 +106,13 @@ env:
   # fastlane reports anonymous usage from every invocation; the signed-archive job
   # here runs lanes through it. Inert for the simulator-only jobs.
   FASTLANE_OPT_OUT_USAGE: "1"
+  # Both iOS jobs build Release configurations: pull Release precompiled Expo
+  # XCFrameworks directly instead of swapping from Debug at build time, and wire
+  # ccache into React Native's CocoaPods post-install hook.
+  EXPO_PRECOMPILED_FLAVOR: release
+  USE_CCACHE: "1"
+  CCACHE_MAXSIZE: 1G
+  CCACHE_SLOPPINESS: clang_index_store,file_stat_matches,include_file_ctime,include_file_mtime,ivfsoverlay,pch_defines,modules,system_headers,time_macros
 
 jobs:
   signin-app-proof:
@@ -196,28 +203,24 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - uses: actions/setup-java@v6
-        id: setup_java
-        # Expo's Android config is evaluated by `expo prebuild` even for an
-        # `--platform ios` run, and the Java toolchain keeps that path from
-        # depending on whatever JDK the image happens to default to.
-        # A distribution metadata API can be temporarily unavailable (Adoptium
-        # was offline on 2026-12-24); in that case fall through to the JDK 17
-        # this macOS image already carries rather than fail every native job.
-        continue-on-error: true
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Use the image's JDK 17 if Temurin cannot be resolved
-        if: steps.setup_java.outcome == 'failure'
+      - name: Install ccache
         run: |
           set -euo pipefail
-          jdk="$(/usr/libexec/java_home -v 17)"
-          test -x "$jdk/bin/java"
-          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
-          echo "$jdk/bin" >> "$GITHUB_PATH"
-          "$jdk/bin/java" -version
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Cache iOS native build artifacts (ccache, Xcode CAS, ReactNative, CocoaPods)
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/ccache
+            ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ~/Library/Caches/ReactNative
+            ~/Library/Caches/CocoaPods
+          key: ios-sim-build-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          restore-keys: |
+            ios-sim-build-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -262,11 +265,19 @@ jobs:
         # Podfile.lock did not change.
         run: cd ios && pod install
 
-      - name: Resolve the simulator
+      - name: Resolve the simulator and start booting in parallel with the build
         id: simulator
         env:
           DEVICE: ${{ env.IOS_SIMULATOR_DEVICE }}
-        run: node scripts/ci/ios-simulator.ts --prefer "$DEVICE"
+        run: |
+          set -euo pipefail
+          node scripts/ci/ios-simulator.ts --prefer "$DEVICE"
+          # Overlap cold simulator boot with xcodebuild below; the boot step
+          # waits for bootstatus -b once compilation completes.
+          udid=$(sed -n 's/^udid=//p' "$GITHUB_OUTPUT" | tail -1)
+          if [ -n "$udid" ]; then
+            xcrun simctl boot "$udid" || true
+          fi
 
       - name: Resolve the workspace and scheme
         id: project
@@ -281,6 +292,9 @@ jobs:
         # `CODE_SIGNING_ALLOWED=NO` is what lets this run with ZERO secrets. It
         # is not a way of ignoring a signing problem: a simulator build genuinely
         # has no signing step, and the signed path is the `internal` job.
+        # `ONLY_ACTIVE_ARCH=YES` stops compiling x86_64 on Apple Silicon runners,
+        # `DEBUG_INFORMATION_FORMAT=dwarf` skips unused simulator dsymutil, and
+        # Xcode 26 compilation caching + ccache persist compiled outputs across runs.
         run: |
           set -euo pipefail
           xcodebuild \
@@ -290,7 +304,14 @@ jobs:
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=YES \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/DerivedData/CompilationCache.noindex" \
+            SWIFT_ENABLE_PREFIX_MAPPING=YES \
+            CLANG_ENABLE_PREFIX_MAPPING=YES \
             build
+          ccache -s || true
 
       - name: Assert the built Info.plist carries the local-network configuration
         # THE BUILT PRODUCT, NOT THE SOURCE PLIST. `plutil` reads the plist INSIDE
@@ -779,23 +800,25 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - uses: actions/setup-java@v6
-        id: setup_java
-        # Same outage fallback as the simulator job above.
-        continue-on-error: true
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Use the image's JDK 17 if Temurin cannot be resolved
-        if: steps.setup_java.outcome == 'failure'
+      - name: Install ccache
         run: |
           set -euo pipefail
-          jdk="$(/usr/libexec/java_home -v 17)"
-          test -x "$jdk/bin/java"
-          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
-          echo "$jdk/bin" >> "$GITHUB_PATH"
-          "$jdk/bin/java" -version
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Cache iOS signed build artifacts (ccache, Xcode CAS, ReactNative, CocoaPods)
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/ccache
+            ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ~/Library/Caches/ReactNative
+            ~/Library/Caches/CocoaPods
+          key: ios-ipa-build-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          restore-keys: |
+            ios-ipa-build-
+            ios-sim-build-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

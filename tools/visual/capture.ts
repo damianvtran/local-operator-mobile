@@ -35,9 +35,21 @@
  */
 
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { cellUrl } from "../audit/audit.ts";
+import {
+	AUDIT_PROBES_FILENAME,
+	type CapturedAuditProbe,
+	cellUrl,
+	extractAtRest,
+} from "../audit/audit.ts";
+import type { AuditState } from "../audit/checks.ts";
+import {
+	EXTRACT_PROBE,
+	flattenAxTree,
+	SPACING_REST_PROBE,
+} from "../audit/probe.ts";
 import {
 	type Affordance,
 	type AffordanceOutcome,
@@ -46,8 +58,7 @@ import {
 	waitForTestID,
 } from "../lib/affordance.ts";
 import { bool, csv, num, parseArgs, str } from "../lib/args.ts";
-import type { CdpPage } from "../lib/cdp.ts";
-import { sleep } from "../lib/cdp.ts";
+import { type CdpPage, sleep } from "../lib/cdp.ts";
 import { launchBoundMs, launchChrome } from "../lib/chrome.ts";
 import { applySafeAreaInsets, freshPage, withDeadline } from "../lib/page.ts";
 import {
@@ -63,7 +74,7 @@ import {
 } from "../lib/readiness.ts";
 import { releaseScenarioClaim, selectScenario } from "../lib/relay.ts";
 import { serveDir } from "../lib/static-server.ts";
-import { DEFAULT_PASSWORD } from "../mock-relay/relay.ts";
+import { createRelay, DEFAULT_PASSWORD } from "../mock-relay/relay.ts";
 import { renderGallery } from "./gallery.ts";
 import { findIdenticalFrames } from "./identical-states.ts";
 import { runInboxReturnFlow } from "./inbox-return-flow.ts";
@@ -440,6 +451,7 @@ async function captureCell(
 		settleMs,
 		relayReach,
 		seed,
+		captureAuditProbes = false,
 	}: {
 		baseUrl: string;
 		state: RelayStateReply | null;
@@ -453,8 +465,10 @@ async function captureCell(
 			password: string | null;
 			name?: string | null;
 		};
+		/** Also extract SPACING_REST_PROBE + EXTRACT_PROBE + AX tree on the settled page. */
+		captureAuditProbes?: boolean;
 	},
-): Promise<CaptureRecord> {
+): Promise<{ record: CaptureRecord; auditProbe?: CapturedAuditProbe }> {
 	const { deviceSpec: device, scaleSpec } = cell;
 	const query = new URLSearchParams({
 		"lo-theme": cell.theme,
@@ -524,8 +538,7 @@ async function captureCell(
 			{ name: "prefers-reduced-motion", value: "no-preference" },
 		],
 	});
-	const insets = await applySafeAreaInsets(page, device);
-	void insets;
+	const insetsOverride = await applySafeAreaInsets(page, device);
 
 	// A web build has no single "rendered" event, so the boot budget is a wait on
 	// time — the thing §"Wait on the event" warns about. It is bounded and it is
@@ -788,6 +801,45 @@ async function captureCell(
 	const contentDigest = reading.content;
 	const readinessProblems = issues.map((issue) => issue.message);
 
+	let auditProbe: CapturedAuditProbe | undefined;
+	if (captureAuditProbes) {
+		await page.send("Accessibility.enable");
+		const rest = await extractAtRest({
+			fingerprint: () => page.evaluate(SPACING_REST_PROBE),
+			extract: () => page.evaluate(EXTRACT_PROBE),
+		});
+		const probeReply =
+			typeof rest.reply === "object" &&
+			rest.reply !== null &&
+			!Array.isArray(rest.reply)
+				? (rest.reply as AuditState)
+				: null;
+		if (probeReply !== null) {
+			const axTree = await page.send("Accessibility.getFullAXTree");
+			const ax = flattenAxTree(Array.isArray(axTree.nodes) ? axTree.nodes : []);
+			const settledFrame =
+				shots.find((f) => !/-f0\.png$|-f250\.png$/.test(f.file))?.file ??
+				shots[0]?.file ??
+				null;
+			auditProbe = {
+				name: frameName(cell),
+				geometry: probeReply,
+				ax,
+				openerOutcomes,
+				insetsOverride,
+				reading: readiness
+					? {
+							path: readiness.path,
+							testIds: readiness.testIds,
+							visibleTestIds: readiness.visibleTestIds,
+						}
+					: null,
+				requestedUrl: url,
+				frame: settledFrame,
+			};
+		}
+	}
+
 	offConsole();
 	offException();
 
@@ -808,35 +860,38 @@ async function captureCell(
 			: { cell: cell.cell, ...declaredSkipDecision };
 
 	return {
-		name: frameName(cell),
-		cell: cell.cell,
-		screen: cell.screen,
-		screenLabel: cell.screenLabel,
-		state: cell.state,
-		device: cell.device,
-		deviceLabel: device.label,
-		theme: cell.theme,
-		scale: scaleSpec.id,
-		viewport: { width: device.width, height: device.height, dpr: device.dpr },
-		insets: device.insets,
-		path,
-		url,
-		frames: shots,
-		measurements,
-		readiness,
-		readinessProblems,
-		ready: readinessProblems.length === 0,
-		contentDigest,
-		declaredSkip,
-		/* What this capture DID to reach the state, for the audit's re-drive: the
-		 *  actions it applied, not the table it read them from. */
-		openers: cell.openers ?? [],
-		/* WHAT EACH ACTION ANSWERED, and for a press that needed a scroll, where the
-		 *  control was before it: the audit replays these and reports a replay that
-		 *  did not land, and a reader can see from here which frames were taken of a
-		 *  page the harness had to scroll first. */
-		openerOutcomes,
-		consoleErrors,
+		record: {
+			name: frameName(cell),
+			cell: cell.cell,
+			screen: cell.screen,
+			screenLabel: cell.screenLabel,
+			state: cell.state,
+			device: cell.device,
+			deviceLabel: device.label,
+			theme: cell.theme,
+			scale: scaleSpec.id,
+			viewport: { width: device.width, height: device.height, dpr: device.dpr },
+			insets: device.insets,
+			path,
+			url,
+			frames: shots,
+			measurements,
+			readiness,
+			readinessProblems,
+			ready: readinessProblems.length === 0,
+			contentDigest,
+			declaredSkip,
+			/* What this capture DID to reach the state, for the audit's re-drive: the
+			 *  actions it applied, not the table it read them from. */
+			openers: cell.openers ?? [],
+			/* WHAT EACH ACTION ANSWERED, and for a press that needed a scroll, where the
+			 *  control was before it: the audit replays these and reports a replay that
+			 *  did not land, and a reader can see from here which frames were taken of a
+			 *  page the harness had to scroll first. */
+			openerOutcomes,
+			consoleErrors,
+		},
+		...(auditProbe ? { auditProbe } : {}),
 	};
 }
 
@@ -1550,6 +1605,10 @@ export interface CaptureOptions {
 	 * the same world the frame was taken of, exactly as it does for a derived pin.
 	 */
 	scenario?: string | undefined;
+	/** Capture SPACING_REST_PROBE + EXTRACT_PROBE + AX tree beside the manifest for zero-redrive auditing. */
+	auditProbes?: boolean;
+	/** Parallel worker count (1 isolated in-process relay + Chrome window per worker). */
+	workers?: number;
 }
 
 /** One captured cell and everything the audit and the gallery read off it. */
@@ -1908,6 +1967,10 @@ export async function runCapture(options: CaptureOptions) {
 	 * 180 s and wrote nothing. Bounding the launch turns that into the same named refusal
 	 * as the rest of this class.
 	 */
+	const workerCount = Math.max(
+		1,
+		Math.min(options.workers ?? 1, Math.max(1, plan.length)),
+	);
 	const launched = await withDeadline(
 		launchChrome({ profile: options.profile }),
 		launchBoundMs(options.cellTimeoutMs),
@@ -1919,227 +1982,282 @@ export async function runCapture(options: CaptureOptions) {
 		throw new Error(reason);
 	}
 	const chrome = launched.value;
-	/*
-	 * Declared here, assigned INSIDE the run's own `try` below. A `--tokens` path that is a
-	 * directory or malformed JSON throws from `canvasTokens` (`readFileSync` / `JSON.parse`),
-	 * and this read used to sit between `launchChrome` and the `try` — so the throw escaped
-	 * before the `finally` and leaked the Chrome instance this run had just started (found by
-	 * QA). Inside the `try`, the `finally` closes the browser and the static server before the
-	 * error propagates, so a crash cannot leave either behind.
-	 */
+	type ChromeHandle = typeof chrome;
+
 	let tokens: CanvasTokens;
 	const records: CaptureRecord[] = [];
+	const auditProbes: CapturedAuditProbe[] = [];
 	screenshotRetries = 0;
 	settledRetakes = 0;
-	let reaped: Awaited<ReturnType<typeof chrome.close>> | null = null;
+	let reapedList: Array<Awaited<ReturnType<typeof chrome.close>>> = [];
 	/** Cells that produced no frame, and why — never a silent skip. */
 	const abandoned: Array<{ cell: string; reason: string }> = [...unrenderable];
 	const startedAt = Date.now();
-	let index = 0;
+	const extraChromes: ChromeHandle[] = [];
+	const extraRelays: Array<{ shutdown: () => Promise<void> }> = [];
+	const extraServers: Array<{ close: () => Promise<void> }> = [];
+	const workerProfileRoot =
+		workerCount > 1 ? mkdtempSync(join(tmpdir(), "lo-workers-")) : null;
 
 	try {
 		tokens = canvasTokens(options.tokens);
-		/*
-		 * EVERY CELL OPENS ITS OWN TARGET — see `freshPage` for why a reused one
-		 * eventually cannot commit a navigation at all. There is deliberately no
-		 * separate "first target" step: the first cell's recycle closes nothing and
-		 * opens a page exactly as every later cell does, so the loop has one shape and
-		 * a wedged cell needs no recovery path of its own.
-		 */
-		let page: CdpPage | null = null;
-
-		for (const cell of plan) {
-			index += 1;
-			/* One abandonment path, so every reason a cell has no frame is recorded and printed
-			 * the same way. */
-			const abandonCell = (reason: string): void => {
-				abandoned.push({ cell: cell.cell, reason });
-				console.log(
-					`[${index}/${plan.length}] ${cell.cell} on ${cell.device} — FAILED: ${reason}`,
-				);
+		interface WorkerContext {
+			chrome: ChromeHandle;
+			baseUrl: string;
+			relayUrl: string | undefined;
+			workerSeed: {
+				route: string | null;
+				password: string | null;
+				name?: string | null;
 			};
-			if (Date.now() - startedAt > deadlineMs) {
-				// The overall bound: a run that would exceed its job's own timeout stops
-				// accounting for itself and reports what it captured, rather than being
-				// killed with nothing written. Measured in CI: the step ran past a
-				// 45-minute job timeout and produced no artifacts at all.
-				abandoned.push({
-					cell: cell.cell,
-					reason: `the run passed its ${Math.round(deadlineMs / 1000)} s deadline with ${plan.length - index + 1} cell(s) left`,
-				});
-				break;
-			}
-			/*
-			 * A target that has never held a stream, for this cell. A browser that has
-			 * stopped answering is a NAMED refusal rather than a throw: the rest of the
-			 * plan is abandoned BY NAME and the loop breaks, so the run still writes a
-			 * manifest that accounts for every cell it did not capture.
-			 */
-			const fresh = await freshPage(chrome, page, options.cellTimeoutMs);
-			if (!fresh.ok) {
-				for (const rest of plan.slice(index - 1))
-					abandoned.push({ cell: rest.cell, reason: fresh.reason });
-				console.log(
-					`  ${fresh.reason} — the ${plan.length - index + 1} cell(s) left are BLOCKED`,
-				);
-				break;
-			}
-			page = fresh.page;
-			// Pin the relay to this cell's state before rendering it, and count what the
-			// relay serves while it renders. A registry-declared cell whose requests
-			// did not grow is a cell the app rendered without asking the relay for
-			// anything — which is exactly the "passed while showing the wrong state"
-			// case, so it is a readiness failure rather than a green frame.
-			let relayReach: RelayReach | null = null;
-			const registryBacked =
-				options.relay !== undefined &&
-				Object.hasOwn(state?.cellScenarios ?? {}, cell.cell);
-			const relay = options.relay;
-			/*
-			 * The scenario that serves this cell, kept so the RECORD carries it.
-			 *
-			 * The mock relay holds ONE scenario at a time, so a cell's state is a fact about
-			 * the pin as much as about the URL: the audit re-drives these cells later, and a
-			 * re-drive that does not put the relay back into this scenario renders whatever the
-			 * previous cell left behind — a state the cell does not name, measured under its
-			 * name. See `tools/audit/audit.ts`.
-			 */
-			/* A named world must DECLARE this cell. The relay rejects an unknown
-			 * scenario name and accepts a known one for any cell, so
-			 * `--scenario store-rail --cells S15/mesh-remote` would serve a world
-			 * that never renders the cell asked for, and the frame would be a
-			 * different state under the cell's name — the fixture-confusion class
-			 * this harness exists to prevent (review round 1, MINOR-3). Only a
-			 * registry-declared cell can be checked: a `path:` cell is not in the
-			 * registry at all, and a named world is how an ad-hoc page gets one. */
-			if (
-				options.scenario !== undefined &&
-				registryBacked &&
-				!(state?.cellScenarios?.[cell.cell] ?? []).includes(options.scenario)
-			) {
-				abandonCell(
-					`--scenario '${options.scenario}' does not declare ${cell.cell}; ` +
-						`the worlds that do are ${(state?.cellScenarios?.[cell.cell] ?? []).join(", ") || "none"}`,
-				);
-				continue;
-			}
-			const cellScenario =
-				options.scenario ??
-				(registryBacked
-					? (state?.cellScenarios?.[cell.cell]?.[0] ?? null)
-					: null);
-			if (cellScenario !== null && relay !== undefined) {
-				// Bounded like the cell itself: a pin whose relay is gone abandons THIS cell.
-				const pinned = await relayStep(
-					() => selectScenario(relay, cellScenario),
+			page: CdpPage | null;
+		}
+		const workerContexts: WorkerContext[] = [
+			{
+				chrome,
+				baseUrl: server.url,
+				relayUrl: options.relay,
+				workerSeed: seed,
+				page: null,
+			},
+		];
+		if (workerCount > 1 && workerProfileRoot !== null) {
+			// Launch one lightweight headless Chrome per extra worker in parallel so
+			// screenshots and DOM probes never serialize on a single Chrome Viz
+			// compositor thread. Extra worker profiles live under an isolated
+			// temporary sub-root so per-worker teardown does not re-walk all of
+			// tmpdir() N times (worker 0 still sweeps the shared root once).
+			const extras = await Promise.all(
+				Array.from({ length: workerCount - 1 }, async (_, idx) => {
+					const w = idx + 1;
+					const extraLaunch = await withDeadline(
+						launchChrome({
+							profile: join(workerProfileRoot, `chrome-w${w}`),
+						}),
+						launchBoundMs(options.cellTimeoutMs),
+						`worker ${w} browser debug port`,
+					);
+					if (!extraLaunch.ok) {
+						throw new Error(
+							`worker ${w} browser failed to start: ${extraLaunch.reason}`,
+						);
+					}
+					const workerChrome = extraLaunch.value;
+					extraChromes.push(workerChrome);
+					if (options.relay !== undefined) {
+						const relayHandle = createRelay({
+							scenario: state?.scenario ?? "idle",
+							password: options.seed.password ?? DEFAULT_PASSWORD,
+							quiet: true,
+						});
+						const startedRelay = await relayHandle.listen();
+						extraRelays.push(relayHandle);
+						const workerServer = await serveDir(options.dir, {
+							port: 0,
+							proxy: startedRelay.url,
+						});
+						extraServers.push(workerServer);
+						return {
+							chrome: workerChrome,
+							baseUrl: workerServer.url,
+							relayUrl: startedRelay.url,
+							workerSeed: options.noSeed
+								? { route: null, password: null, name: null }
+								: {
+										route: options.seed.route ?? workerServer.url,
+										password: options.seed.password ?? DEFAULT_PASSWORD,
+										name: options.seed.name ?? null,
+									},
+							page: null,
+						} satisfies WorkerContext;
+					}
+					return {
+						chrome: workerChrome,
+						baseUrl: server.url,
+						relayUrl: undefined,
+						workerSeed: seed,
+						page: null,
+					} satisfies WorkerContext;
+				}),
+			);
+			workerContexts.push(...extras);
+		}
+
+		const slotRecords: Array<CaptureRecord | null> = new Array(
+			plan.length,
+		).fill(null);
+		const slotProbes: Array<CapturedAuditProbe | null> = new Array(
+			plan.length,
+		).fill(null);
+		let cursor = 0;
+		let completedCount = 0;
+		let browserStopped = false;
+		let deadlineHit = false;
+
+		const runWorker = async (ctx: WorkerContext): Promise<void> => {
+			for (;;) {
+				if (browserStopped || deadlineHit) break;
+				const slot = cursor++;
+				if (slot >= plan.length) break;
+				const cell = plan[slot] as FramePlan;
+				const displayIndex = slot + 1;
+				const abandonCell = (reason: string): void => {
+					abandoned.push({ cell: cell.cell, reason });
+					console.log(
+						`[${displayIndex}/${plan.length}] ${cell.cell} on ${cell.device} — FAILED: ${reason}`,
+					);
+				};
+				if (Date.now() - startedAt > deadlineMs) {
+					if (!deadlineHit) {
+						deadlineHit = true;
+						abandoned.push({
+							cell: cell.cell,
+							reason: `the run passed its ${Math.round(deadlineMs / 1000)} s deadline with ${plan.length - slot} cell(s) left`,
+						});
+					}
+					break;
+				}
+				const fresh = await freshPage(
+					ctx.chrome,
+					ctx.page,
 					options.cellTimeoutMs,
-					`pinning ${cellScenario} for ${cell.cell}`,
 				);
-				if (!pinned.ok) {
-					abandonCell(pinned.reason);
+				if (!fresh.ok) {
+					if (!browserStopped) {
+						browserStopped = true;
+						for (const rest of plan.slice(slot))
+							abandoned.push({ cell: rest.cell, reason: fresh.reason });
+						console.log(
+							`  ${fresh.reason} — the ${plan.length - slot} cell(s) left are BLOCKED`,
+						);
+					}
+					break;
+				}
+				ctx.page = fresh.page;
+				let relayReach: RelayReach | null = null;
+				const registryBacked =
+					ctx.relayUrl !== undefined &&
+					Object.hasOwn(state?.cellScenarios ?? {}, cell.cell);
+				const relay = ctx.relayUrl;
+				if (
+					options.scenario !== undefined &&
+					registryBacked &&
+					!(state?.cellScenarios?.[cell.cell] ?? []).includes(options.scenario)
+				) {
+					abandonCell(
+						`--scenario '${options.scenario}' does not declare ${cell.cell}; ` +
+							`the worlds that do are ${(state?.cellScenarios?.[cell.cell] ?? []).join(", ") || "none"}`,
+					);
 					continue;
 				}
-			}
-			const countBefore = await relayStep(
-				() =>
-					relay === undefined
-						? Promise.resolve(null)
-						: relayRequestCount(relay),
-				options.cellTimeoutMs,
-				`reading the relay's request count for ${cell.cell}`,
-			);
-			if (!countBefore.ok) {
-				abandonCell(countBefore.reason);
-				continue;
-			}
-			const requestsBefore = countBefore.value;
-
-			// The per-cell bound. A cell whose page never settles used to hang the
-			// whole run; it now fails with the deadline that expired, and the next cell
-			// proceeds.
-			const attempted = await withDeadline(
-				captureCell(page, cell, {
-					baseUrl: server.url,
-					state: state ?? null,
-					outDir,
-					settleMs: options.settleMs,
-					relayReach,
-					seed,
-				}),
-				options.cellTimeoutMs,
-				`cell ${cell.cell} on ${cell.device}/${cell.theme}/${cell.scale.id}`,
-			);
-			if (!attempted.ok) {
-				abandonCell(attempted.reason);
-				// The next cell opens its own target, so a page left wedged with a live
-				// stream is closed by that recycle rather than inherited here.
-				continue;
-			}
-			const record = attempted.value;
-			// The scenario travels WITH the cell, for the same reason the seed travels with
-			// the run (see `meta.seed`): the audit re-drives this URL, and the relay has to be
-			// back in the state the cell names before it does.
-			/* Null, not the requested name, when no relay applied it: a manifest
-			 * that claims a world the run never served is replayed faithfully by
-			 * `tools/audit/audit.ts`, which is worse than recording nothing
-			 * (review round 1, MINOR-2). */
-			record.pinnedScenario = relay === undefined ? null : cellScenario;
-			if (relay !== undefined) {
-				/* Bounded for the same reason as the count before it, and here the frame is already
-				 * captured: a relay that dies now costs this cell its REACH fact (`null` already means
-				 * "could not count", and the fact is resolved as unreached for a registry cell) rather
-				 * than the whole run its manifest. */
-				const countAfter = await relayStep(
-					() => relayRequestCount(relay),
-					options.cellTimeoutMs,
-					`reading the relay's request count after ${cell.cell}`,
-				);
-				const requestsAfter = countAfter.ok ? countAfter.value : null;
-				relayReach = {
-					registryBacked,
-					reached:
-						requestsBefore === null || requestsAfter === null
-							? registryBacked === false
-							: requestsAfter > requestsBefore,
-				};
-				// The readiness guard ran inside `captureCell`, before this count was
-				// available, so the reach problem is appended here where the relay can
-				// be asked what it served. It is a covered kind for a declared skip (the
-				// app cannot ask a relay for a state it does not render), so appending it
-				// never turns a skip into a failure — the skip's own decision is made in
-				// `captureCell`, where a route or root problem would have blocked it.
-				const reachIssues = readinessIssuesFor(
-					cell,
-					record.path ?? "",
-					record.readiness,
-					relayReach,
-				).map((issue) => issue.message);
-				for (const problem of reachIssues) {
-					if (
-						problem.includes("no request to the mock relay") &&
-						!record.readinessProblems.includes(problem)
-					) {
-						record.readinessProblems = [...record.readinessProblems, problem];
-						record.ready = false;
+				const cellScenario =
+					options.scenario ??
+					(registryBacked
+						? (state?.cellScenarios?.[cell.cell]?.[0] ?? null)
+						: null);
+				if (cellScenario !== null && relay !== undefined) {
+					const pinned = await relayStep(
+						() => selectScenario(relay, cellScenario),
+						options.cellTimeoutMs,
+						`pinning ${cellScenario} for ${cell.cell}`,
+					);
+					if (!pinned.ok) {
+						abandonCell(pinned.reason);
+						continue;
 					}
 				}
+				const countBefore = await relayStep(
+					() =>
+						relay === undefined
+							? Promise.resolve(null)
+							: relayRequestCount(relay),
+					options.cellTimeoutMs,
+					`reading the relay's request count for ${cell.cell}`,
+				);
+				if (!countBefore.ok) {
+					abandonCell(countBefore.reason);
+					continue;
+				}
+				const requestsBefore = countBefore.value;
+
+				const attempted = await withDeadline(
+					captureCell(ctx.page, cell, {
+						baseUrl: ctx.baseUrl,
+						state: state ?? null,
+						outDir,
+						settleMs: options.settleMs,
+						relayReach,
+						seed: ctx.workerSeed,
+						captureAuditProbes: options.auditProbes === true,
+					}),
+					options.cellTimeoutMs,
+					`cell ${cell.cell} on ${cell.device}/${cell.theme}/${cell.scale.id}`,
+				);
+				if (!attempted.ok) {
+					abandonCell(attempted.reason);
+					continue;
+				}
+				const { record, auditProbe } = attempted.value;
+				record.pinnedScenario = relay === undefined ? null : cellScenario;
+				if (relay !== undefined) {
+					const countAfter = await relayStep(
+						() => relayRequestCount(relay),
+						options.cellTimeoutMs,
+						`reading the relay's request count after ${cell.cell}`,
+					);
+					const requestsAfter = countAfter.ok ? countAfter.value : null;
+					relayReach = {
+						registryBacked,
+						reached:
+							requestsBefore === null || requestsAfter === null
+								? registryBacked === false
+								: requestsAfter > requestsBefore,
+					};
+					const reachIssues = readinessIssuesFor(
+						cell,
+						record.path ?? "",
+						record.readiness,
+						relayReach,
+					).map((issue) => issue.message);
+					for (const problem of reachIssues) {
+						if (
+							problem.includes("no request to the mock relay") &&
+							!record.readinessProblems.includes(problem)
+						) {
+							record.readinessProblems = [...record.readinessProblems, problem];
+							record.ready = false;
+						}
+					}
+				}
+				slotRecords[slot] = record;
+				if (auditProbe) slotProbes[slot] = auditProbe;
+				completedCount += 1;
+				const mark = record.themeCheck?.themeSource === "os" ? "os" : "q";
+				console.log(
+					`[${completedCount}/${plan.length}] ${record.name}  ` +
+						`theme=${record.measurements?.reported?.theme}(${mark}) ` +
+						`canvas=${record.measurements?.canvasColor} ` +
+						`els=${record.measurements?.mountedElements} ` +
+						`text=${record.measurements?.medianTextHeight}px ` +
+						`${record.consoleErrors.length ? `errors=${record.consoleErrors.length} ` : ""}` +
+						`${record.frames[0]?.bytes ?? 0}b ${record.frames[0]?.sha ?? "no-frame"}`,
+				);
+				if (record.consoleErrors.length) {
+					for (const error of record.consoleErrors.slice(0, 3))
+						console.log(`      console: ${error.slice(0, 200)}`);
+				}
 			}
-			records.push(record);
-			const mark = record.themeCheck?.themeSource === "os" ? "os" : "q";
-			console.log(
-				`[${index}/${plan.length}] ${record.name}  ` +
-					`theme=${record.measurements?.reported?.theme}(${mark}) ` +
-					`canvas=${record.measurements?.canvasColor} ` +
-					`els=${record.measurements?.mountedElements} ` +
-					`text=${record.measurements?.medianTextHeight}px ` +
-					`${record.consoleErrors.length ? `errors=${record.consoleErrors.length} ` : ""}` +
-					`${record.frames[0]?.bytes ?? 0}b ${record.frames[0]?.sha ?? "no-frame"}`,
-			);
-			if (record.consoleErrors.length) {
-				for (const error of record.consoleErrors.slice(0, 3))
-					console.log(`      console: ${error.slice(0, 200)}`);
-			}
+		};
+
+		await Promise.all(workerContexts.map((ctx) => runWorker(ctx)));
+
+		for (let i = 0; i < plan.length; i += 1) {
+			const rec = slotRecords[i];
+			if (rec) records.push(rec);
+			const prb = slotProbes[i];
+			if (prb) auditProbes.push(prb);
 		}
+		let page: CdpPage | null = workerContexts[0]?.page ?? null;
 		if (options.inboxReturnProof) {
 			if (!options.relay)
 				throw new Error("Inbox return proof requires the mock relay");
@@ -2201,7 +2319,18 @@ export async function runCapture(options: CaptureOptions) {
 				abandoned.push({ cell: "S15/flow-proof", reason: flow.reason });
 		}
 	} finally {
-		reaped = await chrome.close();
+		reapedList = await Promise.all(
+			[chrome, ...extraChromes].map((handle) => handle.close()),
+		);
+		if (workerProfileRoot !== null) {
+			try {
+				rmSync(workerProfileRoot, { recursive: true, force: true });
+			} catch {
+				/* best-effort cleanup */
+			}
+		}
+		for (const extraServer of extraServers) await extraServer.close();
+		for (const extraRelay of extraRelays) await extraRelay.shutdown();
 		await server.close();
 		/* The relay keeps one world, so a claim left behind would refuse the next rig
 		 *  in this shell (round 3, Q7). Best-effort: a teardown never fails a run. */
@@ -2212,9 +2341,15 @@ export async function runCapture(options: CaptureOptions) {
 	// so: this used to discard the count the reap returned while the header claimed the
 	// tool "asserts 0 processes remain". Now the number is printed, and a non-zero count
 	// is a failure of the run rather than a note a reader has to notice.
-	const survivors = reaped?.survivors ?? 0;
-	const sweptOrphans = reaped?.sweep?.swept.length ?? 0;
-	const skippedLive = reaped?.sweep?.skipped.length ?? 0;
+	const survivors = reapedList.reduce((sum, r) => sum + (r.survivors ?? 0), 0);
+	const sweptOrphans = reapedList.reduce(
+		(sum, r) => sum + (r.sweep?.swept.length ?? 0),
+		0,
+	);
+	const skippedLive = reapedList.reduce(
+		(sum, r) => sum + (r.sweep?.skipped.length ?? 0),
+		0,
+	);
 	console.log(
 		`  teardown: ${survivors} process(es) left by this run, ` +
 			`${sweptOrphans} orphan(s) from earlier runs reaped, ` +
@@ -2406,9 +2541,9 @@ export async function runCapture(options: CaptureOptions) {
 			// The teardown reading, in the artifact as well as on stdout: a run that left
 			// processes is visible without re-reading a terminal.
 			teardown: {
-				survivors: reaped?.survivors ?? null,
-				orphansReaped: reaped?.sweep?.swept.length ?? 0,
-				liveOwnersSkipped: reaped?.sweep?.skipped.length ?? 0,
+				survivors: reapedList.length > 0 ? survivors : null,
+				orphansReaped: sweptOrphans,
+				liveOwnersSkipped: skippedLive,
 				screenshotRetries,
 				settledRetakes,
 			},
@@ -2450,6 +2585,9 @@ export async function runCapture(options: CaptureOptions) {
 			 * claiming an empty registry would refuse every record in it.
 			 */
 			cellWorlds: state?.cellScenarios ?? null,
+			...(auditProbes.length > 0
+				? { auditProbesFile: AUDIT_PROBES_FILENAME }
+				: {}),
 		},
 		themeProblems,
 		readinessProblems,
@@ -2524,6 +2662,12 @@ export async function runCapture(options: CaptureOptions) {
 		postPaintReflow: reflow,
 		records,
 	};
+	if (auditProbes.length > 0) {
+		writeFileSync(
+			join(outDir, AUDIT_PROBES_FILENAME),
+			`${auditProbes.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
+		);
+	}
 	writeFileSync(
 		join(outDir, "manifest.json"),
 		`${JSON.stringify(summary, null, 2)}\n`,
@@ -2697,9 +2841,14 @@ export async function runCapture(options: CaptureOptions) {
 	// independently by review and QA). `survivors` is declared once, above, where the
 	// run reports its teardown.
 	if (survivors !== 0) {
+		const leakedProfiles =
+			reapedList
+				.filter((r) => (r.survivors ?? 0) > 0)
+				.map((r) => r.profile)
+				.join(", ") || "the run profile";
 		readinessProblems.push(
 			`${survivors} Chrome process(es) survived this run's teardown for ` +
-				`'${reaped?.profile ?? "the run profile"}': the run did not clean up after itself`,
+				`'${leakedProfiles}': the run did not clean up after itself`,
 		);
 	}
 	const blockingWithSurvivors = blocking + (survivors === 0 ? 0 : 1);
@@ -3104,6 +3253,8 @@ if (isMain) {
 				"  --inbox-return-proof  read/dismiss/Undo returns, both themes, same browser (CI only)",
 				"  --inbox-baseline-dir  optional base export for before frames with the same driver",
 				"  --s15-flow-proof    also prove S15 footer navigation/return on the same browser (CI only)",
+				"  --audit-probes      extract DOM+AX audit probes on each settled page (writes audit-probes.ndjson)",
+				"  --workers <N>       parallel capture workers (default 1; 1 isolated relay + Chrome window each)",
 				"  --plan              print the frame list and exit without capturing",
 				"  --yes               allow a run above the confirmation threshold",
 				"  --no-strict         report theme problems without failing the run",
@@ -3207,6 +3358,8 @@ if (isMain) {
 		strict: !bool(flags, "no-strict"),
 		profile: str(flags, "profile", undefined),
 		port: num(flags, "port", 0),
+		auditProbes: bool(flags, "audit-probes"),
+		workers: Math.max(1, Math.floor(num(flags, "workers", 1))),
 	});
 	if ("dryRun" in summary && summary.dryRun) process.exit(0);
 }

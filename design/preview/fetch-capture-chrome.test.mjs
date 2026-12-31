@@ -111,3 +111,56 @@ test("the committed pin is well formed and names the build the committed frames 
 	assert.equal(text.match(/^version=(.*)$/m)[1], "158.0.8127.37");
 	assert.equal(text.match(/^sha256=(.*)$/m)[1], "45925b7ea18e09bf0d5acdae4e36b57cb7ed08ada8dfc0e0c6422f86a3384c9d");
 });
+
+test("reuses a checksum-verified cached archive without re-downloading and rejects a corrupted cache entry", darwin, () => {
+	const root = mkdtempSync(join(process.env.LOCAL_OPERATOR_SCRATCHPAD ?? tmpdir(), "fetch-capture-chrome-cache-"));
+	try {
+		const macos = join(root, "fixture", "chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS");
+		mkdirSync(macos, { recursive: true });
+		const binary = join(macos, "Google Chrome for Testing");
+		writeFileSync(binary, `#!/bin/sh\necho 'Google Chrome for Testing ${VERSION} '\n`);
+		chmodSync(binary, 0o755);
+		const served = join(root, "bucket", VERSION, "mac-arm64");
+		mkdirSync(served, { recursive: true });
+		const zip = join(served, "chrome-mac-arm64.zip");
+		const packed = spawnSync("ditto", ["-c", "-k", "--keepParent", join(root, "fixture", "chrome-mac-arm64"), zip]);
+		assert.equal(packed.status, 0, String(packed.stderr));
+		const sha = createHash("sha256").update(readFileSync(zip)).digest("hex");
+		const pinFile = join(root, "capture-chrome.pin");
+		writeFileSync(pinFile, `version=${VERSION}\nsha256=${sha}\n`);
+		const cacheDir = join(root, "cache");
+
+		// First run populates the cache.
+		const first = spawnSync("bash", [script, pinFile, join(root, "frozen-1")], {
+			encoding: "utf8",
+			timeout: 60_000,
+			env: { ...process.env, CAPTURE_CHROME_DOWNLOAD_BASE: `file://${join(root, "bucket")}`, CAPTURE_CHROME_CACHE_DIR: cacheDir },
+		});
+		assert.equal(first.status, 0, first.stderr);
+		const cachedZip = join(cacheDir, `chrome-mac-arm64-${VERSION}.zip`);
+		assert.ok(existsSync(cachedZip));
+
+		// Second run succeeds from cache even when the download bucket is gone.
+		rmSync(zip);
+		const second = spawnSync("bash", [script, pinFile, join(root, "frozen-2")], {
+			encoding: "utf8",
+			timeout: 60_000,
+			env: { ...process.env, CAPTURE_CHROME_DOWNLOAD_BASE: `file://${join(root, "bucket")}`, CAPTURE_CHROME_CACHE_DIR: cacheDir },
+		});
+		assert.equal(second.status, 0, second.stderr);
+		assert.match(second.stderr, /using cached Chrome for Testing/);
+		assert.ok(existsSync(second.stdout.trim()));
+
+		// Corrupted cache entry fails closed when download bucket is unavailable.
+		writeFileSync(cachedZip, "corrupted bytes");
+		const badCache = spawnSync("bash", [script, pinFile, join(root, "frozen-3")], {
+			encoding: "utf8",
+			timeout: 60_000,
+			env: { ...process.env, CAPTURE_CHROME_DOWNLOAD_BASE: `file://${join(root, "bucket")}`, CAPTURE_CHROME_CACHE_DIR: cacheDir },
+		});
+		assert.equal(badCache.status, 1);
+		assert.match(badCache.stderr, /cached Chrome for Testing archive sha256 mismatch/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});

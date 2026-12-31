@@ -71,7 +71,7 @@ export const DEFAULT_API_BASE = "https://api.appstoreconnect.apple.com";
  * Apple processing variance while staying inside the 45-minute Linux job cap.
  */
 export const DEFAULT_WAIT_TIMEOUT_SECONDS = 2_400;
-export const DEFAULT_POLL_INTERVAL_SECONDS = 30;
+export const DEFAULT_POLL_INTERVAL_SECONDS = 15;
 /**
  * Matches fastlane 2.242.0 `deliver/submit_for_review.rb` (10 x 15 s = 150 s)
  * plus a 30 s margin while App Store Connect transitions an attached version

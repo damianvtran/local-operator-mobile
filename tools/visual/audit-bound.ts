@@ -56,12 +56,16 @@ export function auditRequiredMinutes(cells: number): number {
 	return Math.ceil(auditPlanMinutes(cells) * AUDIT_BOUND_HEADROOM);
 }
 
+/** A top-level job key at the two-space indent under `jobs:`. */
+const NEXT_JOB_KEY = /\n {2}[\w-]+:\n/;
+
 /** The text between the `web-audit-core:` job key and the next job; `null` when
  *  the job is not found — a caller must FAIL on `null`, never skip. */
 function coreJobSection(workflow: string): string | null {
 	const rest = workflow.split("  web-audit-core:\n")[1];
 	if (rest === undefined) return null;
-	return rest.split("  maestro-android:\n")[0] ?? null;
+	const next = NEXT_JOB_KEY.exec(rest);
+	return next ? rest.slice(0, next.index) : rest;
 }
 
 /** The named step's block inside `job`, to the next step; `null` when absent. */

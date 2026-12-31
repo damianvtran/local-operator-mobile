@@ -47,16 +47,42 @@ sha256="$(sed -n 's/^sha256=//p' "$pin_file")"
 archive="$dest.zip"
 url="$base/$version/mac-arm64/chrome-mac-arm64.zip"
 rm -rf "$dest" "$archive"
-echo "downloading Chrome for Testing $version: $url" >&2
-curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 -o "$archive" "$url" \
-  || fail "could not download $url"
 
-actual="$(shasum -a 256 "$archive" | cut -d' ' -f1)"
-if [ "$actual" != "$sha256" ]; then
-  rm -f "$archive"
-  fail "sha256 mismatch for $url: pinned $sha256, downloaded $actual; refusing to use it (no fallback to the runner's Chrome)"
+cache_dir="${CAPTURE_CHROME_CACHE_DIR:-}"
+cached_archive=""
+if [ -n "$cache_dir" ]; then
+  cached_archive="$cache_dir/chrome-mac-arm64-$version.zip"
 fi
-echo "sha256 verified: $actual" >&2
+
+from_cache=0
+if [ -n "$cached_archive" ] && [ -f "$cached_archive" ]; then
+  actual="$(shasum -a 256 "$cached_archive" | cut -d' ' -f1)"
+  if [ "$actual" = "$sha256" ]; then
+    echo "using cached Chrome for Testing $version (sha256 verified: $actual)" >&2
+    cp "$cached_archive" "$archive"
+    from_cache=1
+  else
+    echo "cached Chrome for Testing archive sha256 mismatch ($actual != $sha256); re-downloading" >&2
+    rm -f "$cached_archive"
+  fi
+fi
+
+if [ "$from_cache" != 1 ]; then
+  echo "downloading Chrome for Testing $version: $url" >&2
+  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 -o "$archive" "$url" \
+    || fail "could not download $url"
+
+  actual="$(shasum -a 256 "$archive" | cut -d' ' -f1)"
+  if [ "$actual" != "$sha256" ]; then
+    rm -f "$archive"
+    fail "sha256 mismatch for $url: pinned $sha256, downloaded $actual; refusing to use it (no fallback to the runner's Chrome)"
+  fi
+  echo "sha256 verified: $actual" >&2
+  if [ -n "$cached_archive" ]; then
+    mkdir -p "$cache_dir"
+    cp "$archive" "$cached_archive.tmp.$$" && mv -f "$cached_archive.tmp.$$" "$cached_archive"
+  fi
+fi
 
 mkdir -p "$dest"
 ditto -x -k "$archive" "$dest" || fail "could not unpack the verified archive"

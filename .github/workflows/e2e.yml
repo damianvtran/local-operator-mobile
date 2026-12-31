@@ -367,7 +367,7 @@ jobs:
     # and script names are still resolved, so a skip cannot hide a renamed file.
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (inputs.proof_mode || 'full') == 'full'
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
 
@@ -381,35 +381,20 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Export the web target
-        # Same reason as `web-audit`: the harness drives the export, and the
-        # documented commands that need one are skipped without it.
-        #
-        # THE BUILD IS NOT HANDED TO THE SWEEP, ON PURPOSE. `doc-commands.ts` marks a
-        # `web-build` block runnable only when `--dist` supplies the build, so as the
-        # step stands every such block prints SKIP — `pnpm export:web` above has no
-        # effect on what the sweep runs. That was measured, and so was the reason it is
-        # not simply fixed here: dispatching this workflow with `--dist dist` runs the
-        # two build-gated captures for the first time, and §2's (`L549`) EXITS 1 on the
-        # runner with `1 undeclared identical-state pair(s)` — a real finding that
-        # passes on macOS, so enabling the plumbing needs that pair fixed or declared
-        # first (run 37238085957, job 111541147842). Until then SKIP is the honest
-        # state: it names what was not proven rather than reporting green over it.
-        timeout-minutes: 15
-        run: pnpm export:web
-
       - name: Run every documented command
         # THE OUTER BOUND MUST OUTLIVE THE INNER ONE. `tools/lib/doc-commands.ts`
         # bounds each documented command at 45 minutes (`--timeout 2700`), and that
         # default sits strictly above `verify.ts`'s own 2,400 s watchdog so the inner
         # bound fires first and names the command it killed — at equal values the two
-        # race and the outer one reports a generic timeout instead. The command's
-        # default therefore cannot be lowered below 40 minutes, so the STEP is what
-        # moves above it: 50 here, and the job to 70 to hold the export (15) and the
-        # install ahead of it. At 40 this step sat BELOW the command's own default,
-        # which is a bound under the work it contains.
+        # race and the outer one reports a generic timeout instead.
+        #
+        # No `pnpm export:web` step here: `doc-commands.ts` marks a `web-build` block
+        # runnable only when `--dist` supplies the build, and this step deliberately
+        # does not pass `--dist dist` (run 37238085957, job 111541147842 recorded a
+        # Linux-only identical-state pair on §2's `L549`), so exporting `dist/` was
+        # pure dead work (~1-2 min). Tool paths and script names are still resolved,
+        # and web-build blocks print SKIP with the reason.
         timeout-minutes: 50
-        # NOT `--dist dist`: see the export step above for the measured reason.
         run: pnpm e2e:docs
 
   web-audit:
@@ -645,7 +630,7 @@ jobs:
           if [ "${{ matrix.flows }}" = "true" ]; then
             flows=(--inbox-return-proof "${baseline[@]}")
           fi
-          pnpm audit:capture --dir dist --out "$RUNNER_TEMP/frames" --relay "$MOCK_RELAY_URL" --tier ci --devices "${{ matrix.device }}" --consecutive --yes "${flows[@]}"
+          pnpm audit:capture --dir dist --out "$RUNNER_TEMP/frames" --relay "$MOCK_RELAY_URL" --tier ci --devices "${{ matrix.device }}" --workers 4 --audit-probes --consecutive --yes "${flows[@]}"
 
       - name: Audit the frames against the rubric
         timeout-minutes: 40
@@ -841,8 +826,21 @@ jobs:
           retention-days: 7
 
   web-audit-core:
-    name: Web target — the core device sample (nightly and on demand)
+    name: Web target — the core device sample (${{ matrix.device }})
     needs: harness
+    # SHARDED BY DEVICE PROFILE across all 5 `core`-tier devices, running 4 parallel
+    # Chrome workers per leg with `--audit-probes` so each leg captures ~636-848 cells
+    # in ~5-7 min and `audit:run` scores captured probes directly in seconds instead of
+    # re-driving Chrome for 93 min.
+    strategy:
+      fail-fast: false
+      matrix:
+        device:
+          - iphone-se
+          - iphone-15
+          - iphone-15-landscape
+          - tablet
+          - tablet-landscape
     # WHY THIS JOB EXISTS. The operator's requirement is QA "across a variety of different
     # device sizes of phone … and tablets both vertical and horizontal", and until this job
     # nothing automated covered it: the `ci`-tier `web-audit` job runs `--tier ci`, which is
@@ -932,7 +930,7 @@ jobs:
     # measured on this host.
     if: ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (inputs.proof_mode || 'full') == 'full') || (github.event_name == 'workflow_dispatch' && inputs.proof_mode == 'core-audit-only')
     runs-on: ubuntu-latest
-    timeout-minutes: 290
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
 
@@ -973,45 +971,18 @@ jobs:
           echo "mock relay: http://127.0.0.1:$port (pid $(cat "$RUNNER_TEMP/relay.pid"))"
 
       - name: Capture the frames (the core device sample)
-        # `--tier core` names the sample the run states for itself: the capture prints its own
-        # device coverage, so this job's log says which of the 19 declared profiles it covered
-        # and which it did not, rather than leaving a green job to read as the whole matrix.
-        # 195 (was 180, then 190): the merged plan's own derived deadline is
-        # 11358 s = 189.3 min, which 180 no longer held. 195 keeps ~3 % over that
-        # deadline — the smallest raise that clears it, by the 45->50 and 50->55
-        # precedent for a step whose cost is a ceiling and not a budget (QA round 3,
-        # Q13: 190 left only 60 s). NOTHING MACHINE-CHECKS THIS PAIR: no test
-        # compares this step's bound to the plan's derived deadline, so the sentence
-        # that used to claim "the guard above fails on exactly that" was false and is
-        # gone. The property is kept by hand, and the worst case still fits the job:
-        # 195 + the audit's ~93 min = 288 < the job's 290.
-        timeout-minutes: 195
-        run: pnpm audit:capture --dir dist --out "$RUNNER_TEMP/frames" --relay "$MOCK_RELAY_URL" --tier core --consecutive --yes
+        # Sharded per `core`-tier device (at most 848 cells per leg; 42.4 min derived
+        # deadline even before `--workers 4`). `--audit-probes` records resting DOM+AX
+        # state alongside each settled frame so `audit:run` scores without re-driving.
+        timeout-minutes: 45
+        run: pnpm audit:capture --dir dist --out "$RUNNER_TEMP/frames" --relay "$MOCK_RELAY_URL" --tier core --devices "${{ matrix.device }}" --workers 4 --audit-probes --consecutive --yes
 
       - name: Audit the frames against the rubric
-        # SIZED FROM THE RUN THAT BROKE THE OLD BOUND, not from the capture's rate: the
-        # audit runs at its own cost, and the 70 it carried sat BELOW it.
-        #
-        #   run 38530472075 (head 80ed4a35, job 115741848014) was killed at 70m12s
-        #   (4,212 s) with `2870/3024 cells audited` — a steady 40.9 cells/min = 1.47
-        #   s/cell (first third 40.3/min, last third 46.0/min, so not degrading), so
-        #   3,786 cells x 1.47 s = 5,565 s ≈ 93 min. Killed, the audit never writes its
-        #   summary: the rubric rows it exists to report are not visible, which is the
-        #   failure mode a bound below the work has.
-        #
-        # 115, not 110: the ~20% headroom is a FLOOR THE GUARD ENFORCES, and at the
-        # merged 3786-cell plan the audit needs ceil(92.76 x 1.2) = 112 min, which 110
-        # does not clear. 115 sits above it — a bound that fires every run stops being
-        # a signal. A step bound the audit's own cost can exceed would cut short the
-        # audit itself — the defect the capture bound above refuses.
-        #
-        # IT WAS LAST SIZED FOR AN EARLIER PLAN. The last core audit to run to
-        # completion finished 1728 cells in 38m35s = 44.8 cells/min (the 2026-10-08
-        # nightly, run 37723859463) and the plan grew to 3024 without the bound being
-        # re-derived; scaling that rate lands at 67.5 min, inside the 70 — but the audit
-        # at THIS size measured 1.47 s/cell and did not fit. RE-DERIVE THIS BOUND WHEN
-        # THE PLAN GROWS.
-        timeout-minutes: 115
+        # Per-shard ceiling: even if captured probes were absent and Chrome re-drove
+        # the heaviest leg (~848 x 1.47 s = 20.7 min, 1.2x floor = 25 min), 30
+        # clears the floor and `capture 45 + ~21 = 66 < 75` job cap. With captured
+        # probes (`audit-probes.ndjson`), this step finishes in seconds.
+        timeout-minutes: 30
         run: pnpm audit:run --manifest "$RUNNER_TEMP/frames/manifest.json" --out "$RUNNER_TEMP/audit"
 
       - name: Stop the mock relay
@@ -1030,25 +1001,121 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          # A distinct name from the `ci`-tier `audit-frames-<device>` legs: on a nightly run both jobs
-          # upload, and one name would make the second upload fail rather than attach.
-          name: audit-frames-core
+          # Distinct per device leg and distinct from `ci`-tier `audit-frames-<device>`.
+          name: audit-frames-core-${{ matrix.device }}
           path: |
             ${{ runner.temp }}/frames
             ${{ runner.temp }}/audit
           retention-days: 30
 
-  maestro-android:
-    name: Maestro flows on an Android 16 emulator
+  maestro-android-build:
+    name: Build Android 16 Release APK for Maestro shards
     needs: harness
+    if: ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (inputs.proof_mode || 'full') == 'full') || (github.event_name == 'workflow_dispatch' && (inputs.proof_mode == 'android-play-readiness' || inputs.proof_mode == 'android-play-settings' || inputs.proof_mode == 'android-play-sample'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      app-id: ${{ steps.app_id.outputs.app-id }}
+      shards: ${{ steps.shards.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@b9bee63ef481cc545e4517ec730544a4d8b1dfa0
+        with:
+          cache-read-only: true
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Select Maestro shards for this mode
+        id: shards
+        env:
+          PROOF_MODE: ${{ inputs.proof_mode || 'full' }}
+        run: |
+          if [ "$PROOF_MODE" = full ]; then
+            echo 'shards=["flows-a","flows-b","tags-rail"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'shards=["targeted"]' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the APK the flows run against
+        # WHY RELEASE AND NOT DEBUG: a Debug build of a React Native app expects
+        # a Metro dev server at runtime — this job starts no dev server, so the
+        # launched app renders a red error screen. Ephemeral throwaway keystore
+        # (real signing stays in release.yml). Built once for x86_64 only (the
+        # emulator's ABI, 4x less NDK/CMake work) and shared across the parallel
+        # emulator shards below.
+        run: |
+          set -euo pipefail
+          pnpm exec expo prebuild --platform android --clean --no-install
+          keystore="$RUNNER_TEMP/e2e-release.keystore"
+          keytool -genkeypair -v -keystore "$keystore" -alias lo-e2e \
+            -keyalg RSA -keysize 2048 -validity 30 \
+            -storepass lo-e2e-ci -keypass lo-e2e-ci \
+            -dname "CN=lo-e2e, OU=ci, O=local-operator, C=US"
+          cd android
+          LO_RELEASE_STORE_FILE="$keystore" \
+          LO_RELEASE_STORE_PASSWORD=lo-e2e-ci \
+          LO_RELEASE_KEY_ALIAS=lo-e2e \
+          LO_RELEASE_KEY_PASSWORD=lo-e2e-ci \
+            ./gradlew assembleRelease --build-cache -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=2 \
+              '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=512m'
+
+      - name: Read the app's identity from the APK it just built
+        id: app_id
+        run: |
+          set -euo pipefail
+          aapt=$(ls -1 "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/aapt2 | sort -V | tail -1)
+          echo "aapt2: $aapt"
+          package=$("$aapt" dump badging android/app/build/outputs/apk/release/app-release.apk \
+            | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -1)
+          if [ -z "$package" ]; then
+            echo "::error::could not read the package name out of the release APK"
+            exit 1
+          fi
+          echo "app-id=$package" >> "$GITHUB_OUTPUT"
+          echo "app under test: $package"
+
+      - name: Upload the Release APK for the emulator shards
+        uses: actions/upload-artifact@v7
+        with:
+          name: maestro-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  maestro-android:
+    name: Maestro flows on an Android 16 emulator (${{ matrix.shard }})
+    needs: [harness, maestro-android-build]
     # NIGHTLY AND ON DEMAND, not per push: the harness's own note says "nightly and
     # release gate", and ADR 0003's risk table limits emulator flows for the same
     # reason — they are the slowest, flakiest part of the pipeline and the least
     # informative on a branch somebody is iterating on.
+    # Sharded 3 ways on `full` (`flows-a`: 01-05, `flows-b`: 06-11, `tags-rail`:
+    # tags + checkpoint rail) over one prebuilt x86_64 Release APK so nightly wall
+    # clock stays under ~10 min; targeted `android-play-*` modes run 1 leg.
     if: ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (inputs.proof_mode || 'full') == 'full') || (github.event_name == 'workflow_dispatch' && (inputs.proof_mode == 'android-play-readiness' || inputs.proof_mode == 'android-play-settings' || inputs.proof_mode == 'android-play-sample'))
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.maestro-android-build.outputs.shards) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 30
     env:
+      APP_ID: ${{ needs.maestro-android-build.outputs.app-id }}
+      MAESTRO_SHARD: ${{ matrix.shard }}
       ANDROID_PLAY_READINESS: ${{ inputs.proof_mode == 'android-play-readiness' }}
       ANDROID_PLAY_SETTINGS: ${{ inputs.proof_mode == 'android-play-settings' }}
       ANDROID_PLAY_SAMPLE: ${{ inputs.proof_mode == 'android-play-sample' }}
@@ -1104,70 +1171,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build the APK the flows run against
-        # WHY RELEASE AND NOT DEBUG: a Debug build of a React Native app expects
-        # a Metro dev server at runtime — this job starts no dev server, so the
-        # launched app renders a red error screen and the flows then assert
-        # against a UI that does not exist. ios.yml states the rule for its own
-        # simulator job: "a Debug build of a React Native app expects a Metro
-        # dev server at runtime … it renders a red error screen. A Release build
-        # embeds the JavaScript bundle, so the launched app renders the real UI."
-        #
-        # WHY THIS JOB GENERATES ITS OWN KEY: the workflow carries no signing
-        # material and must not get any. The release signing plugin
-        # (plugins/with-android-release-signing.js) deliberately fails loudly
-        # without LO_RELEASE_* material rather than fall back to the debug key,
-        # so this job generates a throwaway keystore for the emulator install
-        # only. The real signing stays in release.yml, where the secrets live.
-        #
-        # Built here rather than downloaded from the Android workflow: that job
-        # uploads the debug, Metro-dependent APK, and a cross-workflow artefact
-        # download would couple two independent triggers.
-        #
-        # D8 exhausted the default 2 GiB heap in :app:mergeDexRelease.
-        # Reuse the Android OAuth compile job's 3 GiB heap and two-worker profile.
-        run: |
-          set -euo pipefail
-          pnpm exec expo prebuild --platform android --clean --no-install
-          keystore="$RUNNER_TEMP/e2e-release.keystore"
-          keytool -genkeypair -v -keystore "$keystore" -alias lo-e2e \
-            -keyalg RSA -keysize 2048 -validity 30 \
-            -storepass lo-e2e-ci -keypass lo-e2e-ci \
-            -dname "CN=lo-e2e, OU=ci, O=local-operator, C=US"
-          cd android
-          LO_RELEASE_STORE_FILE="$keystore" \
-          LO_RELEASE_STORE_PASSWORD=lo-e2e-ci \
-          LO_RELEASE_KEY_ALIAS=lo-e2e \
-          LO_RELEASE_KEY_PASSWORD=lo-e2e-ci \
-            ./gradlew assembleRelease --no-daemon --max-workers=2 \
-              '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=512m'
-
-      - name: Read the app's identity from the APK it just built
-        # The flows are told the APP_ID they should launch, and until this step
-        # existed that value was the harness's own default
-        # (`com.radient.localoperator.mobile`) while the app the build produces is
-        # `com.localoperator.mobile` (app.config.ts). Two bundle ids in one
-        # repository is a bug whichever one is right — and the right one for the
-        # pipeline is whatever the build actually produced, because that is the
-        # app installed on the emulator. Reading it out of the APK removes the
-        # second copy entirely, and the bundle id itself stays an operator
-        # decision rather than something CI invents. The flows deliberately
-        # declare no `APP_ID` default of their own, for this reason: Maestro
-        # 2.11.0 applies a flow-level `env:` value after the CLI's `-e` values
-        # and overwrites them, so a committed default would silently beat this
-        # step's value.
-        run: |
-          set -euo pipefail
-          aapt=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" -name aapt2 -type f | sort | tail -1)
-          echo "aapt2: $aapt"
-          package=$("$aapt" dump badging android/app/build/outputs/apk/release/app-release.apk \
-            | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -1)
-          if [ -z "$package" ]; then
-            echo "::error::could not read the package name out of the release APK"
-            exit 1
-          fi
-          echo "APP_ID=$package" >> "$GITHUB_ENV"
-          echo "app under test: $package"
+      - name: Download the Release APK built by maestro-android-build
+        uses: actions/download-artifact@v8
+        with:
+          name: maestro-release-apk
+          path: android/app/build/outputs/apk/release
 
       - name: Restore the Android AVD
         if: inputs.proof_mode != 'android-play-sample'
@@ -1199,7 +1207,7 @@ jobs:
           echo "relay password: $(wc -c < "$RUNNER_TEMP/relay-password") bytes, mode $(stat -c '%a' "$RUNNER_TEMP/relay-password")"
 
       - name: Start the mock relay for the flows
-        if: inputs.proof_mode != 'android-play-sample'
+        if: inputs.proof_mode != 'android-play-sample' && matrix.shard != 'tags-rail'
         # The native app sends Origin for its custom URL. Admit ONLY the
         # emulator's host-loopback alias at the kernel-picked relay port; the
         # mock adds it before printing readiness. Other jobs keep default policy.
@@ -1243,46 +1251,7 @@ jobs:
           # NB: the action parses `script:` into ONE COMMAND PER LINE and runs each
           # line as its own `/usr/bin/sh -c` (dash, not bash) — keep every command on
           # a single line, POSIX-only, no `\` continuations. `#` comment lines are
-          # dropped by the action's parser. A `set -o pipefail` here killed every run
-          # at line 1 (`set: Illegal option -o pipefail`, exit 2) before adb install
-          # or maestro ever ran.
-          #
-          # WHY THE UNINSTALL: the AVD cache above is keyed on e2e/maestro/** only, and
-          # the post-job step SAVES the AVD with this run's app still installed, signed
-          # by this run's throwaway keystore (`keytool -genkeypair` runs fresh every run).
-          # The next run hits that cache, builds a NEW keystore, and `adb install -r`
-          # cannot replace a package signed by a different key:
-          # INSTALL_FAILED_UPDATE_INCOMPATIBLE. Measured: run 38343203340 missed the
-          # cache, built the AVD, installed, passed and saved it; run 38506995844 hit it
-          # and failed at the install, and every night would after that until
-          # e2e/maestro changed. Removing the old copy first makes the install
-          # independent of what the cached AVD holds. An absent package is the normal
-          # case on a fresh AVD, so a failed uninstall must not abort — but it says so
-          # instead of going to /dev/null — while the install below stays a HARD
-          # failure (no -d/-g/`|| true`): a signing mismatch must never be tolerated.
-          # scripts/maestro-flow-contract.ts pins this pair.
-          #
-          # WHY THE READINESS GATE (the two `await-emulator-ready.sh` lines): the
-          # last two runs that reached the flows both "flaked once" on the FIRST
-          # flow's launchApp with `device offline` / `DeviceServerDiedException
-          # UNAVAILABLE` (10/13 nightly 38343203340, 10/14 dispatch 38530472075),
-          # because `sys.boot_completed` — all this action waits for — is reached
-          # while adbd can still drop the transport. The gate wants consecutive good
-          # adb probes (a ceiling, not a delay; it fails loudly when it times out),
-          # and the second call, after the install, warms the app once so the first
-          # flow does not carry the cold start. Read the script's header for the
-          # measurements. The retry path re-gates before re-running the set.
-          #
-          # WHY THE CHECKPOINT-RAIL CAPTURE IS HERE (the last script line): the rail
-          # is summoned by scroll SPEED, and react-native-web 0.21 emits no drag or
-          # momentum event at all (`src/features/session/transcript-presence.ts`), so
-          # the web audit — this repository's only other visual harness — cannot
-          # paint it. This emulator is therefore the only place the component's
-          # actual appearance is observable, and the capture runs on the APK that
-          # was just installed rather than a second build.
-          # Read the rail-paint-proof artifact's `report.json` for the numbers; the
-          # step fails only on the two structural claims (the rail paints during a
-          # fast fling, `building` differs from `deep`), not on the latencies.
+          # dropped by the action's parser.
           script: |
             sh scripts/ci/await-emulator-ready.sh
             # 640x1280 at 2x = 320x640 dp. Only on the sample's disposable,
@@ -1291,22 +1260,9 @@ jobs:
             adb uninstall "$APP_ID" || echo "no earlier $APP_ID on this AVD to remove"
             adb install -r android/app/build/outputs/apk/release/app-release.apk
             EMULATOR_STABLE_PROBES=1 sh scripts/ci/await-emulator-ready.sh "$APP_ID"
-            # `SESSION_ID` is the harness's own fixture session id, from the corpus
-            # the mock relay serves (`fixtures/relay/**` — the id every captured
-            # projection uses).
-            # Full E2E keeps its workspace glob. The offline sample runs by
-            # itself, with no mock relay, password, session ID or retry.
-            # Per-step screenshots and per-flow logs land under `--test-output-dir`
-            # — v2.11.0 writes its run artifacts (manifest, logs, takeScreenshot/)
-            # into that directory — and that directory is what the upload step
-            # takes. `-e` values reach the flows' own environment; they cannot
-            # route the CLI's outputs.
-            # Keep only the existing full-mode retry (ADR 0003). The previous
-            # attempt can dismiss n_audit; stop the app and reset this job's own
-            # host-loopback mock before the next attempt, or the fixture is wrong.
-            if [ "$ANDROID_PLAY_SAMPLE" = true ]; then set -- e2e/maestro/play-readiness/offline-sample.yaml; elif [ "$ANDROID_PLAY_SETTINGS" = true ]; then set -- e2e/maestro/flows/07-settings-theme-scale.yaml; elif [ "$ANDROID_PLAY_READINESS" = true ]; then set -- e2e/maestro/flows/02-tunnel-pick.yaml e2e/maestro/flows/07-settings-theme-scale.yaml e2e/maestro/flows/11-notification-return.yaml e2e/maestro/play-readiness/privacy-policy.yaml; else set -- --config e2e/maestro/config.yaml e2e/maestro; fi; run_flows() { if [ "$ANDROID_PLAY_SAMPLE" = true ]; then maestro test -e APP_ID="$APP_ID" --test-output-dir "$RUNNER_TEMP/maestro-screenshots" "$@"; else maestro test -e APP_ID="$APP_ID" -e RELAY_URL="$RELAY_URL_FOR_DEVICE" -e RELAY_PASSWORD="$(cat "$RUNNER_TEMP/relay-password")" -e SESSION_ID=6714def86197 --test-output-dir "$RUNNER_TEMP/maestro-screenshots" "$@"; fi; }; run_flows "$@" || { [ "$ANDROID_PLAY_READINESS" != true ] && [ "$ANDROID_PLAY_SETTINGS" != true ] && [ "$ANDROID_PLAY_SAMPLE" != true ] && echo "::warning title=Maestro flaked once::the flow set failed; resetting the mock and re-running it once, per ADR 0003" && sh scripts/ci/await-emulator-ready.sh && adb shell am force-stop "$APP_ID" && curl -fsS -X POST "$MOCK_RELAY_URL/__mock/reset" && run_flows "$@"; }
-            # Full mode includes the separate tag world and rail capture.
-            if [ "$ANDROID_PLAY_READINESS" != true ] && [ "$ANDROID_PLAY_SETTINGS" != true ] && [ "$ANDROID_PLAY_SAMPLE" != true ]; then bash scripts/ci/run-maestro-tags.sh && bash scripts/ci/rail-android-capture.sh; fi
+            if [ "$ANDROID_PLAY_SAMPLE" = true ]; then set -- e2e/maestro/play-readiness/offline-sample.yaml; elif [ "$ANDROID_PLAY_SETTINGS" = true ]; then set -- e2e/maestro/flows/07-settings-theme-scale.yaml; elif [ "$ANDROID_PLAY_READINESS" = true ]; then set -- e2e/maestro/flows/02-tunnel-pick.yaml e2e/maestro/flows/07-settings-theme-scale.yaml e2e/maestro/flows/11-notification-return.yaml e2e/maestro/play-readiness/privacy-policy.yaml; elif [ "${MAESTRO_SHARD:-}" = flows-a ]; then set -- e2e/maestro/flows/01-first-run-sign-in.yaml e2e/maestro/flows/02-tunnel-pick.yaml e2e/maestro/flows/03-session-list.yaml e2e/maestro/flows/04-session-view-steer.yaml e2e/maestro/flows/05-approval-answer.yaml; elif [ "${MAESTRO_SHARD:-}" = flows-b ]; then set -- e2e/maestro/flows/06-subagent-drilldown.yaml e2e/maestro/flows/07-settings-theme-scale.yaml e2e/maestro/flows/08-connection-loss-recovery.yaml e2e/maestro/flows/09-refusal-surfaces.yaml e2e/maestro/flows/10-session-tags-absent.yaml e2e/maestro/flows/11-notification-return.yaml; else set -- --config e2e/maestro/config.yaml e2e/maestro; fi; run_flows() { if [ "${MAESTRO_SHARD:-}" = tags-rail ]; then return 0; elif [ "$ANDROID_PLAY_SAMPLE" = true ]; then maestro test -e APP_ID="$APP_ID" --test-output-dir "$RUNNER_TEMP/maestro-screenshots" "$@"; else maestro test -e APP_ID="$APP_ID" -e RELAY_URL="$RELAY_URL_FOR_DEVICE" -e RELAY_PASSWORD="$(cat "$RUNNER_TEMP/relay-password")" -e SESSION_ID=6714def86197 --test-output-dir "$RUNNER_TEMP/maestro-screenshots" "$@"; fi; }; run_flows "$@" || { [ "$ANDROID_PLAY_READINESS" != true ] && [ "$ANDROID_PLAY_SETTINGS" != true ] && [ "$ANDROID_PLAY_SAMPLE" != true ] && echo "::warning title=Maestro flaked once::the flow set failed; resetting the mock and re-running it once, per ADR 0003" && sh scripts/ci/await-emulator-ready.sh && adb shell am force-stop "$APP_ID" && curl -fsS -X POST "$MOCK_RELAY_URL/__mock/reset" && run_flows "$@"; }
+            # Full mode includes the separate tag world and rail capture (runs on `tags-rail` shard or unsharded).
+            if [ "$ANDROID_PLAY_READINESS" != true ] && [ "$ANDROID_PLAY_SETTINGS" != true ] && [ "$ANDROID_PLAY_SAMPLE" != true ] && [ "${MAESTRO_SHARD:-tags-rail}" = tags-rail ]; then bash scripts/ci/run-maestro-tags.sh && bash scripts/ci/rail-android-capture.sh; fi
 
       - name: Stop the mock relay
         if: always() && inputs.proof_mode != 'android-play-sample'
@@ -1320,16 +1276,15 @@ jobs:
           rm -f "$RUNNER_TEMP/relay-password"
 
       - name: Upload the per-step screenshots
-        if: always()
+        if: always() && matrix.shard != 'tags-rail'
         uses: actions/upload-artifact@v7
         with:
-          name: maestro-screenshots
+          name: maestro-screenshots-${{ matrix.shard }}
           path: ${{ runner.temp }}/maestro-screenshots
           retention-days: 30
 
-
       - name: Upload the tag-flow screenshots
-        if: always() && inputs.proof_mode != 'android-play-readiness' && inputs.proof_mode != 'android-play-settings' && inputs.proof_mode != 'android-play-sample'
+        if: always() && inputs.proof_mode != 'android-play-readiness' && inputs.proof_mode != 'android-play-settings' && inputs.proof_mode != 'android-play-sample' && matrix.shard == 'tags-rail'
         uses: actions/upload-artifact@v7
         with:
           name: maestro-tag-screenshots
@@ -1342,7 +1297,7 @@ jobs:
         # the rail's appearance is settled by looking at the same PNGs this step
         # keeps. Uploaded on failure too — a run where the rail did not paint is
         # the run whose frames are worth the most.
-        if: always() && inputs.proof_mode != 'android-play-readiness' && inputs.proof_mode != 'android-play-settings' && inputs.proof_mode != 'android-play-sample'
+        if: always() && inputs.proof_mode != 'android-play-readiness' && inputs.proof_mode != 'android-play-settings' && inputs.proof_mode != 'android-play-sample' && matrix.shard == 'tags-rail'
         uses: actions/upload-artifact@v7
         with:
           name: rail-paint-proof
@@ -1416,6 +1371,9 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
+      - uses: gradle/actions/setup-gradle@b9bee63ef481cc545e4517ec730544a4d8b1dfa0
+        with:
+          cache-read-only: true
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -1468,12 +1426,12 @@ jobs:
           LO_RELEASE_STORE_PASSWORD=synthetic-e2e \
           LO_RELEASE_KEY_ALIAS=lo-e2e \
           LO_RELEASE_KEY_PASSWORD=synthetic-e2e \
-            ./gradlew assembleRelease --no-daemon
+            ./gradlew assembleRelease --build-cache -PreactNativeArchitectures=x86_64 --no-daemon
 
       - name: Read the app's identity from the APK it just built
         run: |
           set -euo pipefail
-          aapt=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" -name aapt2 -type f | sort | tail -1)
+          aapt=$(ls -1 "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/aapt2 | sort -V | tail -1)
           echo "aapt2: $aapt"
           package=$("$aapt" dump badging android/app/build/outputs/apk/release/app-release.apk \
             | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)

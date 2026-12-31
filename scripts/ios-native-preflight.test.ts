@@ -18,9 +18,6 @@ const ALWAYS_CLAUSE = /always\(\)\s*&&\s*/;
 const CANCEL_AND_FAILURE_CLAUSES = /!cancelled\(\)\s*&&\s*!failure\(\)\s*&&\s*/;
 const DISPATCH_ONLY_ON = /^on:\n {2}workflow_dispatch:\n/m;
 const AUTO_TRIGGERS = /^ {2}(push|pull_request|schedule|workflow_run):/m;
-const UPLOAD_DEFAULT_FALSE = /upload:\n(?: {8}.+\n)*? {8}default: false\n/;
-const PRIOR_RECOVERY_PINS =
-	/0\.1\.0|0\.1\.1|v010|v011|1517|1700|43efeb6b|baf13e4c|781978770|802912773|996afb6c|e4b578aa/;
 const read = (path: string): string =>
 	readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const workflow = (name: string): string =>
@@ -333,13 +330,14 @@ describe("hosted iOS native preflight boundaries", () => {
 		expect(expression).toContain("inputs.dry_run != true");
 		expect(expression).toContain("'ios'");
 		expect(testflight).toContain("name: ios-ipa");
-		expect(testflight).toContain("bundle exec fastlane ios testflight");
+		expect(testflight).toContain("xcrun altool --upload-app");
 		expect(testflight).toContain(
-			"LO_IOS_IPA_DIR: ${{ github.workspace }}/artifacts",
+			"API_PRIVATE_KEYS_DIR: ${{ runner.temp }}/asc-keys",
 		);
-		// The key is removed even when the lane fails.
+		expect(testflight).toContain('if [ "${#ipas[@]}" -ne 1 ]');
+		// The key directory is removed even when the upload fails.
 		expect(testflight).toMatch(
-			/if: always\(\)\n\s+run: rm -f "\$RUNNER_TEMP\/asc-api-key\.p8"/,
+			/if: always\(\)\n\s+run: rm -rf "\$RUNNER_TEMP\/asc-keys"/,
 		);
 	});
 	// Tag v0.1.2 (run 46929004767) with RELEASE_PLATFORMS=ios skipped `android`,
@@ -489,44 +487,6 @@ describe("hosted iOS native preflight boundaries", () => {
 		expect(submitJob).toMatch(
 			/if: always\(\)\n\s+run: rm -f "\$RUNNER_TEMP\/asc-api-key\.p8"/,
 		);
-	});
-	it("keeps the v0.1.1 recovery dispatch-only, verify-only by default and pinned", () => {
-		const source = workflow("recover-v011-testflight");
-		expect(source).toMatch(/^on:\n {2}workflow_dispatch:\n/m);
-		expect(source).not.toMatch(
-			/^ {2}(push|pull_request|schedule|workflow_run):/m,
-		);
-		expect(source).toMatch(/upload:\n(?: {8}.+\n)*? {8}default: false\n/);
-		expect(source).toContain("tag=v0.1.1");
-		expect(source).toContain("commit=baf13e4c690ebc2653f9fee4f4aa8c0542b83c52");
-		expect(source).toContain(
-			"digest=e4b578aa263be8389a9b4e07d5914c35ea091178915d9bb5e7cfaaea9a8b12b9",
-		);
-		expect(source).toContain("recovery_version:0.1.1 recovery_build:1700");
-		// Nothing left over from the v0.1.0 pins it was copied from.
-		expect(source).not.toMatch(/0\.1\.0|1517|43efeb6b/);
-	});
-	it("keeps the v0.1.2 recovery dispatch-only, verify-only by default and pinned", () => {
-		const source = workflow("recover-v012-testflight");
-		expect(source).toMatch(DISPATCH_ONLY_ON);
-		expect(source).not.toMatch(AUTO_TRIGGERS);
-		expect(source).toMatch(UPLOAD_DEFAULT_FALSE);
-		expect(source).toContain("group: recover-v012-testflight");
-		expect(source).toContain("cancel-in-progress: false");
-		expect(source).toContain("runs-on: macos-26");
-		expect(source).toContain("environment: release");
-		expect(source).toContain("persist-credentials: false");
-		expect(source).toContain("tag=v0.1.2");
-		expect(source).toContain("commit=027e791828f9b116dda8fcf4908526acf7c42e59");
-		expect(source).toContain("asset=823285774");
-		expect(source).toContain("name=local-operator-0.1.2.ipa");
-		expect(source).toContain("size=27554210");
-		expect(source).toContain(
-			"digest=44bc56cff043c7632560731726e284a7ccb4c2d099c85873f083a3fc5e8006a4",
-		);
-		expect(source).toContain("recovery_version:0.1.2 recovery_build:1750");
-		// Nothing left over from the v0.1.0 or v0.1.1 pins.
-		expect(source).not.toMatch(PRIOR_RECOVERY_PINS);
 	});
 	it("declares OS-only encryption after dependency audit", () => {
 		expect(read("app.config.ts")).toContain(

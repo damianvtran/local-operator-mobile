@@ -11,6 +11,7 @@ import {
 	coreAuditBoundMinutes,
 	coreJobHeadroomProblem,
 } from "./audit-bound.ts";
+import { CORE_DEVICES } from "./matrix.ts";
 
 /**
  * THE FIGURES THE DOCUMENTS STATE ARE THE PLAN THE HARNESS PRINTS.
@@ -87,6 +88,9 @@ interface Plan {
 }
 
 let plans: Record<Tier, Plan> | null = null;
+/** The heaviest single-device shard of the `core` tier, derived from `--plan`
+ *  so `web-audit-core`'s per-shard timeouts are verified against the real leg size. */
+let maxCoreShardCells = 0;
 /** The relay's declared cell list — the union of every scenario's `shows`, read
  *  from the same control surface `--plan` builds its counts from. A read that fails
  *  fails the suite rather than skipping the registry forms. */
@@ -167,7 +171,7 @@ beforeAll(async () => {
 	if (!(await waitForRelay(relayUrl, 30000))) {
 		throw new Error(`the mock relay never answered on ${relayUrl}`);
 	}
-	const read = (tier: Tier): Plan | null => {
+	const read = (tier: Tier, device?: string): Plan | null => {
 		const out = spawnSync(
 			"node",
 			[
@@ -181,6 +185,7 @@ beforeAll(async () => {
 				"--plan",
 				"--tier",
 				tier,
+				...(device !== undefined ? ["--devices", device] : []),
 				"--consecutive",
 			],
 			{ cwd: root, encoding: "utf8", timeout: 120000 },
@@ -205,6 +210,18 @@ beforeAll(async () => {
 			break;
 		}
 		found[tier] = plan;
+	}
+	if (ok) {
+		let heaviest = 0;
+		for (const device of CORE_DEVICES) {
+			const shard = read("core", device);
+			if (shard === null) {
+				ok = false;
+				break;
+			}
+			heaviest = Math.max(heaviest, shard.cells);
+		}
+		maxCoreShardCells = heaviest;
 	}
 	plans = ok ? found : null;
 	registryCells = await readRegistry(relayUrl);
@@ -443,19 +460,19 @@ describe("the figures in the tree are the plan the harness prints", () => {
 });
 
 describe("the audit step bound holds the plan it audits", () => {
-	it("holds the plan's headroom floor and rejects a bound under it", () => {
+	it("holds the heaviest core shard's headroom floor and rejects a bound under it", () => {
 		const known = plans;
 		expect(known).not.toBeNull();
 		const workflowPath = join(root, ".github/workflows/e2e.yml");
 		const workflow = readFileSync(workflowPath, "utf8");
 		const bound = coreAuditBoundMinutes(workflow);
 		expect(bound, "no core audit timeout-minutes").not.toBeNull();
-		const cells = known?.core.cells ?? 0;
+		const cells = maxCoreShardCells;
 		expect(cells).toBeGreaterThan(0);
 		expect(auditBoundProblem(cells, bound)).toBeNull();
 		/* NEGATIVE CONTROLS, because a guard that cannot fail is not a guard: a
-		 * bound at the measured need (zero headroom) must be refused, 88 is one
-		 * under the floor, and the floor and one above it pass — so neither a
+		 * bound at the measured need (zero headroom) must be refused, required - 1
+		 * is one under the floor, and the floor and one above it pass — so neither a
 		 * reject-everything nor an accept-everything bug survives this. */
 		const measured = Math.ceil(auditPlanMinutes(cells));
 		const required = auditRequiredMinutes(cells);
@@ -475,45 +492,45 @@ describe("the audit step bound holds the plan it audits", () => {
 			join(root, ".github/workflows/e2e.yml"),
 			"utf8",
 		);
-		const cells = known?.core.cells ?? 0;
+		const cells = maxCoreShardCells;
 		expect(cells).toBeGreaterThan(0);
 		expect(coreJobHeadroomProblem(workflow, cells)).toBeNull();
 		/* NEGATIVE CONTROLS: the capture bound rising, the cap falling and the
 		 * cap missing must all be refused, or the margin is prose again. */
-		const capture170 = workflow.replace(
-			"timeout-minutes: 195",
-			"timeout-minutes: 225",
+		const captureTooHigh = workflow.replace(
+			'        timeout-minutes: 45\n        run: pnpm audit:capture --dir dist --out "$RUNNER_TEMP/frames" --relay "$MOCK_RELAY_URL" --tier core',
+			'        timeout-minutes: 60\n        run: pnpm audit:capture --dir dist --out "$RUNNER_TEMP/frames" --relay "$MOCK_RELAY_URL" --tier core',
 		);
-		expect(capture170).not.toBe(workflow);
-		expect(coreJobHeadroomProblem(capture170, cells)).not.toBeNull();
+		expect(captureTooHigh).not.toBe(workflow);
+		expect(coreJobHeadroomProblem(captureTooHigh, cells)).not.toBeNull();
 		const capLowered = workflow.replace(
-			"    timeout-minutes: 290",
-			"    timeout-minutes: 260",
+			"    timeout-minutes: 75",
+			"    timeout-minutes: 60",
 		);
 		expect(capLowered).not.toBe(workflow);
 		expect(coreJobHeadroomProblem(capLowered, cells)).not.toBeNull();
-		const capMissing = workflow.replace("    timeout-minutes: 290\n", "");
+		const capMissing = workflow.replace("    timeout-minutes: 75\n", "");
 		expect(capMissing).not.toBe(workflow);
 		expect(coreJobHeadroomProblem(capMissing, cells)).not.toBeNull();
 		/* QA round 1, Q1: a comment is documentation, not a bound. 999 above
-		 * the real 95 changes nothing; it cannot rescue a real 70 either; and a
+		 * the real 30 changes nothing; it cannot rescue a real 20 either; and a
 		 * commented-out key is no bound at all. */
 		const commented = workflow.replace(
-			"        timeout-minutes: 115\n        run: pnpm audit:run",
-			"        # timeout-minutes: 999\n        timeout-minutes: 115\n        run: pnpm audit:run",
+			"        timeout-minutes: 30\n        run: pnpm audit:run",
+			"        # timeout-minutes: 999\n        timeout-minutes: 30\n        run: pnpm audit:run",
 		);
 		expect(commented).not.toBe(workflow);
-		expect(coreAuditBoundMinutes(commented)).toBe(115);
-		const noisy70 = commented.replace(
-			"        timeout-minutes: 115\n",
-			"        timeout-minutes: 70\n",
+		expect(coreAuditBoundMinutes(commented)).toBe(30);
+		const noisy20 = commented.replace(
+			"        timeout-minutes: 30\n",
+			"        timeout-minutes: 20\n",
 		);
-		const noisy70Bound = coreAuditBoundMinutes(noisy70);
-		expect(noisy70Bound).toBe(70);
-		expect(auditBoundProblem(cells, noisy70Bound)).not.toBeNull();
+		const noisy20Bound = coreAuditBoundMinutes(noisy20);
+		expect(noisy20Bound).toBe(20);
+		expect(auditBoundProblem(cells, noisy20Bound)).not.toBeNull();
 		const muted = workflow.replace(
-			"        timeout-minutes: 115\n",
-			"        # timeout-minutes: 115\n",
+			"        timeout-minutes: 30\n",
+			"        # timeout-minutes: 30\n",
 		);
 		const mutedBound = coreAuditBoundMinutes(muted);
 		expect(mutedBound).toBeNull();

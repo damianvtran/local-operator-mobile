@@ -142,6 +142,8 @@ const captureOnly = args.includes("--capture-only");
 // the exact path it used rather than by a root that a fresh call re-mints empty.
 const profileOverride = flag("profile", "");
 const manifestOverride = flag("manifest", "");
+const saveRowsPath = flag("save-rows", "");
+const fromRowsPath = flag("from-rows", "");
 
 /**
  * The rule names the mutation self-test blinds. `--manifest` and `--capture-only`
@@ -192,6 +194,12 @@ const KNOWN_BLINDS = new Set([
 if (args.includes("--manifest") && manifestOverride === "") {
 	console.error(
 		"run-canary: --manifest needs a path (an empty value is not 'no override')",
+	);
+	process.exit(2);
+}
+if (args.includes("--from-rows") && fromRowsPath === "") {
+	console.error(
+		"run-canary: --from-rows needs a path (an empty value is not 'no override')",
 	);
 	process.exit(2);
 }
@@ -315,6 +323,16 @@ if (manifestOverride === "") {
 }
 
 const tokenArgs = ["--tokens", tokens];
+// Save the unblinded real-Chrome-probed rows on pass 1 so the clean-only
+// direction (and any caller passing `--from-rows`, such as `verify.ts`'s 18
+// mutation checks) replays the exact Chrome-probed rows without launching
+// Chrome again.
+const effectiveRowsPath =
+	fromRowsPath !== ""
+		? fromRowsPath
+		: saveRowsPath !== ""
+			? saveRowsPath
+			: join(out, "canary-rows.json");
 const defectsStatus = run(
 	"audit the defect page (a non-zero exit is the expected result)",
 	npx,
@@ -334,6 +352,9 @@ const defectsStatus = run(
 		"--settle",
 		"900",
 		"--quiet",
+		...(fromRowsPath !== ""
+			? ["--from-rows", fromRowsPath]
+			: ["--save-rows", effectiveRowsPath]),
 		...blind.flatMap((spec) => ["--blind", spec]),
 		...tokenArgs,
 	],
@@ -371,7 +392,7 @@ writeFileSync(cleanManifestPath, `${JSON.stringify(cleanManifest, null, 2)}\n`);
 // Its own report directory: both runs are otherwise rooted at the manifest's
 // directory, and the clean run would overwrite the defect run's report — which
 // silently turned the first assertion into a comparison of one report with
-// itself.
+// itself. Replays the exact unblinded clean rows already probed by pass 1.
 const cleanReportDir = join(out, "clean-report");
 const cleanStatus = run("audit the clean page (must pass)", npx, [
 	join(worktree, "tools", "audit", "audit.ts"),
@@ -382,6 +403,7 @@ const cleanStatus = run("audit the clean page (must pass)", npx, [
 	"--settle",
 	"900",
 	"--quiet",
+	...(existsSync(effectiveRowsPath) ? ["--from-rows", effectiveRowsPath] : []),
 	...tokenArgs,
 ]);
 

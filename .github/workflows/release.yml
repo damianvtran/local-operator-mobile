@@ -84,6 +84,12 @@ env:
   # only permitted network calls are the store endpoints it was handed should not
   # also be filing a usage report.
   FASTLANE_OPT_OUT_USAGE: "1"
+  # Release builds link Release Expo precompiled XCFrameworks directly and use
+  # ccache for C/C++/ObjC pods when ccache is installed in the iOS job.
+  EXPO_PRECOMPILED_FLAVOR: release
+  USE_CCACHE: "1"
+  CCACHE_MAXSIZE: 1G
+  CCACHE_SLOPPINESS: clang_index_store,file_stat_matches,include_file_ctime,include_file_mtime,ivfsoverlay,pch_defines,modules,system_headers,time_macros
 
 jobs:
   version:
@@ -284,7 +290,9 @@ jobs:
 
   android:
     name: Android (signed AAB + APK)
-    needs: [version, credentials, gate]
+    # Build in parallel with `gate` to cut wall-clock release time; `publish`
+    # remains gated on `gate` succeeding before any Release or store upload.
+    needs: [version, credentials]
     if: ${{ inputs.dry_run != true && contains(needs.credentials.outputs.platforms, 'android') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -312,6 +320,8 @@ jobs:
           java-version: "17"
 
       - uses: gradle/actions/setup-gradle@b9bee63ef481cc545e4517ec730544a4d8b1dfa0 # v6.4.0
+        with:
+          cache-read-only: true
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -365,7 +375,7 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew bundleRelease assembleRelease --no-daemon
+          ./gradlew bundleRelease assembleRelease --build-cache -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
 
       - name: Assert the artefacts are signed with a release key
         # `assembleRelease` will happily produce an APK signed by whatever its
@@ -377,7 +387,7 @@ jobs:
         run: |
           set -euo pipefail
           # `apksigner` ships with the Android build-tools but is not on PATH.
-          apksigner=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" -name apksigner -type f | sort | tail -1)
+          apksigner=$(ls -1 "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner | sort -V | tail -1)
           echo "apksigner: $apksigner"
           "$apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk \
             | tee "$RUNNER_TEMP/apk-certs.txt"
@@ -404,7 +414,9 @@ jobs:
 
   ios:
     name: iOS (signed IPA)
-    needs: [version, credentials, gate]
+    # Build in parallel with `gate` to cut wall-clock release time; `publish`
+    # remains gated on `gate` succeeding before any Release or store upload.
+    needs: [version, credentials]
     if: ${{ inputs.dry_run != true && contains(needs.credentials.outputs.platforms, 'ios') }}
     runs-on: macos-26
     timeout-minutes: 120
@@ -423,6 +435,26 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
+
+      - name: Install ccache
+        run: |
+          set -euo pipefail
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Cache iOS signed build artifacts (ccache, Xcode CAS, ReactNative, CocoaPods)
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/ccache
+            ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ~/Library/Caches/ReactNative
+            ~/Library/Caches/CocoaPods
+          key: ios-ipa-build-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          restore-keys: |
+            ios-ipa-build-
+            ios-sim-build-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -661,17 +693,12 @@ jobs:
     # Same environment as the jobs that already read the APPLE_ASC_* secrets.
     environment: release
     steps:
-      # Only the Fastfile, Gemfile and the local action are read: no dependency
-      # install, no history.
-      - uses: actions/checkout@v7
-
-      # `bundle exec fastlane`, pinned by Gemfile.lock, exactly as `publish` and the
-      # macOS leg of the `fastlane` job resolve it.
-      - uses: ./.github/actions/setup-fastlane
-
       # The `ios-ipa` artifact this run's `ios` job uploaded: the same bytes that
       # `publish` renamed to local-operator-<version>.ipa and attached to the
-      # Release. It holds exactly one `.ipa`, which is all the lane's glob accepts.
+      # Release. Uploading directly with Xcode's `xcrun altool --upload-app`
+      # skips installing Ruby/Bundler/105 fastlane gems on macos-26 (~2-4 min
+      # saved right on the release critical path) while authenticating with the
+      # exact same App Store Connect API key.
       - uses: actions/download-artifact@v8
         with:
           name: ios-ipa
@@ -679,25 +706,38 @@ jobs:
 
       - name: Decode the App Store Connect API key
         env:
+          APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
           APPLE_ASC_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_ASC_PRIVATE_KEY_BASE64 }}
         run: |
           set -euo pipefail
           umask 077
+          : "${APPLE_ASC_KEY_ID:?No App Store Connect key id in release environment}"
           : "${APPLE_ASC_PRIVATE_KEY_BASE64:?No App Store Connect private key in release environment}"
-          printf '%s' "$APPLE_ASC_PRIVATE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/asc-api-key.p8"
+          mkdir -p "$RUNNER_TEMP/asc-keys"
+          printf '%s' "$APPLE_ASC_PRIVATE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/asc-keys/AuthKey_${APPLE_ASC_KEY_ID}.p8"
 
-      - name: Upload the IPA to TestFlight (fastlane)
+      - name: Upload the IPA to TestFlight (xcrun altool)
         env:
           APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
           APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
-          APPLE_ASC_PRIVATE_KEY_PATH: ${{ runner.temp }}/asc-api-key.p8
-          # The directory, not the file: the lane globs `*.ipa` in it.
-          LO_IOS_IPA_DIR: ${{ github.workspace }}/artifacts
-        run: bundle exec fastlane ios testflight
+          API_PRIVATE_KEYS_DIR: ${{ runner.temp }}/asc-keys
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ipas=(artifacts/*.ipa)
+          if [ "${#ipas[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one .ipa in artifacts/, found ${#ipas[@]}"
+            exit 1
+          fi
+          xcrun altool --upload-app \
+            --type ios \
+            --file "${ipas[0]}" \
+            --apiKey "$APPLE_ASC_KEY_ID" \
+            --apiIssuer "$APPLE_ASC_ISSUER_ID"
 
       - name: Remove the decoded App Store Connect key
         if: always()
-        run: rm -f "$RUNNER_TEMP/asc-api-key.p8"
+        run: rm -rf "$RUNNER_TEMP/asc-keys"
 
   app-store:
     name: App Store submission (App Review)

@@ -143,23 +143,22 @@ jobs:
           # — a pin bump — must run this job). A change confined to anything else
           # cannot alter a re-render.
           design=$(printf '%s\n' "$files" \
-            | grep -E '^(design/|docs/design/|src/ui/|scripts/|tailwind\.config\.|package\.json$|pnpm-lock\.yaml$|design-kit\.lock\.json$|\.github/workflows/ci\.yml$)' \
+            | grep -E '^(design/|docs/design/|src/ui/|scripts/build-theme\.ts$|scripts/design/|tailwind\.config\.|package\.json$|pnpm-lock\.yaml$|design-kit\.lock\.json$|\.github/workflows/ci\.yml$)' \
             || true)
           if [ -n "$design" ]; then
             echo "design=true" >> "$GITHUB_OUTPUT"
             printf 'design surfaces touched:\n%s\n' "$(printf '%s\n' "$design" | head -20)"
           else
             echo "design=false" >> "$GITHUB_OUTPUT"
-            echo "nothing under design/, docs/design/, src/ui/, scripts/, the kit pin or the configs changed — the macOS design job is skipped"
+            echo "nothing under design/, docs/design/, src/ui/, scripts/build-theme.ts, scripts/design/, the kit pin or the configs changed — the macOS design job is skipped"
           fi
 
   checks:
-    name: Checks (lint, format, types, unit tests, web export)
+    name: Checks (lint, format, types, web export)
     runs-on: ubuntu-latest
     # Bounded so a wedged step cannot hold a runner for GitHub's 360-minute
-    # default. A cold run is 4-7 minutes; the bound is the diagnosis, not the
-    # budget.
-    timeout-minutes: 30
+    # default. Unit tests run in parallel in `unit-tests` (2 shards).
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -212,9 +211,6 @@ jobs:
       - name: App Store release notes schema (release/app-store-notes.md)
         run: pnpm release:notes:check
 
-      - name: Unit tests (vitest, Node environment)
-        run: pnpm test
-
       # LINT RUNS AFTER THE APP'S OWN GATES, and the ordering is deliberate: on a
       # tree where `tools/**` is still unformatted (the audit harness arrived
       # without ever meeting biome), a lint failure would otherwise be the first
@@ -245,6 +241,36 @@ jobs:
           # The frames and reports a design or UX round needs are uploaded by
           # whichever job produces them; this is the bundle those rounds load.
           retention-days: 30
+
+  unit-tests:
+    name: Unit tests (shard ${{ matrix.shard }})
+    # Sharded in parallel with `checks` so the 800+ file Vitest suite completes
+    # in ~1.5-2 minutes instead of blocking lint/export sequentially.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Integration tests (i18n strings ratchet, version derivation) inspect
+          # git history and branch refs; match `checks`'s full checkout.
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Unit tests (vitest, Node environment, shard ${{ matrix.shard }})
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}
 
   # Synthetic QA bundle: never built by workflow_call/release or native jobs.
   team-bridge-qa:
@@ -556,8 +582,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Cache pinned Chrome for Testing archive
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/chrome-cft-cache
+          key: design-kit-cft-${{ hashFiles('design/preview/capture-chrome.pin') }}
+
       - name: Freeze the capture renderer for the whole job
         id: freeze
+        env:
+          CAPTURE_CHROME_CACHE_DIR: ${{ runner.temp }}/chrome-cft-cache
         # PINNED, NOT COPIED. The job used to copy the runner image's own
         # /Applications/Google Chrome.app, so the gate's verdict depended on which
         # image the runner landed on. The macos-26 pool is MIXED: image
@@ -680,6 +714,9 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install the rasterizer and ImageMagick
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: brew install librsvg imagemagick
 
       - name: Are the tools the gates need actually present?
@@ -771,10 +808,13 @@ jobs:
           for dir in "$HOME/local-operator-site/public/fonts" "$HOME/local-operator-ui/public/fonts"; do
             if [ -d "$dir" ]; then reference_fonts=true; fi
           done
+          # Check ONLY preview + feature here (listing frames have their own hard
+          # gate below, avoiding a 2x duplicate render of all 26 frames) and save
+          # the freshly rendered PNGs for artifact upload (avoiding a 3rd launch).
           if [ "$reference_fonts" = true ]; then
             echo "reference faces present — this is a hard gate on this run"
-            node design/preview/capture.mjs --check
-          elif node design/preview/capture.mjs --check; then
+            node design/preview/capture.mjs --target preview,feature --check --save-rendered "$RUNNER_TEMP/design-previews"
+          elif node design/preview/capture.mjs --target preview,feature --check --save-rendered "$RUNNER_TEMP/design-previews"; then
             echo "preview capture: every committed capture re-rendered identically"
           else
             echo "::warning::the preview capture gate could not make its claim on this run: the shipped typefaces (Figtree, JetBrains Mono) are not available to the capture harness, so the sheet renders in the platform fallback face and every committed capture differs. Reported, not failed — see docs/ci.md, \"When a run goes red\"."
@@ -858,20 +898,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Render the preview sheet for the review rounds
-        # These are the frames a designer or UX round looks at. They are written
-        # into the tree by the generator and uploaded as an artefact, never
-        # committed from CI — a frame is evidence about a revision, not a file
-        # the repository should carry a second copy of.
-        run: node design/preview/capture.mjs
-
       - name: Upload the rendered frames
+        # Reuses the freshly rendered preview sheet + feature graphic saved by
+        # the preview check step above instead of launching Chrome a third time.
         uses: actions/upload-artifact@v7
         with:
           name: design-previews
-          path: |
-            docs/design/preview/*.png
-            design/app-icon/store/play-feature-graphic-1024x500.png
+          path: ${{ runner.temp }}/design-previews
           retention-days: 30
 
       - name: Unlock the frozen capture renderer
@@ -900,6 +933,7 @@ jobs:
     needs:
       - changes
       - checks
+      - unit-tests
       - team-bridge-qa
       - release-staging
       - design-kit
@@ -918,7 +952,7 @@ jobs:
           const event = process.env.EVENT ?? "";
           const designNeeded = process.env.DESIGN_NEEDED ?? "";
 
-          const expected = ["changes", "checks", "team-bridge-qa", "release-staging", "design-kit"];
+          const expected = ["changes", "checks", "unit-tests", "team-bridge-qa", "release-staging", "design-kit"];
           const bad = [];
 
           for (const job of expected) {

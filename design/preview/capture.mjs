@@ -26,14 +26,16 @@
  * once per launch, from a process the contributor never sees.
  */
 
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { promisify } from "node:util";
 import {
 	alphaTool,
-	largestDifference,
-	pixelDifference,
+	compareFramesAsync,
 	STRAY_PIXELS,
 } from "./frame-difference.mjs";
+
+const execFileAsync = promisify(execFile);
 
 import { createDiagnostics, fontHashes, rendererFacts, rendererLine, retainSafely } from "./capture-diagnostics.mjs";
 
@@ -92,8 +94,25 @@ const keepScratch = process.argv.includes("--keep-scratch");
  * that cannot fail, one layer up. Generation keeps its narrower default: writing
  * the sheet is the common case, and the feature graphic and the frames are
  * rendered deliberately. */
+/* `--save-rendered <dir>` copies freshly rendered (and alpha-stripped) captures
+ * into `<dir>` even in `--check` mode so CI can upload them as review artifacts
+ * without launching a duplicate render pass. */
+const saveRenderedDir = arg("save-rendered", null);
+/* `--workers <N>` controls parallel CDP tab + ImageMagick verification for the
+ * 26 store listing frames (default 4). */
+const workersArg = Number(arg("workers", "4"));
+const workers = Number.isInteger(workersArg) && workersArg >= 1 ? workersArg : 4;
+
 const explicitTarget = arg("target", null);
 const target = explicitTarget ?? (check ? "all" : "preview");
+const targets = new Set(
+	target === "all"
+		? ["preview", "feature", "frames"]
+		: String(target)
+				.split(",")
+				.map((item) => item.trim())
+				.filter(Boolean),
+);
 
 /* ---- Chrome ------------------------------------------------------------ */
 
@@ -195,54 +214,62 @@ if (!page) {
 
 /* ---- a minimal CDP client --------------------------------------------- */
 
-const ws = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise((res, rej) => {
-	ws.addEventListener("open", res, { once: true });
-	ws.addEventListener("error", rej, { once: true });
-});
-
-let nextId = 1;
-const pending = new Map();
-const events = new Map();
-ws.addEventListener("message", (ev) => {
-	const msg = JSON.parse(ev.data);
-	if (msg.id !== undefined) {
-		const p = pending.get(msg.id);
-		if (!p) return;
-		pending.delete(msg.id);
-		if (msg.error) p.reject(new Error(JSON.stringify(msg.error)));
-		else p.resolve(msg.result);
-		return;
-	}
-	const waiters = events.get(msg.method);
-	if (waiters) {
-		events.delete(msg.method);
-		for (const w of waiters) w(msg.params);
-	}
-});
-
-const send = (method, params = {}) =>
-	new Promise((resolve, reject) => {
-		const id = nextId++;
-		pending.set(id, { resolve, reject });
-		ws.send(JSON.stringify({ id, method, params }));
+const openCdpSocket = async (webSocketUrl) => {
+	const socket = new WebSocket(webSocketUrl);
+	await new Promise((res, rej) => {
+		socket.addEventListener("open", res, { once: true });
+		socket.addEventListener("error", rej, { once: true });
 	});
-
-const onEvent = (method) =>
-	new Promise((resolve) => {
-		const list = events.get(method) ?? [];
-		list.push(resolve);
-		events.set(method, list);
+	let nextId = 1;
+	const pending = new Map();
+	const events = new Map();
+	socket.addEventListener("message", (ev) => {
+		const msg = JSON.parse(ev.data);
+		if (msg.id !== undefined) {
+			const p = pending.get(msg.id);
+			if (!p) return;
+			pending.delete(msg.id);
+			if (msg.error) p.reject(new Error(JSON.stringify(msg.error)));
+			else p.resolve(msg.result);
+			return;
+		}
+		const waiters = events.get(msg.method);
+		if (waiters) {
+			events.delete(msg.method);
+			for (const w of waiters) w(msg.params);
+		}
 	});
+	const send = (method, params = {}) =>
+		new Promise((resolve, reject) => {
+			const id = nextId++;
+			pending.set(id, { resolve, reject });
+			socket.send(JSON.stringify({ id, method, params }));
+		});
+	const onEvent = (method) =>
+		new Promise((resolve) => {
+			const list = events.get(method) ?? [];
+			list.push(resolve);
+			events.set(method, list);
+		});
+	return {
+		send,
+		onEvent,
+		close: () => socket.close(),
+	};
+};
 
-await send("Page.enable");
-await send("Runtime.enable");
+const primarySession = await openCdpSocket(page.webSocketDebuggerUrl);
+await primarySession.send("Page.enable");
+await primarySession.send("Runtime.enable");
 
 /* Browser-target SystemInfo is not available on the page socket. Read it through
  * a separate, bounded diagnostic connection; never change renderer flags in an
  * attempt to make the existing gate pass. Unsupported facts remain absent. */
+const versionInfo = await (
+	await fetch(`http://127.0.0.1:${portLine}/json/version`, { signal: AbortSignal.timeout(5000) })
+).json();
 const browserFacts = async () => {
-	const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${portLine}/json/version`, { signal: AbortSignal.timeout(5000) })).json();
+	const { webSocketDebuggerUrl } = versionInfo;
 	const socket = new WebSocket(webSocketDebuggerUrl);
 	try {
 		return await new Promise((resolve, reject) => {
@@ -275,11 +302,12 @@ const browserFacts = async () => {
 const renderer = check ? await browserFacts().catch(() => ({ unavailable: true })) : null;
 if (check) console.log(rendererLine(renderer));
 let retainListing = null;
-if (check && process.env.CAPTURE_DIAGNOSTICS_DIR && ["all", "frames"].includes(target)) {
+if (check && process.env.CAPTURE_DIAGNOSTICS_DIR) {
 	try {
+		const invocation = targets.size === 1 && targets.has("frames") ? "frames" : "all";
 		retainListing = createDiagnostics({
 			directory: process.env.CAPTURE_DIAGNOSTICS_DIR,
-			invocation: target,
+			invocation,
 			renderer,
 			fonts: fontHashes(new URL("fonts/", root).pathname),
 			makeDifference: (fresh, reference, output) => execFileSync(alphaTool(), [
@@ -299,7 +327,7 @@ const retainEvidence = (listing, fresh, reference, metrics) => {
  * `shot()` for capturing. `settle` exists because a font that swaps in after
  * the load event changes the metrics: capturing on loadEventFired alone gives a
  * frame with the fallback face, which is a still nobody would sign off. */
-const openPage = async ({
+const openPageOn = async (session, {
 	file,
 	width,
 	height,
@@ -308,6 +336,7 @@ const openPage = async ({
 	extraCss = "",
 	query = null,
 }) => {
+	const { send, onEvent } = session;
 	await send("Emulation.setDeviceMetricsOverride", {
 		width,
 		height,
@@ -427,6 +456,8 @@ const openPage = async ({
 	};
 };
 
+const openPage = (opts) => openPageOn(primarySession, opts);
+
 /* ---- 1. fonts, when the sibling checkouts are present ------------------ */
 
 /* The sheet wants the REAL typefaces — a preview rendered in the fallback face
@@ -522,37 +553,44 @@ const stale = (path, why) => {
 	process.exitCode = 1;
 };
 
+let freshSeq = 0;
+
 /** In generation mode: write. In `--check`: compare against the committed file
  * and report the strongest comparison that passed. `fuzz` is the surface's own
  * tolerance, passed by the caller from `frames.json`. */
-const save = (pngBuffer, outPath, { reencode = null, fuzz = 0, listing = null } = {}) => {
+const save = async (pngBuffer, outPath, { reencode = null, fuzz = 0, listing = null, log = console.log } = {}) => {
+	const name = outPath.split("/").pop();
 	if (!check) {
 		writeFileSync(outPath, pngBuffer);
 		previewTargets.push(outPath);
-		if (reencode) reencode(outPath);
+		if (reencode) await reencode(outPath);
+		if (saveRenderedDir) {
+			mkdirSync(saveRenderedDir, { recursive: true });
+			copyFileSync(outPath, `${saveRenderedDir}/${name}`);
+		}
 		return;
 	}
-	const fresh = `${scratchVerify}/${outPath.split("/").pop()}`;
+	/* Monotonic prefix avoids filename collisions when parallel workers verify
+	 * identically-named slugs across surfaces (`01-session-transcript.png`). */
+	const fresh = `${scratchVerify}/${++freshSeq}-${name}`;
 	writeFileSync(fresh, pngBuffer);
-	if (reencode) reencode(fresh);
+	if (reencode) await reencode(fresh);
+	if (saveRenderedDir) {
+		mkdirSync(saveRenderedDir, { recursive: true });
+		copyFileSync(fresh, `${saveRenderedDir}/${name}`);
+	}
 	if (!existsSync(outPath)) return stale(outPath, "missing");
 	if (readFileSync(fresh).equals(readFileSync(outPath))) {
 		retainEvidence(listing, fresh, outPath, { strict: 0, beyondFuzz: 0, largest: 0, fuzz, stale: false });
-		console.log(`  ${outPath.split("/").pop()}: byte-identical`);
+		log(`  ${name}: byte-identical`);
 		return verified.push(outPath);
 	}
 	/* Both counts, always. `strict` is the number of pixels that differ from the
 	 * committed capture at zero tolerance; `differing` is the same count under the
-	 * surface's fuzz, and is the pass/fail rule. Printed together so the log says
-	 * whether the fuzz was doing any work on this frame. */
-	const name = outPath.split("/").pop();
-	const strict = pixelDifference(fresh, outPath, 0);
-	const differing = fuzz === 0 ? strict : pixelDifference(fresh, outPath, fuzz);
-	/* Measured only where something actually differs — the strict count, the
-	 * tolerated count, or both — and used in every message below: how far the worst
-	 * pixel moved. Skipped entirely on the pixel-identical path, where it is 0 by
-	 * definition and the extra decode would buy nothing. */
-	const spread = differing === 0 && strict === 0 ? 0 : largestDifference(fresh, outPath);
+	 * surface's fuzz, and is the pass/fail rule. Computed in ONE async ImageMagick
+	 * pass so parallel workers never block each other. */
+	const { strict, differing, spread: rawSpread } = await compareFramesAsync(fresh, outPath, fuzz);
+	const spread = differing === 0 && strict === 0 ? 0 : rawSpread;
 	const worst = Number.isFinite(spread) ? `; largest ${spread}/255` : "";
 	retainEvidence(listing, fresh, outPath, {
 		strict, beyondFuzz: differing, largest: spread, fuzz,
@@ -560,21 +598,21 @@ const save = (pngBuffer, outPath, { reencode = null, fuzz = 0, listing = null } 
 	});
 	if (differing === 0) {
 		if (fuzz === 0) {
-			console.log(
+			log(
 				`  ${name}: pixels identical (bytes differ — the encoder wrote different bytes for the same pixels)`,
 			);
 		} else if (strict === 0) {
-			console.log(
+			log(
 				`  ${name}: pixels identical at zero tolerance as well as within the ${fuzz}% fuzz ` +
 					"(bytes differ — the fuzz was not needed on this frame)",
 			);
 		} else if (Number.isFinite(strict)) {
-			console.log(
+			log(
 				`  ${name}: pixels identical within the ${fuzz}% resampling fuzz — ` +
 					`${strict} pixel(s) differ at zero tolerance${worst}, so the fuzz was load-bearing (bytes differ)`,
 			);
 		} else {
-			console.log(
+			log(
 				`  ${name}: pixels identical within the ${fuzz}% resampling fuzz (bytes differ; ` +
 					"the zero-tolerance count could not be made)",
 			);
@@ -582,7 +620,7 @@ const save = (pngBuffer, outPath, { reencode = null, fuzz = 0, listing = null } 
 		return verified.push(outPath);
 	}
 	if (fuzz > 0 && Number.isFinite(differing) && differing > 0 && differing <= STRAY_PIXELS) {
-		console.log(
+		log(
 			`  ${name}: pixels identical within the ${fuzz}% fuzz except ${differing} isolated ` +
 				`pixel(s)${worst} — inside the ${STRAY_PIXELS}-pixel encoder allowance (bytes differ)`,
 		);
@@ -613,7 +651,7 @@ const verified = [];
 const scratchVerify = `${scratch}/verify`;
 mkdirSync(scratchVerify, { recursive: true });
 
-if (target === "preview" || target === "all") {
+if (targets.has("preview")) {
 	const outDir = new URL("../../docs/design/preview/", here).pathname;
 	mkdirSync(outDir, { recursive: true });
 	for (const theme of ["dark", "light"]) {
@@ -629,7 +667,7 @@ if (target === "preview" || target === "all") {
 		 * what the app's own screenshots are taken at. */
 		const viewport = await pagep.shot();
 		const viewportPath = `${outDir}kit-${theme}-390x844@3x.png`;
-		save(viewport, viewportPath);
+		await save(viewport, viewportPath);
 		/* And the whole sheet in one image, because the review needs the parts
 		 * that are below the fold on a 844-tall screen. Captured by growing the
 		 * viewport to the document height rather than with a beyond-viewport clip —
@@ -637,7 +675,7 @@ if (target === "preview" || target === "all") {
 		await pagep.resize(pagep.metrics.h);
 		const full = await pagep.shot();
 		const fullPath = `${outDir}kit-${theme}-full@3x.png`;
-		save(full, fullPath);
+		await save(full, fullPath);
 		console.log(
 			`${theme}: viewport ${viewport.length} B, full sheet ${pagep.metrics.h}pt -> ${full.length} B`,
 		);
@@ -654,7 +692,7 @@ if (target === "preview" || target === "all") {
  * strip is part of the artefact, so it is applied to the fresh render too when
  * checking — otherwise the comparison would be between two different encodings
  * and would always fail. */
-const stripAlpha24 = (path) => {
+const stripAlpha24 = async (path) => {
 	const bin = alphaTool();
 	if (!bin) {
 		console.warn(
@@ -665,10 +703,9 @@ const stripAlpha24 = (path) => {
 	}
 	/* Drop the timestamp chunks for the same reason the icon generator does:
 	 * a `tIME` chunk makes a byte gate impossible for no benefit. */
-	execFileSync(
+	await execFileAsync(
 		bin,
 		[path, "-alpha", "off", "-define", "png:exclude-chunks=time,date", `PNG24:${path}`],
-		{ stdio: "pipe" },
 	);
 	const bytes = readFileSync(path);
 	if (bytes[25] === 6) {
@@ -679,7 +716,7 @@ const stripAlpha24 = (path) => {
 
 /* ---- 3. the Play feature graphic -------------------------------------- */
 
-if (target === "feature" || target === "all") {
+if (targets.has("feature")) {
 	const pagep = await openPage({
 		file: "design/app-icon/store/play-feature-graphic.html",
 		width: 1024,
@@ -693,12 +730,12 @@ if (target === "feature" || target === "all") {
 	console.log(
 		`feature graphic: ${png.length} B, alpha channel: ${hasAlpha ? "present" : "none"}`,
 	);
-	save(png, outPath, { reencode: hasAlpha ? stripAlpha24 : null });
+	await save(png, outPath, { reencode: hasAlpha ? stripAlpha24 : null });
 }
 
 /* ---- 4. store-screenshot frames --------------------------------------- */
 
-if (target === "frames" || target === "all") {
+if (targets.has("frames")) {
 	/* A template rendered with no query is not a listing: it is the empty slot,
 	 * and it is rendered only so its canvas can be asserted against the store's
 	 * spec. One surface at a time, from frames.json, so a template and the
@@ -736,90 +773,115 @@ if (target === "frames" || target === "all") {
 	 * every surface's frames byte-for-byte like the preview sheet, and the canvas
 	 * size is asserted on every one — an off-size listing is rejected by the
 	 * store, not resized. */
+	const frameJobs = [];
 	for (const surface of set.surfaces) {
 		const frameDir = new URL(`store-screenshots/${surface.outDir}/`, root).pathname;
 		if (!check) mkdirSync(frameDir, { recursive: true });
 		for (const frame of surface.frames) {
-			const capture = `${surface.capture.dir}/${frame.slug}.png`;
-			const query = {
-				eyebrow: frame.eyebrow,
-				headline: frame.headline,
-				capture,
-			};
-			/* Play's slot is taller than a phone screen, so the capture is anchored
-			 * to the top or bottom edge inside it and the template crops the rest
-			 * (`frames.json` names the edge per shot); the App Store templates have
-			 * no crop and are not sent one. */
-			if (frame.crop) query.crop = frame.crop;
-			const pagep = await openPage({
-				file: `design/store-screenshots/${surface.template}`,
-				width: surface.canvas.width,
-				height: surface.canvas.height,
-				dpr: 1,
-				theme: "dark",
-				query,
-			});
-			/* The slot's image is decoded before the shot is taken, and its OWN
-			 * pixel size is asserted against the capture spec: a wrong path renders a
-			 * broken image, which is a plausible blank at exactly the right canvas
-			 * size. */
-			await pagep.evaluate(
-				"Promise.all([...document.images].map((i) => i.decode().catch(() => null)))",
+			frameJobs.push({ surface, frame, frameDir });
+		}
+	}
+
+	/* Pipeline Chrome capture with a bounded N-way async ImageMagick pool:
+	 * Chrome renders sequentially on the single foreground tab (avoiding
+	 * macOS multi-window GPU/rAF stalls) while up to `workers` async
+	 * `magick` processes run alpha-strip + single-pass `mpr:diff` checks
+	 * concurrently with the next frame renders. */
+	const inFlight = new Set();
+	const compareTasks = [];
+	const enqueueCompare = (fn) => {
+		const task = fn().finally(() => inFlight.delete(task));
+		inFlight.add(task);
+		compareTasks.push(task);
+		return task;
+	};
+	const waitForSlot = async () => {
+		while (inFlight.size >= workers) {
+			await Promise.race(inFlight);
+		}
+	};
+
+	const jobLogs = new Array(frameJobs.length);
+	for (let idx = 0; idx < frameJobs.length; idx += 1) {
+		const { surface, frame, frameDir } = frameJobs[idx];
+		const logs = [];
+		jobLogs[idx] = logs;
+		const capture = `${surface.capture.dir}/${frame.slug}.png`;
+		const query = {
+			eyebrow: frame.eyebrow,
+			headline: frame.headline,
+			capture,
+		};
+		if (frame.crop) query.crop = frame.crop;
+		const pagep = await openPage({
+			file: `design/store-screenshots/${surface.template}`,
+			width: surface.canvas.width,
+			height: surface.canvas.height,
+			dpr: 1,
+			theme: "dark",
+			query,
+		});
+		await pagep.evaluate(
+			"Promise.all([...document.images].map((i) => i.decode().catch(() => null)))",
+		);
+		const shown = await pagep.evaluate(
+			'(() => { const i = document.getElementById("capture"); return i === null ? null : { w: i.naturalWidth, h: i.naturalHeight }; })()',
+		);
+		if (
+			shown === null ||
+			shown.w !== surface.capture.pixels.width ||
+			shown.h !== surface.capture.pixels.height
+		) {
+			console.error(
+				`PROBLEM: ${surface.id}/${frame.slug} — the slot shows ` +
+					`${shown === null ? "no image" : `${shown.w}x${shown.h}`} where ${capture} should be ` +
+					`${surface.capture.pixels.width}x${surface.capture.pixels.height}`,
 			);
-			const shown = await pagep.evaluate(
-				'(() => { const i = document.getElementById("capture"); return i === null ? null : { w: i.naturalWidth, h: i.naturalHeight }; })()',
+			process.exitCode = 1;
+			continue;
+		}
+		const meta = await pagep.evaluate(`(() => {
+			const hit = /(\\d{3,4}\\s*×\\s*\\d{3,4})|@1x|\\balt:/i.exec(document.body.innerText);
+			return { hit: hit === null ? null : hit[0], spec: document.querySelector(".spec") !== null };
+		})()`);
+		if (meta === null || meta.hit !== null || meta.spec) {
+			console.error(
+				`PROBLEM: ${surface.id}/${frame.slug} — the composed frame carries build metadata ` +
+					`(${meta === null ? "the check could not run" : meta.spec ? "a .spec block" : JSON.stringify(meta.hit)})`,
 			);
-			if (
-				shown === null ||
-				shown.w !== surface.capture.pixels.width ||
-				shown.h !== surface.capture.pixels.height
-			) {
-				console.error(
-					`PROBLEM: ${surface.id}/${frame.slug} — the slot shows ` +
-						`${shown === null ? "no image" : `${shown.w}x${shown.h}`} where ${capture} should be ` +
-						`${surface.capture.pixels.width}x${surface.capture.pixels.height}`,
-				);
-				process.exitCode = 1;
-				continue;
-			}
-			/* No build metadata on a store asset. The templates used to draw a spec
-			 * block ("App Store · 6.9\"", "1320 × 2868 @1x", the alt-size list) beside
-			 * their wordmark; that describes the FILE to a maintainer and would have
-			 * shipped inside every listing (review round 1, Q1). Asserted here rather
-			 * than trusted to stay deleted: the canvas size and the alt sizes belong in
-			 * this script's own output, not in the image. */
-			const meta = await pagep.evaluate(`(() => {
-				const hit = /(\\d{3,4}\\s*×\\s*\\d{3,4})|@1x|\\balt:/i.exec(document.body.innerText);
-				return { hit: hit === null ? null : hit[0], spec: document.querySelector(".spec") !== null };
-			})()`);
-			if (meta === null || meta.hit !== null || meta.spec) {
-				console.error(
-					`PROBLEM: ${surface.id}/${frame.slug} — the composed frame carries build metadata ` +
-						`(${meta === null ? "the check could not run" : meta.spec ? "a .spec block" : JSON.stringify(meta.hit)})`,
-				);
-				process.exitCode = 1;
-				continue;
-			}
-			const png = await pagep.shot();
-			// Observe fonts after capture; diagnostic failure must not change the verdict.
-			const faces = retainListing ? await pagep.evaluate(
-				'[...document.fonts].map(({ family, status, weight }) => ({ family, status, weight }))',
-			).catch(() => []) : [];
-			const { width: w, height: h } = pngDimensions(png);
-			const ok = w === surface.canvas.width && h === surface.canvas.height;
-			console.log(
-				`${surface.id}/${frame.slug}: ${w}x${h} ${ok ? "(matches the required size)" : `(PROBLEM: expected ${surface.canvas.width}x${surface.canvas.height})`} · capture ${shown.w}x${shown.h}`,
-			);
-			if (!ok) {
-				process.exitCode = 1;
-				continue;
-			}
+			process.exitCode = 1;
+			continue;
+		}
+		const png = await pagep.shot();
+		const faces = retainListing
+			? await pagep
+					.evaluate(
+						'[...document.fonts].map(({ family, status, weight }) => ({ family, status, weight }))',
+					)
+					.catch(() => [])
+			: [];
+		const { width: w, height: h } = pngDimensions(png);
+		const ok = w === surface.canvas.width && h === surface.canvas.height;
+		logs.push(
+			`${surface.id}/${frame.slug}: ${w}x${h} ${ok ? "(matches the required size)" : `(PROBLEM: expected ${surface.canvas.width}x${surface.canvas.height})`} · capture ${shown.w}x${shown.h}`,
+		);
+		if (!ok) {
+			process.exitCode = 1;
+			continue;
+		}
+		await waitForSlot();
+		enqueueCompare(() =>
 			save(png, `${frameDir}${frame.slug}.png`, {
 				reencode: stripAlpha24,
 				fuzz: surface.compareFuzz ?? 0,
 				listing: { surface: surface.id, slug: frame.slug, faces },
-			});
-		}
+				log: (line) => logs.push(line),
+			}),
+		);
+	}
+	await Promise.all(compareTasks);
+	for (const lines of jobLogs) {
+		for (const line of lines ?? []) console.log(line);
 	}
 }
 
@@ -832,7 +894,7 @@ function pngDimensions(buf) {
 
 /* ---- teardown ---------------------------------------------------------- */
 
-ws.close();
+primarySession.close();
 /* SIGTERM to the browser PID alone is not enough (measured: 0-5 helper
  * processes survive, varying run to run), so the profile path is the scope —
  * it is unique to this run, which is what keeps this from ever matching a
