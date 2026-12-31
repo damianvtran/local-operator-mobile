@@ -1,7 +1,13 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CloudError } from "@/connection/cloud-client";
+import { CloudError, createCloudClient } from "@/connection/cloud-client";
+import {
+	cloudProjectionFor,
+	createCloudEndpoints,
+} from "@/connection/cloud-endpoints";
+import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-list";
+import { useCloudSessionSettings } from "@/features/cloud-session/use-cloud-session-settings";
 import { useCloudCapacitySlice } from "@/features/cloud-target/cloud-capacity-store";
 import { selectCloudNewChatTarget } from "@/features/cloud-target/cloud-target-store";
 import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
@@ -70,7 +76,17 @@ vi.mock("@/connection/cloud-client", async (importOriginal) => {
 	return {
 		...orig,
 		createCloudClient: (deps: Parameters<typeof orig.createCloudClient>[0]) => {
-			const base = orig.createCloudClient(deps);
+			const base = orig.createCloudClient({
+				...deps,
+				fetchImpl:
+					deps.fetchImpl ??
+					(async (url) => {
+						const result = String(url).includes("/history")
+							? { entries: [], has_more: false }
+							: { data: [] };
+						return Response.json({ result });
+					}),
+			});
 			return {
 				...base,
 				openStream: (sid: string, opts: { signal?: AbortSignal }) =>
@@ -161,6 +177,81 @@ describe("P8 R2 mounted runtime & account-scope regressions (S-1, S-3, S-7)", ()
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
+	});
+
+	it("takes settings only from the live runner and rejects captured choices after an account change", async () => {
+		const changes: unknown[] = [];
+		const client = createCloudClient({
+			accessToken: async () => "synthetic",
+			fetchImpl: async (_url, init) => {
+				if (init?.method === "GET")
+					return Response.json({
+						result: {
+							degraded: false,
+							models: [
+								{
+									provider: "radient",
+									model_id: "vendor/model",
+									selector: "radient/vendor/model",
+								},
+							],
+							teams: [{ name: "runner" }],
+						},
+					});
+				const { request_id, ...value } = JSON.parse(String(init?.body));
+				changes.push(value);
+				return Response.json({ result: { request_id, ok: true } });
+			},
+		});
+		const source = {
+			endpoints: createCloudEndpoints(client),
+			baseUrl: "https://api.invalid",
+			fromOrigin: false,
+			reason: "ok" as const,
+		};
+		const projection = {
+			...cloudProjectionFor({
+				sessionId: "test",
+				summary: null,
+				entries: [],
+				version: 1,
+			}),
+			pid: 12,
+			model_selector: "radient/vendor/model",
+			effort_ladder: ["low", "high"],
+			effective_identity: { team: "", speaker: "test", role_of_speaker: "" },
+		};
+		cloudSessionListStore.getState().setAccount("acct-1");
+		const hook = mountHook(() =>
+			useCloudSessionSettings(client, "acct-1", "test", {
+				source,
+				projection,
+				turnActionsReady: true,
+				canActOnVisit: () => true,
+			}),
+		);
+		try {
+			await hook.mount();
+			const captured = hook.read();
+			expect(captured.efforts).toEqual(["low", "high"]);
+			expect(changes).toEqual([]);
+			await act(async () => captured.selectEffort("invalid"));
+			await act(async () => captured.selectEffort("high"));
+			const model = captured.models[0];
+			if (!model) throw new Error("missing live runner model");
+			await act(async () => captured.selectModel(model));
+			await act(async () => captured.teamOwner?.cloud?.select("runner"));
+			cloudSessionListStore.getState().setAccount("acct-2");
+			await act(async () => captured.selectEffort("low"));
+			expect(changes).toEqual([
+				{ effort: "high" },
+				{ provider: "radient", model_id: "vendor/model" },
+				{ team: "runner" },
+			]);
+		} finally {
+			await hook.close();
+			cloudSessionListStore.getState().reset();
+		}
 	});
 
 	it("S-1: mounted useSessionRuntime(cloud:true) opens live SSE and applies live projection frames to store", async () => {

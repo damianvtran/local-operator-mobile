@@ -1,4 +1,5 @@
 import { Stack } from "expo-router";
+import { useCloudSessionSync } from "@/features/cloud-session/use-cloud-session-sync";
 import { PageSwipeHost } from "@/features/sessions/page-swipe-host";
 import {
 	TOP_LEVEL_ROUTE_NAMES,
@@ -24,6 +25,7 @@ import { NESTED_STACK_SCREEN_OPTIONS } from "@/ui/stack-options";
  * has no in-content version of it.
  */
 export default function AppLayout() {
+	useCloudSessionSync();
 	return (
 		<Stack
 			screenOptions={NESTED_STACK_SCREEN_OPTIONS}

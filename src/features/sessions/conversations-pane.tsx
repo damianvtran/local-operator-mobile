@@ -711,47 +711,8 @@ export const ConversationsPane = ({
 			cloudAccountId,
 		}),
 	);
-	/* Cloud rows belong to the Radient account, never to one tunnel's listStore.
-	 * Merging before `arrangeSidebar` draws them in canonical sections (Pinned,
-	 * Running, Today, Yesterday) alongside local and mesh rows. Selector fence
-	 * above guarantees account B never renders account A rows on first commit.
-	 * Poll only while app is active (MINOR 5) and back off on persistent 401. */
-	useEffect(() => {
-		if (!radientSignedIn) {
-			cloudSessionListStore.getState().reset();
-			return;
-		}
-	}, [radientSignedIn]);
-	useEffect(() => {
-		if (!cloudAvailable || !radientSignedIn || cloudAccountId === null) return;
-		cloudSessionListStore.getState().setAccount(cloudAccountId);
-		void cloudSessionListStore.getState().refresh(cloudClient, cloudAccountId);
-		const appSub = AppState.addEventListener("change", (nextState) => {
-			if (
-				nextState === "active" &&
-				!cloudSessionListStore.getState().authFailed
-			) {
-				void cloudSessionListStore
-					.getState()
-					.refresh(cloudClient, cloudAccountId);
-			}
-		});
-		const timer = setInterval(() => {
-			if (
-				AppState.currentState === "background" ||
-				cloudSessionListStore.getState().authFailed
-			) {
-				return;
-			}
-			void cloudSessionListStore
-				.getState()
-				.refresh(cloudClient, cloudAccountId);
-		}, 20_000);
-		return () => {
-			appSub.remove();
-			clearInterval(timer);
-		};
-	}, [cloudAvailable, radientSignedIn, cloudAccountId, cloudClient]);
+	// The app stack owns the foreground list refresh, including while the
+	// drawer is closed. The selector above fences the first account render.
 	const sessions = useMemo(() => {
 		const local = localSessions.filter((row) => !isCloudListRow(row));
 		if (!cloudAvailable) return local;
@@ -1046,11 +1007,8 @@ export const ConversationsPane = ({
 	const openSession = (session: SessionSummary) => {
 		// Selecting the current chat is a dismissal, not a duplicate route that
 		// remounts its input. Other selections switch directly, without Home.
-		const rowRouteId = isCloudListRow(session)
-			? bareCloudSessionId(session.session_id)
-			: session.session_id;
 		const routeKey =
-			rowRouteId === currentSessionId
+			session.session_id === currentSessionId
 				? currentRouteKey(navigation)
 				: openTopLevel(sessionTargetOf(session));
 		if (!isCloudListRow(session)) {

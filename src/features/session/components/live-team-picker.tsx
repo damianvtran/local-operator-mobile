@@ -255,7 +255,12 @@ const LiveTeamSheet = memo(function LiveTeamSheet({
 		hiddenByExit.current = true;
 	}, []);
 	const client = owner.client;
+	const runnerTeams = owner.cloud?.teams;
 	useEffect(() => {
+		if (runnerTeams) {
+			setTeams(runnerTeams);
+			return;
+		}
 		void attempt; // Retry is a new catalogue read, not a re-send.
 		let current = true;
 		setFailed(false);
@@ -275,7 +280,7 @@ const LiveTeamSheet = memo(function LiveTeamSheet({
 		return () => {
 			current = false;
 		};
-	}, [client, attempt]);
+	}, [client, attempt, runnerTeams]);
 
 	/* Close on select without waiting for relay ACK or SSE projection. The
 	 *  module-scope `sending`/`waiting` latch in `live-team.ts` still guards

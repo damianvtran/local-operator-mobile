@@ -1,8 +1,8 @@
 /**
  * Lifecycle & billing remedy banner for an open Radient Cloud conversation.
  *
- * Mounted on `session/[id].tsx` above the composer for cloud routes.
- * - `provisioning`: polite status card `starting.title` + `starting.body` +
+ * Mounted on `session/[id].tsx` for Cloud routes.
+ * - `provisioning`: inline transcript progress `starting.body` +
  *   server estimate (`starting.estimate` / `starting.overdue` when server
  *   `expected_start_seconds` is published) + `Cancel start` (`starting.cancel`).
  * - `capacity_unavailable`: `spot.fallback_prompt` (with server `fast` rate) or
@@ -546,12 +546,9 @@ export function CloudSessionBanner({
 		return (
 			<View
 				accessibilityLiveRegion="polite"
-				className={cardClass}
+				className="gap-1 py-2"
 				testID={SURFACE.cloudSessionStarting}
 			>
-				<Text className="text-body font-medium text-ink">
-					{t("mobile.cloud_session.starting.title")}
-				</Text>
 				<Text className="text-body-sm text-ink-muted">
 					{t("mobile.cloud_session.starting.body")}
 				</Text>

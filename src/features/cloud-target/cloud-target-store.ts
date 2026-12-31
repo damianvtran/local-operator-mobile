@@ -65,22 +65,30 @@ export const useCloudTargetStore = create<CloudTargetStoreState>(
 			const key =
 				signedIn && accountId !== null && accountId !== "" ? accountId : null;
 			if (get().accountScopeId === key) return;
+			// Binding the first signed-in render must not overwrite this account's
+			// saved choice before hydration has read and verified its owner.
+			const firstBind = get().accountScopeId === null;
 			set((state) => ({
 				accountScopeId: key,
+				hydrated: !firstBind && state.hydrated,
 				machine: {
-					...state.machine,
-					preferredNewChatTarget: { kind: "computer", route: null },
-					draftTarget: null,
-					draftKey: null,
-					fallbackPrompt: null,
-					lastFallbackAt: null,
+					...DEFAULT_CLOUD_TARGET_STATE,
+					computeDefault: state.machine.computeDefault,
+					policy: state.machine.policy,
+					idleTimeoutSeconds: state.machine.idleTimeoutSeconds,
+					spotFallback: state.machine.spotFallback,
+					connectComputerCardDismissed:
+						state.machine.connectComputerCardDismissed,
+					fallbackExplainerDismissed: state.machine.fallbackExplainerDismissed,
 				},
 			}));
-			void persistSafe(
-				CLOUD_PREF_KEYS.preferredNewChatTarget,
-				JSON.stringify({ kind: "computer" }),
-			);
-			void persistSafe(PREFERRED_TARGET_OWNER_KEY, key ?? "");
+			if (!firstBind) {
+				void persistSafe(
+					CLOUD_PREF_KEYS.preferredNewChatTarget,
+					JSON.stringify({ kind: "computer" }),
+				);
+				void persistSafe(PREFERRED_TARGET_OWNER_KEY, key ?? "");
+			}
 		},
 		dispatch: (event) => {
 			set((state) => {
@@ -97,17 +105,10 @@ export const useCloudTargetStore = create<CloudTargetStoreState>(
 			}
 		},
 		setPreferredComputeMode: (mode) => {
-			const machine = get().machine;
-			const target =
-				machine.preferredNewChatTarget.kind === "cloud"
-					? { kind: "cloud" as const, computeMode: mode }
-					: machine.preferredNewChatTarget;
-			get().dispatch({
-				type: "preferred_target_selected",
-				target,
-				at: Date.now(),
-			});
+			// A speed setting is not an explicit computer selection and must not
+			// pin a device on a Cloud-only landing or cancel a pending wait.
 			get().dispatch({ type: "compute_default_changed", computeMode: mode });
+			const target = get().machine.preferredNewChatTarget;
 			void persistSafe(CLOUD_PREF_KEYS.computeDefault, mode);
 			void persistSafe(
 				CLOUD_PREF_KEYS.preferredNewChatTarget,
@@ -157,6 +158,7 @@ export const useCloudTargetStore = create<CloudTargetStoreState>(
 		},
 		hydrate: async () => {
 			if (get().hydrated) return;
+			const scope = get().accountScopeId;
 			try {
 				const { preferenceStore } = await import("@/state/preferences");
 				const keys = Object.values(CLOUD_PREF_KEYS);
@@ -169,6 +171,7 @@ export const useCloudTargetStore = create<CloudTargetStoreState>(
 					({ preferenceStore }) =>
 						preferenceStore.get(PREFERRED_TARGET_OWNER_KEY),
 				);
+				if (get().accountScopeId !== scope) return;
 				const raw: Record<string, string | null> = {};
 				for (const [k, v] of values) raw[k] = v;
 				const parsed = parsePersistedCloudPrefs(raw);
@@ -184,15 +187,17 @@ export const useCloudTargetStore = create<CloudTargetStoreState>(
 					hydrated: true,
 					machine: {
 						...current,
-						preferredNewChatTarget: adoptCloud
-							? { kind: "cloud", computeMode: parsed.preferredComputeMode }
-							: {
-									kind: "computer",
-									route:
-										current.preferredNewChatTarget.kind === "computer"
-											? current.preferredNewChatTarget.route
-											: null,
-								},
+						preferredNewChatTarget: current.draftPinned
+							? current.preferredNewChatTarget
+							: adoptCloud
+								? { kind: "cloud", computeMode: parsed.preferredComputeMode }
+								: {
+										kind: "computer",
+										route:
+											current.preferredNewChatTarget.kind === "computer"
+												? current.preferredNewChatTarget.route
+												: null,
+									},
 						computeDefault: parsed.computeDefault,
 						policy: parsed.policy,
 						idleTimeoutSeconds: parsed.idleTimeoutSeconds,
@@ -202,7 +207,7 @@ export const useCloudTargetStore = create<CloudTargetStoreState>(
 					},
 				});
 			} catch {
-				set({ hydrated: true });
+				if (get().accountScopeId === scope) set({ hydrated: true });
 			}
 		},
 	}),

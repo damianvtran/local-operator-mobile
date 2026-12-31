@@ -426,7 +426,7 @@ export function cloudProjectionFor(input: {
 		cwd: summary?.repo_label ?? "",
 		model_label: modelSelector,
 		model_selector: modelSelector,
-		effort: "",
+		effort: typeof summary?.effort === "string" ? summary.effort : "",
 		effort_ladder: [],
 		streaming,
 		activity:
@@ -604,7 +604,30 @@ export function createCloudEndpoints(
 			lastSummary.get(sessionId) ?? null;
 		let entries: TranscriptEntry[] = [];
 		let streaming: boolean | undefined;
-		let activity = "";
+		let activity: string | undefined;
+		// The gateway interleaves full runner projections with sparse status,
+		// transcript and history frames. None of the latter is a usage receipt.
+		// Keep only validated runner facts, scoped to this stream and generation.
+		let facts: Partial<Payload<"sessionProjection">> = {};
+		let generation: number | undefined;
+		const observeRunner = (row: Record<string, unknown>) => {
+			const next = row.active_generation;
+			if (
+				(typeof next === "number" &&
+					generation !== undefined &&
+					next !== generation) ||
+				(typeof row.status === "string" &&
+					normalizeCloudStatus(row.status) !== "running") ||
+				(typeof row.pid === "number" &&
+					facts.pid !== undefined &&
+					facts.pid !== row.pid)
+			) {
+				facts = {};
+				activity = undefined;
+				streaming = undefined;
+			}
+			if (typeof next === "number") generation = next;
+		};
 		let resyncTimer: ReturnType<typeof setTimeout> | null = null;
 		let resyncRunning = false;
 		let transcriptHasOlder: boolean | undefined;
@@ -626,19 +649,47 @@ export function createCloudEndpoints(
 				activity,
 				transcriptHasOlder,
 			});
-			if (!extras) return base;
+			if (!extras) return { ...base, ...facts };
 			// Unwrap daemon projection onto the known-good baseline so partial
 			// gateway projections (messages-only) and full runner projections
 			// both validate, and `session_id` always names the cloud session.
 			const candidate = safeParsePayload("sessionProjection", {
 				...base,
+				...facts,
 				...extras,
 				session_id: sessionId,
 				version: base.version,
 				transcript: [...nextEntries],
 				streaming: streaming ?? base.streaming,
 			});
-			return candidate.ok ? candidate.data : base;
+			if (!candidate.ok) return { ...base, ...facts };
+			// Copy the entire last receipt, including zero and explicit null;
+			// never derive inference cost from the compute summary's billing.
+			for (const key of [
+				"pid",
+				"effective_identity",
+				"conversation_name",
+				"model_label",
+				"model_selector",
+				"effort",
+				"effort_ladder",
+				"activity_started_s",
+				"stop_reason",
+				"cut_off",
+				"usage",
+				"context_tokens",
+				"context_window",
+				"context_is_estimate",
+				"cumulative_parent_cost",
+				"child_costs",
+				"subagent_cost",
+				"subagent_cost_knowledge",
+				"cost_knowledge",
+			] as const) {
+				if (Object.hasOwn(extras, key))
+					Object.assign(facts, { [key]: candidate.data[key] });
+			}
+			return candidate.data;
 		};
 
 		const emitProjection = (extras?: Record<string, unknown> | null) => {
@@ -662,6 +713,7 @@ export function createCloudEndpoints(
 				]);
 				if (stopped) return;
 				if (summaryRes.status === "fulfilled") {
+					observeRunner(summaryRes.value);
 					sessionSummary = summaryRes.value;
 					rememberSummary(sessionSummary);
 				}
@@ -717,6 +769,7 @@ export function createCloudEndpoints(
 					? dataRec
 					: null) ??
 				body;
+			observeRunner(payload);
 			entries = mergeRawMessages(
 				[
 					payload.transcript,
@@ -764,7 +817,12 @@ export function createCloudEndpoints(
 			} catch {
 				body = null;
 			}
-			if (!body) return;
+			if (
+				!body ||
+				(typeof body.session_id === "string" &&
+					body.session_id !== bareSessionKey)
+			)
+				return;
 
 			const bodyType =
 				typeof body.type === "string" && body.type.trim() !== ""
@@ -789,6 +847,14 @@ export function createCloudEndpoints(
 			if (!kind || kind === "heartbeat") return;
 
 			if (kind === "snapshot") {
+				// New stream epochs have no proof of runner continuity until a
+				// fresh projection arrives. Never reuse the previous runner's facts.
+				if (currentEpoch !== null && currentEpoch !== body.epoch) {
+					facts = {};
+					activity = undefined;
+					streaming = undefined;
+					generation = undefined;
+				}
 				// Snapshot is connection ground truth for epoch, version and tail.
 				currentEpoch =
 					typeof body.epoch === "string" && body.epoch.trim() !== ""
@@ -800,6 +866,7 @@ export function createCloudEndpoints(
 						: 1;
 				const sum = asRecord(body.session);
 				if (sum) {
+					observeRunner(sum);
 					sessionSummary = normalizeSummaryLoose(
 						{ ...sum, session_id: sessionId },
 						sessionId,
@@ -946,6 +1013,7 @@ export function createCloudEndpoints(
 						if (body[field] !== undefined) patch[field] = body[field];
 					}
 					patch.session_id = sessionId;
+					observeRunner(patch);
 					sessionSummary = normalizeSummaryLoose(patch, sessionId);
 					if (typeof patch.turn_running === "boolean") {
 						streaming = patch.turn_running;
@@ -1059,7 +1127,10 @@ export function createCloudEndpoints(
 			if (stopped) return;
 			if (summaryRes.status === "fulfilled") {
 				lastSummary.set(sessionId, summaryRes.value);
-				if (!sessionSummary) sessionSummary = summaryRes.value;
+				if (!sessionSummary) {
+					observeRunner(summaryRes.value);
+					sessionSummary = summaryRes.value;
+				}
 			}
 			if (historyRes.status === "fulfilled") {
 				transcriptHasOlder = historyRes.value.has_more;

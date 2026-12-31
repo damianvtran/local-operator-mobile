@@ -34,6 +34,7 @@ vi.mock("@/features/auth/connection-provider", () => {
 vi.mock("./use-cloud-capacity", () => ({
 	useCloudCapacity: () => ({
 		cloudAvailable: h.cloudAvailable,
+		cloudReady: h.cloudAvailable,
 		capacity: h.cloudAvailable
 			? { enabled: true, eligible: true, funded: true, compute_modes: [] }
 			: { enabled: false, eligible: false, funded: false, compute_modes: [] },
@@ -43,6 +44,7 @@ vi.mock("./use-cloud-capacity", () => ({
 }));
 
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
+import { DEFAULT_CLOUD_TARGET_STATE } from "./cloud-target";
 import { useCloudTargetStore } from "./cloud-target-store";
 import { useHomeCloudTarget } from "./use-home-cloud-target";
 
@@ -61,6 +63,9 @@ beforeEach(() => {
 	originalDispatch = useCloudTargetStore.getState().dispatch;
 	dispatchCalls = 0;
 	useCloudTargetStore.setState({
+		machine: DEFAULT_CLOUD_TARGET_STATE,
+		accountScopeId: null,
+		hydrated: true,
 		dispatch: (event) => {
 			dispatchCalls += 1;
 			originalDispatch(event);
@@ -77,6 +82,51 @@ afterEach(async () => {
 });
 
 describe("useHomeCloudTarget mounted store subscriptions (B1)", () => {
+	it("adopts Faster when Radient sign-in finishes after Home mounted with no device", async () => {
+		h.cloudAvailable = false;
+		const Probe = () => {
+			useHomeCloudTarget("same-draft", false);
+			return null;
+		};
+		await act(async () => root.render(<Probe />));
+		h.signedIn = h.cloudAvailable = true;
+		await act(async () => root.render(<Probe />));
+		expect(useCloudTargetStore.getState().machine.draftTarget).toEqual({
+			kind: "cloud",
+			computeMode: "fast",
+		});
+	});
+
+	it("switches the open unsent draft only on proven health failure, not a blip", async () => {
+		h.signedIn = true;
+		h.route = "tunnel-1";
+		const Probe = () => {
+			useHomeCloudTarget("same-draft", true);
+			return null;
+		};
+		await act(async () => root.render(<Probe />));
+		const probe = (at: number, ok: boolean) =>
+			act(async () =>
+				originalDispatch({
+					type: "health_probe",
+					at,
+					ok,
+					transportFailure: !ok,
+				}),
+			);
+		await probe(0, true);
+		await probe(4000, false);
+		await probe(10000, false);
+		expect(useCloudTargetStore.getState().machine.draftTarget?.kind).toBe(
+			"computer",
+		);
+		await probe(16000, false);
+		expect(useCloudTargetStore.getState().machine.draftTarget).toEqual({
+			kind: "cloud",
+			computeMode: "fast",
+		});
+	});
+
 	it("signed-out mount + prop updates settles within bounded renders and dispatches", async () => {
 		let renders = 0;
 		const errors: unknown[] = [];
@@ -157,7 +207,9 @@ describe("useHomeCloudTarget mounted store subscriptions (B1)", () => {
 			useEffect(() => {
 				store.dispatch({
 					type: "cloud_capacity",
-					cloudReady: renders % 2 === 0,
+					// Always change state, even when this test runs in isolation:
+					// a first false→false write is intentionally a reducer no-op.
+					cloudReady: !store.machine.cloudReady,
 					at: renders,
 				});
 			}, [store]);

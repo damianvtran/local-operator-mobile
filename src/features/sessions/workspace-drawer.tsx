@@ -1,4 +1,4 @@
-import { usePathname, useRouter } from "expo-router";
+import { useGlobalSearchParams, usePathname, useRouter } from "expo-router";
 import { Menu } from "lucide-react-native";
 import {
 	type ReactNode,
@@ -163,7 +163,12 @@ export const WorkspaceDrawerProvider = ({
 		},
 		[bridgeAdapter],
 	);
-	const currentSessionId = SESSION_PATH.exec(pathname)?.[1];
+	const { cloud } = useGlobalSearchParams<{ cloud?: string }>();
+	const routeSessionId = SESSION_PATH.exec(pathname)?.[1];
+	const currentSessionId =
+		routeSessionId && cloud === "1"
+			? `cloud:${routeSessionId}`
+			: routeSessionId;
 	const bridge = mode === "team-bridge" && bridgeAdapter;
 	/* Android keeps the page beneath the overlay out of TalkBack's tree while the
 	 *  drawer is up. The wrapper is layout-neutral (a flex child of the root) and

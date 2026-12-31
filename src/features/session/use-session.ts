@@ -511,10 +511,9 @@ export const useSessionRuntime = (
 	const radientAccessTokenRef = useRef(providerConnection.radientAccessToken);
 	radientAccessTokenRef.current = providerConnection.radientAccessToken;
 	const cloudAccountId = providerConnection.radientAccountId;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: re-create cloud client when Radient account changes
 	const cloudEndpoints = useMemo(
 		() =>
-			cloudMode && providerConnection.radientSignedIn
+			cloudMode && providerConnection.radientSignedIn && cloudAccountId
 				? createCloudEndpoints(
 						createCloudClient({
 							accessToken: (opts) => radientAccessTokenRef.current(opts),
@@ -747,20 +746,20 @@ export const useSessionRuntime = (
 		() => historyWindow.retryGap(),
 		[historyWindow],
 	);
-	const warmScope = currentWarmScope();
+	const warmScope = cloudMode ? null : currentWarmScope();
 	const warmAccountId = warmScope?.accountId ?? null;
 	const warmRouteKey = warmScope?.routeKey ?? null;
 	const catalogueScope = useMemo(
 		() =>
 			catalogueScopeKey({
-				revision: snapshot.revision,
-				tunnelId: snapshot.tunnelId,
+				revision: identity.revision,
+				tunnelId: identity.tunnelId,
 				warmScope:
 					warmRouteKey !== null
 						? { accountId: warmAccountId, routeKey: warmRouteKey }
 						: null,
 			}),
-		[snapshot.revision, snapshot.tunnelId, warmAccountId, warmRouteKey],
+		[identity.revision, identity.tunnelId, warmAccountId, warmRouteKey],
 	);
 	// Bind synchronously so sibling hooks on the same route (e.g. `useStoredModel`)
 	// join the exact same single-flight bucket on render 0.
@@ -832,7 +831,8 @@ export const useSessionRuntime = (
 	// Claim before the stream effect below: a screen supersedes any seed take,
 	// while a same-session reconnect keeps its onscreen token continuously held.
 	useEffect(() => {
-		if (!focused || !hasSessionId(sessionId) || endpoints === null) return;
+		if (cloudMode || !focused || !hasSessionId(sessionId) || endpoints === null)
+			return;
 		// Blur and background both give up the onscreen warm-sync claim.
 		// Reclaim on resume BEFORE reopening the live stream,
 		// so a push can seed the last-viewed session but never race its screen.
@@ -849,7 +849,7 @@ export const useSessionRuntime = (
 			release?.();
 			subscription.remove();
 		};
-	}, [focused, sessionId, endpoints]);
+	}, [cloudMode, focused, sessionId, endpoints]);
 	/** Cancels a held resume history read (`holdResumeRead`) on unmount. */
 	const heldHistoryRead = useRef<(() => void) | null>(null);
 	const [historyErrorHeld, setHistoryErrorHeld] = useSessionValue<boolean>(
@@ -1573,7 +1573,8 @@ export const useSessionRuntime = (
 
 	/* ---------------------------------------------------------- the warm cache */
 	useEffect(() => {
-		if (!hasSessionId(sessionId)) return;
+		// A computer cache is neither a source nor a destination for Cloud data.
+		if (cloudMode || !hasSessionId(sessionId)) return;
 		const scope = currentWarmScope();
 		const existing = sessions.getState().entries[sessionId];
 		if (
@@ -1607,7 +1608,7 @@ export const useSessionRuntime = (
 		return () => {
 			active = false;
 		};
-	}, [identity, sessionId, setAgeClearedOnResume]);
+	}, [cloudMode, identity, sessionId, setAgeClearedOnResume]);
 
 	/* SAVE, on three moments and never per frame (frames arrive at up to 10/s and
 	 * a save is one sealed write of up to 700 KB): going to the background, a
@@ -1640,6 +1641,7 @@ export const useSessionRuntime = (
 		[],
 	);
 	saveWarmRef.current = (immediate = false) => {
+		if (cloudMode) return;
 		saveWarmFor(sessionId, identity, currentWarmScope(), immediate);
 		if (immediate && typeof warmCache.flush === "function") {
 			void warmCache.flush();
@@ -1654,13 +1656,13 @@ export const useSessionRuntime = (
 		 * before this cleanup runs, so a cleanup-time read wrote the old route's
 		 * transcript under the new route's key — breaking "only ever read back
 		 * under the account and computer that wrote it". */
-		const scope = currentWarmScope();
+		const scope = cloudMode ? null : currentWarmScope();
 		return () => {
 			heldHistoryRead.current?.();
 			heldHistoryRead.current = null;
 			if (hasSessionId(sid)) saveWarmFor(sid, owner, scope, true);
 		};
-	}, [focused, sessionId, identity, saveWarmFor]);
+	}, [cloudMode, focused, sessionId, identity, saveWarmFor]);
 
 	/* CATALOGUES FOLLOW THE CONFIG STREAM, not the AppState. A config frame
 	 * that names any changed key re-reads commands and models; the seed frame
@@ -2071,7 +2073,7 @@ export const useSessionRuntime = (
 		content: sessionContent(
 			source.reason,
 			ownsProjection,
-			error !== null || providerConnection.lastError !== null,
+			error !== null || (!cloudMode && providerConnection.lastError !== null),
 		),
 		projection,
 		entries,

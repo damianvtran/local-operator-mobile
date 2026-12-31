@@ -682,9 +682,13 @@ export function ComputerSwitcherSheet({
 	const { cloudAvailable } = useCloudCapacity();
 	const cloudGlyphInk = useTokenColor("ink");
 	const preferredTargetKind = useCloudTargetStore(
-		(s) => s.machine.preferredNewChatTarget.kind,
+		(s) => (s.machine.draftTarget ?? s.machine.preferredNewChatTarget).kind,
 	);
-	const computeDefault = useCloudTargetStore((s) => s.machine.computeDefault);
+	const computeDefault = useCloudTargetStore((s) =>
+		s.machine.draftTarget?.kind === "cloud"
+			? s.machine.draftTarget.computeMode
+			: s.machine.computeDefault,
+	);
 	const empty =
 		loaded &&
 		sections.onPhone.length === 0 &&

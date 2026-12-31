@@ -13,12 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
-import {
-	type CloudCapacity,
-	type CloudClient,
-	CloudError,
-	createCloudClient,
-} from "@/connection/cloud-client";
+import { type CloudClient, createCloudClient } from "@/connection/cloud-client";
 import { useConnection } from "@/features/auth/connection-provider";
 import {
 	canonicalCanRunCloudCompute,
@@ -166,7 +161,7 @@ export function useCloudCapacity() {
 	const cloudAvailable = selectCloudAvailable(
 		radientSignedIn,
 		capacityForAccount,
-		capacityForAccount === null && slice.accountId !== null && slice.failed,
+		failed,
 	);
 	const cloudReady = canonicalCloudReady({
 		capacityApiReachable:

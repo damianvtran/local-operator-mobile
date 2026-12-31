@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { cloudSessionSummarySchema } from "@/connection/cloud-client";
 import { TunnelSessionError } from "@/connection/tunnel-session";
 import type { SessionSummary } from "@/contracts";
 import {
@@ -7,6 +8,7 @@ import {
 	refusalFromError,
 	tunnelSessionRelayError,
 } from "@/features/auth/refusal";
+import { cloudSummaryToSessionSummary } from "@/features/cloud-session/cloud-row-model";
 import { homeRecoveryKind } from "@/features/home/home-recovery";
 import {
 	DROP_META_FROM,
@@ -391,6 +393,26 @@ const base: WorkListSlotInput = {
 };
 
 describe("workListSlot — the decision", () => {
+	it("a live Cloud row cannot admit the disconnected computer's cached rows", () => {
+		const slot = workListSlot({
+			...base,
+			connected: false,
+			stale: true,
+			cloudSessions: [
+				cloudSummaryToSessionSummary(
+					cloudSessionSummarySchema.parse({
+						session_id: "live",
+						status: "running",
+					}),
+				),
+			],
+		});
+		expect(slot.kind).toBe("list");
+		if (slot.kind === "list") {
+			expect(ids(slot.list.recent)).toEqual(["cloud:live"]);
+			expect(workListRowCount(slot.list)).toBe(1);
+		}
+	});
 	it("shows the list when connected, live, quiet and there is something to resume", () => {
 		const slot = workListSlot(base);
 		expect(slot.kind).toBe("list");
