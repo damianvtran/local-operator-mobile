@@ -1,7 +1,7 @@
 {
 	"mobile.cloud_requests.accepted": "قُبل الرد. عُد لاحقًا للاطّلاع على النتيجة.",
-	"mobile.cloud_requests.approval": "لا يمكن لهذا الهاتف الموافقة على الإجراء. استخدم جهازًا تم التحقّق منه إن أمكن.",
-	"mobile.cloud_requests.bridge": "يتطلب هذا الإجراء قرارًا صريحًا بسبب نشاط المتصفح.",
+	"mobile.cloud_requests.approval": "لا يمكنك الموافقة على هذا الإجراء هنا.",
+	"mobile.cloud_requests.bridge": "يتطلّب نشاط Team Bridge قرارًا صريحًا.",
 	"mobile.cloud_requests.cost": "قد يستمر احتساب تكاليف الحوسبة السحابية أثناء الانتظار.",
 	"mobile.cloud_requests.delivered": "وصلت الإجابة ولم تُحتسب موافقة.",
 	"mobile.cloud_requests.denied": "رُفض الإجراء",

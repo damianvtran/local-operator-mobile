@@ -1,7 +1,7 @@
 {
 	"mobile.cloud_requests.accepted": "Response accepted. Check back for the outcome.",
-	"mobile.cloud_requests.approval": "This phone can’t approve the action. Use a verified device if available.",
-	"mobile.cloud_requests.bridge": "This action requires an explicit decision because of browser activity.",
+	"mobile.cloud_requests.approval": "You can’t approve this action here.",
+	"mobile.cloud_requests.bridge": "Team Bridge activity requires an explicit decision.",
 	"mobile.cloud_requests.cost": "Cloud compute may still cost money while you wait.",
 	"mobile.cloud_requests.delivered": "Reply delivered. It didn’t count as approval.",
 	"mobile.cloud_requests.denied": "Action denied",

@@ -1104,6 +1104,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 			body?: unknown;
 			/** Request decisions have bare receipts and are never replayable. */
 			cloudRequest?: true;
+			currentOffer?: () => boolean;
 			query?: Record<string, string | number | boolean | undefined>;
 			headers?: Record<string, string>;
 			signal?: AbortSignal;
@@ -1116,7 +1117,12 @@ export function createCloudClient(deps: CloudClientDeps) {
 		const once = async (token: string): Promise<Response> => {
 			if (options.cloudRequest && !deps.ownsRequestGrant?.())
 				throw new CloudError({ kind: "sign_in", status: 401 });
-			if (options.cloudRequest && options.signal?.aborted)
+			// Token acquisition may outlive a capability, a single offer or Stop.
+			if (
+				options.cloudRequest &&
+				(options.signal?.aborted ||
+					(method === "POST" && !options.currentOffer?.()))
+			)
 				throw new CloudError({ kind: "transport" });
 			const fetchImpl = deps.fetchImpl ?? globalThis.fetch?.bind(globalThis);
 			if (!fetchImpl) throw new CloudError({ kind: "transport" });

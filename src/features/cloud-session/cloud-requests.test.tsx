@@ -598,8 +598,21 @@ vi.mock("lucide-react-native", () => ({ Check: () => null }));
 vi.mock("@/state/ui-store", () => ({ useUiStore: vi.fn() }));
 vi.mock("@/lib/haptics", () => ({ haptic: vi.fn() }));
 vi.mock("@/ui/components/sheet", () => ({
-	Sheet: ({ visible, children }: { visible: boolean; children: ReactNode }) =>
-		visible ? children : null,
+	Sheet: ({
+		visible,
+		children,
+		pinned,
+	}: {
+		visible: boolean;
+		children: ReactNode;
+		pinned: ReactNode;
+	}) =>
+		visible ? (
+			<>
+				{pinned}
+				{children}
+			</>
+		) : null,
 }));
 vi.mock("@/ui/components/button", () => ({
 	Button: (props: Control) => <NativeControl {...props} />,
@@ -901,6 +914,8 @@ describe("owner adapter", () => {
 		expect(accessToken).toHaveBeenCalledTimes(1);
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
 		expect(client.snapshot().set).toBeNull();
+		client.observe({ requests: page });
+		expect(client.snapshot().set).toBeNull();
 	});
 	it("a disconnect while retrieving an access token cancels before the HTTP boundary", async () => {
 		const access = Promise.withResolvers<string>();
@@ -920,4 +935,282 @@ describe("owner adapter", () => {
 		await operation;
 		expect(fetchImpl).not.toHaveBeenCalled();
 	});
+});
+describe("live scope and sibling decisions", () => {
+	it("accepts an ordinary Bridge-latched denial but no person-only gate or queue mirror", () => {
+		const bridge = {
+			...gate,
+			gate: {
+				...gate.gate,
+				bridge_latched: true,
+				bridge_notice: "Team Bridge",
+				taint_raised: true,
+			},
+		};
+		const protectedGate = {
+			...gate,
+			gate: { ...gate.gate, person_only: true },
+		};
+		const mirror = {
+			...gate,
+			kind: "blocking_ask",
+			detail_complete: true,
+			gate: { ...gate.gate, kind: "ask", request_id: "a-abcd.0" },
+			actions: [{ action: "ask_answer", proof: "none" }],
+		};
+		for (const [i, entry] of [bridge, protectedGate, mirror].entries()) {
+			const set = requestSetSchema.parse({ ...page, items: [entry], total: 1 });
+			expect(set.items.map((row) => availableActions(set, row))).toEqual([
+				i === 0 ? ["deny"] : [],
+			]);
+		}
+	});
+	it("aborts decisions superseded during owner token retrieval, even at the same revision", async () => {
+		for (const withdrawal of [
+			{ capabilities: ["read"] },
+			{ items: [{ ...gate, actions: [] }, ask] },
+			{
+				items: [
+					{ ...gate, actions: [{ action: "deny", proof: "approve" }] },
+					ask,
+				],
+			},
+		]) {
+			const token = Promise.withResolvers<string>();
+			const posts: string[] = [];
+			const owner = createCloudClient({
+				ownsRequestGrant: () => true,
+				accessToken: () => token.promise,
+				fetchImpl: async (url, init) => {
+					if (init?.method === "POST") posts.push(String(url));
+					return Response.json({ ...page, ...withdrawal });
+				},
+			});
+			const client = new CloudRequests(sid, owner.requests, () => true);
+			client.observe({ requests: page });
+			const before = client.snapshot().set?.items[0];
+			if (!before) throw new Error("No gate");
+			const pending = client.submit(before, { action: "deny" });
+			client.observe({ requests: { ...page, ...withdrawal } });
+			token.resolve("fixture");
+			await pending;
+			expect(posts).toEqual([]);
+		}
+	});
+	it("keeps an untouched sibling's unsent draft but never resubmits a settled revision after closing the receipt", async () => {
+		const response = Promise.withResolvers<unknown>();
+		const { client, item, send } = connect([response.promise, page]);
+		mount(client);
+		press("cloud-review-r_ask1");
+		const field = "Your answer to: Which format?";
+		act(() => control(field).onChangeText?.("Appendix"));
+		press("cloud-review-r_gate1");
+		press("cloud-deny");
+		expect(control("cloud-submit").disabled).toBe(true);
+		await act(async () =>
+			response.resolve({
+				id: gate.id,
+				action: "deny",
+				revision: "g5",
+				state: "denied",
+				status: "settled",
+				attempt_id: client.snapshot().outcome?.attempt.attempt_id,
+			}),
+		);
+		expect(control(field)).toMatchObject({ value: "Appendix" });
+		expect(control("cloud-submit").disabled).toBe(false);
+		act(() => client.dismissReceipt());
+		await client.submit(item(0), { action: "deny" });
+		expect(
+			send.mock.calls.filter(([method]) => method === "POST"),
+		).toHaveLength(1);
+	});
+	it.each([202, 504])(
+		"retains an unresolved %s while a sibling settles and refreshes only exact attempts",
+		async (status) => {
+			const pending = Promise.withResolvers<unknown>();
+			const sibling = Promise.withResolvers<unknown>();
+			const { client, item, send } = connect([
+				null,
+				page,
+				sibling.promise,
+				null,
+				page,
+				null,
+				page,
+			]);
+			send.mockImplementationOnce(async () => ({
+				status,
+				result: await pending.promise,
+			}));
+			client.observe({ requests: page });
+			const initial = client.submit(item(1), decision());
+			const attempt_id = client.snapshot().outcome?.attempt.attempt_id;
+			if (status === 202) {
+				const acceptance = { ...receipt, status: "accepted", attempt_id };
+
+				pending.resolve(acceptance);
+			} else pending.reject(new CloudError({ kind: "transport", status }));
+			await initial;
+			const denial = client.submit(item(0), { action: "deny" });
+			sibling.resolve({
+				id: gate.id,
+				action: "deny",
+				revision: "g5",
+				state: "denied",
+				status: "settled",
+				attempt_id: client.snapshot().outcome?.attempt.attempt_id,
+			});
+			await denial;
+			await client.refresh();
+			expect(
+				send.mock.calls.filter(
+					([, path, options]) =>
+						path.endsWith(ask.id) && options.query?.attempt_id === attempt_id,
+				),
+			).toHaveLength(3);
+			expect(client.snapshot().unresolved?.attempt.attempt_id).toBe(attempt_id);
+			if (status === 202) expect(client.canReview(item(1))).toBe(false);
+		},
+	);
+	it("replaces pending delivery copy only on a matching delivered row", async () => {
+		const answer = Promise.withResolvers<unknown>();
+		const { client, item } = connect([answer.promise, page]);
+		mount(client);
+		await act(async () => {
+			const posted = client.submit(item(1), decision());
+			answer.resolve({
+				...receipt,
+				attempt_id: client.snapshot().outcome?.attempt.attempt_id,
+			});
+			await posted;
+		});
+		expect(control("cloud-request-result").children).toContain(
+			"Delivery isn’t confirmed",
+		);
+		act(() =>
+			client.observe({
+				requests: {
+					...page,
+					items: [
+						gate,
+						{
+							...ask,
+							state: "answered",
+							revision: receipt.revision,
+							actions: [],
+							ask: { ...ask.ask, status: "answered", delivered: true },
+						},
+					],
+				},
+			}),
+		);
+		expect(control("cloud-request-result").children).toContain(
+			"Reply delivered",
+		);
+	});
+	it("does not offer unsupported-device advice while loading an incomplete ask", async () => {
+		const { client } = connect([detail(ask)]);
+		mount(client, {
+			...page,
+			items: [gate, { ...ask, detail_complete: false }],
+		});
+		press("cloud-review-r_ask1");
+		expect(
+			[...mounted].some((row) =>
+				String(row.children).includes("Check the device"),
+			),
+		).toBe(false);
+		await act(async () => control("cloud-detail").onPress?.());
+		expect(control("cloud-submit").disabled).toBe(true);
+	});
+});
+it("retains a new legacy-only wait after an empty set; Stop retires the old binding and 401 retires the stream", async () => {
+	const pipe =
+		Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+	const empty = {
+		...page,
+		items: [],
+		pending_count: 0,
+		asks_open: 0,
+		total: 0,
+	};
+	let current: unknown = empty;
+	const posts: string[] = [];
+	const owner = createCloudClient({
+		ownsRequestGrant: () => true,
+		accessToken: async () => "fixture",
+		fetchImpl: async (url, init) => {
+			const path = new URL(String(url)).pathname;
+			if (init?.method === "POST") posts.push(path);
+			if (path.endsWith("/stream"))
+				return new Response(
+					new ReadableStream({
+						start(c) {
+							pipe.resolve(c);
+						},
+					}),
+					{ headers: { "content-type": "text/event-stream" } },
+				);
+			if (path.endsWith("/answer"))
+				return Response.json({ code: "login_required" }, { status: 401 });
+			if (path.endsWith("/requests")) return Response.json(current);
+			if (path.endsWith("/history"))
+				return Response.json({ result: { entries: [], has_more: false } });
+			return Response.json({ result: { session_id: sid, status: "running" } });
+		},
+	});
+	const requests = new CloudRequests(sid, owner.requests, () => true);
+	const frames: unknown[] = [];
+	const endpoints = createCloudEndpoints(owner, { requests });
+	const stream = endpoints.sessionStream(sid, {
+		onFrame(frame) {
+			if (frame.kind === "projection") frames.push(frame.data);
+		},
+	});
+	try {
+		stream.connection.start();
+		const active = await pipe.promise;
+		let version = 0;
+		async function send(type: string, body: Record<string, unknown>) {
+			active.enqueue(
+				new TextEncoder().encode(
+					`data: ${JSON.stringify({ type, session_id: sid, epoch: "scope", version: ++version, ...body })}\n\n`,
+				),
+			);
+			await new Promise<void>((resolve) => setImmediate(resolve));
+		}
+		for (const [type, data] of [
+			["approval_request", {}],
+			["projection", { projection: { pending: gate.gate, streaming: true } }],
+		] as const) {
+			await send("projection", { requests_v1: empty });
+			await send(type, data);
+			expect(frames.at(-1)).toMatchObject({
+				pending_count: 1,
+				streaming: false,
+			});
+		}
+		current = page;
+		await send("projection", { requests_v1: page });
+		const before = requests.snapshot().set?.items[0];
+		if (!before) throw new Error("No gate");
+		await endpoints.command(sid, { op: "abort" });
+		await send("projection", { requests_v1: page });
+		await requests.submit(before, { action: "deny" });
+		const old = requests.snapshot().set?.items[0];
+		if (old) await requests.submit(old, { action: "deny" });
+		expect(posts).toEqual([`/v1/remote-compute/cloud/sessions/${sid}/stop`]);
+		await send("projection", {
+			requests_v1: { ...page, items: [{ ...gate, binding: "next" }, ask] },
+		});
+		const fresh = requests.snapshot().set?.items[0];
+		if (!fresh) throw new Error("No fresh gate");
+		await requests.submit(fresh, { action: "deny" });
+		expect(posts).toHaveLength(2);
+		expect(stream.connection.isRunning).toBe(false);
+		expect(requests.snapshot().set).toBeNull();
+	} finally {
+		stream.stop();
+	}
 });

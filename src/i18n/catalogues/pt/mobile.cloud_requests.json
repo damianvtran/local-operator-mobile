@@ -1,7 +1,7 @@
 {
 	"mobile.cloud_requests.accepted": "Resposta aceita. Volte mais tarde para conferir o resultado.",
-	"mobile.cloud_requests.approval": "Este celular não pode autorizar a ação. Use um dispositivo verificado, se disponível.",
-	"mobile.cloud_requests.bridge": "A atividade do navegador exige uma decisão explícita para esta ação.",
+	"mobile.cloud_requests.approval": "Não é possível autorizar esta ação aqui.",
+	"mobile.cloud_requests.bridge": "A atividade no Team Bridge exige uma decisão explícita.",
 	"mobile.cloud_requests.cost": "A computação em nuvem pode continuar gerando custos enquanto você espera.",
 	"mobile.cloud_requests.delivered": "Resposta entregue. Ela não contou como autorização.",
 	"mobile.cloud_requests.denied": "Ação negada",

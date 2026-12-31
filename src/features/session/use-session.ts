@@ -524,6 +524,9 @@ export const useSessionRuntime = (
 	// Read the live grant even between a render and stream cleanup. Reopening
 	// the same account cannot carry an old gesture into a replacement grant.
 	const grantRef = useRef(cloudGrant);
+	// The grant can outlive this screen. Retire dispatch in layout cleanup,
+	// before a retained callback can run or the passive SSE cleanup fires.
+	const liveCloudVisit = useRef(false);
 	grantRef.current = cloudGrant;
 	const cloud = useMemo(() => {
 		if (!cloudMode || !access || !cloudAccountId || !cloudGeneration)
@@ -531,6 +534,9 @@ export const useSessionRuntime = (
 		const ownsGrant = () => {
 			const held = grantRef.current;
 			return (
+				liveCloudVisit.current &&
+				focusedRef.current &&
+				AppState.currentState !== "background" &&
 				!!held &&
 				held.accountId === cloudAccountId &&
 				held.generation === cloudGeneration &&
@@ -615,10 +621,13 @@ export const useSessionRuntime = (
 	const [acceptedVisit, setAcceptedVisit] = useState<typeof visit | null>(null);
 	useLayoutEffect(() => {
 		currentVisit.current = visit.focused ? visit : null;
+		liveCloudVisit.current = visit.focused;
 		return () => {
+			liveCloudVisit.current = false;
 			currentVisit.current = null;
+			cloud?.requests.disconnect();
 		};
-	}, [visit]);
+	}, [visit, cloud]);
 
 	const [facts, setFacts] = useSessionValue<StreamFacts>(
 		identity,
@@ -996,11 +1005,15 @@ export const useSessionRuntime = (
 			retireStream?.();
 			retireStream = null;
 			terminalError = false;
-			if (options?.bypassLinger) {
+			// Pool adoption swaps the transcript sink only. A Cloud stream also
+			// closes over a visit-bound request controller, and cannot be adopted.
+			if (cloudMode || options?.bypassLinger) {
 				sessionStreamPool.evict(owner);
 			}
 			const adopted =
-				options?.bypassLinger === true ? null : sessionStreamPool.take(owner);
+				cloudMode || options?.bypassLinger === true
+					? null
+					: sessionStreamPool.take(owner);
 			activePoolEpoch = sessionStreamPool.epoch;
 			boundToLiveStore = isBoundToLiveConnectionStore(owner);
 			if (!sameProjectionOwner(ageOwner.current, owner)) {
@@ -1379,6 +1392,7 @@ export const useSessionRuntime = (
 				held.hydrated !== true &&
 				sameProjectionOwner(held.owner ?? null, owner);
 			const canLinger =
+				!cloudMode &&
 				activeHandle !== null &&
 				sawFrameThisVisit &&
 				!activeAwaitingSeed &&
@@ -1457,6 +1471,7 @@ export const useSessionRuntime = (
 		};
 	}, [
 		sessionId,
+		cloudMode,
 		visit,
 		setLoading,
 		setError,

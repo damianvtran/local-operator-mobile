@@ -1,7 +1,7 @@
 {
 	"mobile.cloud_requests.accepted": "응답이 접수되었습니다. 나중에 결과를 확인하세요.",
-	"mobile.cloud_requests.approval": "이 휴대전화로는 작업을 승인할 수 없습니다. 가능하면 인증된 기기를 사용하세요.",
-	"mobile.cloud_requests.bridge": "브라우저 활동으로 인해 이 작업은 직접 결정해야 합니다.",
+	"mobile.cloud_requests.approval": "여기서는 이 작업을 승인할 수 없습니다.",
+	"mobile.cloud_requests.bridge": "Team Bridge 활동으로 인해 직접 결정해야 합니다.",
 	"mobile.cloud_requests.cost": "대기 중에도 클라우드 컴퓨팅 요금이 발생할 수 있습니다.",
 	"mobile.cloud_requests.delivered": "답변이 전달되었습니다. 승인으로 처리되지 않았습니다.",
 	"mobile.cloud_requests.denied": "작업 거부됨",

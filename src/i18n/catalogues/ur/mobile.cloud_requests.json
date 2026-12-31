@@ -1,7 +1,7 @@
 {
 	"mobile.cloud_requests.accepted": "جواب قبول ہو گیا۔ نتیجہ دیکھنے کے لیے بعد میں واپس آئیں۔",
-	"mobile.cloud_requests.approval": "اس فون سے کارروائی کی منظوری نہیں دی جا سکتی۔ ممکن ہو تو تصدیق شدہ آلہ استعمال کریں۔",
-	"mobile.cloud_requests.bridge": "براؤزر کی سرگرمی کی وجہ سے اس کارروائی کے لیے واضح فیصلہ ضروری ہے۔",
+	"mobile.cloud_requests.approval": "آپ یہاں اس کارروائی کی منظوری نہیں دے سکتے۔",
+	"mobile.cloud_requests.bridge": "Team Bridge کی سرگرمی کی وجہ سے واضح فیصلہ ضروری ہے۔",
 	"mobile.cloud_requests.cost": "انتظار کے دوران بھی کلاؤڈ کمپیوٹنگ کا خرچ آ سکتا ہے۔",
 	"mobile.cloud_requests.delivered": "جواب پہنچ گیا۔ اسے منظوری نہیں سمجھا گیا۔",
 	"mobile.cloud_requests.denied": "کارروائی کی اجازت نہیں دی گئی",

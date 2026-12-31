@@ -1,7 +1,7 @@
 {
 	"mobile.cloud_requests.accepted": "Відповідь прийнято. Перевірте результат згодом.",
-	"mobile.cloud_requests.approval": "Цей телефон не може дозволити дію. За можливості скористайтеся перевіреним пристроєм.",
-	"mobile.cloud_requests.bridge": "Через активність у браузері для цієї дії потрібне явне рішення.",
+	"mobile.cloud_requests.approval": "Тут не можна дозволити цю дію.",
+	"mobile.cloud_requests.bridge": "Через активність у Team Bridge потрібне явне рішення.",
 	"mobile.cloud_requests.cost": "Поки ви чекаєте, за хмарні обчислення може стягуватися плата.",
 	"mobile.cloud_requests.delivered": "Відповідь доставлено. Її не зараховано як дозвіл.",
 	"mobile.cloud_requests.denied": "Дію заборонено",

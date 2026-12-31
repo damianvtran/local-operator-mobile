@@ -8,6 +8,7 @@ import {
 import { askStateReading } from "@/features/session/ask-state";
 import { askStateWords } from "@/features/session/components/ask-answer-parts";
 import { t } from "@/i18n";
+import { CONTROL, cloudReviewId, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
 import { Sheet } from "@/ui/components/sheet";
 import { CloudRequestForm } from "./cloud-request-form";
@@ -66,7 +67,7 @@ function RequestRow({
 	const [expanded, show] = useState(false);
 	const { ask, gate, typed } = item;
 	const live = requests.canReview(item);
-	const actions = live ? availableActions(set, item) : [];
+	const actions = requests.retainForm(item) ? availableActions(set, item) : [];
 	const question = ask?.questions[0]?.question;
 	const label =
 		gate?.title ||
@@ -79,10 +80,11 @@ function RequestRow({
 	const needsDetail =
 		!item.detail_complete && set.availability === "live" && live;
 	const showOriginal =
-		(item.state === "pending" && item.kind === "approval") ||
-		(!actions.length &&
-			live &&
-			(item.state === "open" || item.state === "pending"));
+		item.detail_complete &&
+		((item.state === "pending" && item.kind === "approval") ||
+			(!actions.length &&
+				live &&
+				(item.state === "open" || item.state === "pending")));
 	return (
 		<View className="gap-2 border-t border-hairline py-3">
 			<Text className="text-body-sm font-medium text-ink-dim">
@@ -111,7 +113,7 @@ function RequestRow({
 				)}
 				expanded={expanded}
 				accessibilityLabel={`${label}. ${status}. ${t(expanded ? "mobile.session.user_message.show_less" : "mobile.computers.show_details")}`}
-				testID={`cloud-review-${item.id}`}
+				testID={cloudReviewId(item.id)}
 				onPress={() => show(!expanded)}
 			/>
 			{expanded ? (
@@ -126,10 +128,13 @@ function RequestRow({
 							{gate.question_index + 1}/{gate.question_total}
 						</Text>
 					) : null}
-					{typeof gate?.notice === "string" && gate.notice ? (
-						<Text className="text-body-sm text-ink">{gate.notice}</Text>
+					{typeof gate?.bridge_notice === "string" &&
+					gate.bridge_notice &&
+					!gate.detail.includes(gate.bridge_notice) ? (
+						<Text className="text-body-sm text-ink">{gate.bridge_notice}</Text>
 					) : null}
-					{gate?.bridge_latched === true || gate?.taint_raised === true ? (
+					{!gate?.bridge_notice &&
+					(gate?.bridge_latched === true || gate?.taint_raised === true) ? (
 						<Text className="text-body-sm text-ink">
 							{t("mobile.cloud_requests.bridge")}
 						</Text>
@@ -159,7 +164,7 @@ function RequestRow({
 						: null}
 					{needsDetail ? (
 						<Button
-							testID="cloud-detail"
+							testID={CONTROL.cloudDetail}
 							variant="outline"
 							label={t("mobile.cloud_requests.load")}
 							onPress={() => void requests.detail(item)}
@@ -178,6 +183,7 @@ function RequestRow({
 						<CloudRequestForm
 							item={item}
 							actions={actions}
+							disabled={!live}
 							onSend={(decision) => void requests.submit(item, decision)}
 						/>
 					) : null}
@@ -203,8 +209,15 @@ export function CloudRequestSheet({
 	);
 	const { set, phase } = view;
 	const [open, setOpen] = useState(false);
-	const message = feedback(view);
-	if (!set) return fallback;
+	const last = feedback(view);
+	const pending =
+		view.unresolved &&
+		view.unresolved.attempt.attempt_id !== view.outcome?.attempt.attempt_id
+			? feedback({ ...view, outcome: view.unresolved })
+			: null;
+	const message = [last, pending].filter(Boolean).join("\n");
+	if (!set || (!open && !message && !set.items.length && fallback))
+		return fallback;
 	const waiting =
 		set.pending_count !== null && set.asks_open !== null
 			? set.pending_count + set.asks_open
@@ -217,7 +230,7 @@ export function CloudRequestSheet({
 		set.complete &&
 		phase === "current"
 	)
-		return null;
+		return fallback;
 	const title = t("mobile.cloud_requests.title");
 	const count =
 		waiting === null
@@ -237,7 +250,7 @@ export function CloudRequestSheet({
 				label={summary}
 				variant="outline"
 				expanded={open}
-				testID="cloud-requests"
+				testID={CONTROL.cloudRequests}
 				onPress={() => setOpen(true)}
 			/>
 			<Sheet
@@ -247,22 +260,34 @@ export function CloudRequestSheet({
 					requests.dismissReceipt();
 				}}
 				title={title}
-				testID="cloud-request-sheet"
+				testID={SURFACE.cloudRequestSheet}
 				focusTitle
-				returnFocusTestID="cloud-requests"
+				returnFocusTestID={CONTROL.cloudRequests}
 				detent="full"
+				pinned={
+					<View className="gap-1 px-4 py-2">
+						{message ? (
+							<Text
+								className="text-body-sm font-medium text-ink"
+								accessibilityLiveRegion="polite"
+								accessibilityRole="alert"
+								testID={SURFACE.cloudRequestResult}
+							>
+								{message}
+							</Text>
+						) : null}
+						<Button
+							variant="quiet"
+							testID={CONTROL.cloudRefresh}
+							label={t("mobile.computers.refresh")}
+							loading={updating}
+							disabled={updating || !requests.canRefresh}
+							onPress={() => void requests.refresh()}
+						/>
+					</View>
+				}
 			>
 				<View className="gap-2 px-4 pb-4">
-					{message ? (
-						<Text
-							className="text-body font-medium text-ink"
-							accessibilityLiveRegion="polite"
-							accessibilityRole="alert"
-							testID="cloud-request-result"
-						>
-							{message}
-						</Text>
-					) : null}
 					{set.availability === "live" && waiting !== 0 ? (
 						<Text className="text-body-sm text-ink-dim">
 							{t("mobile.cloud_requests.cost")}
@@ -282,14 +307,7 @@ export function CloudRequestSheet({
 							{t("mobile.cloud_requests.partial")}
 						</Text>
 					) : null}
-					<Button
-						variant="quiet"
-						testID="cloud-refresh"
-						label={t("mobile.computers.refresh")}
-						loading={updating}
-						disabled={updating || !requests.canRefresh}
-						onPress={() => void requests.refresh()}
-					/>
+
 					{open
 						? set.items.map((item) => (
 								<RequestRow
@@ -299,12 +317,14 @@ export function CloudRequestSheet({
 										item.id,
 										item.revision,
 										item.origin,
+										item.kind,
+										item.gate?.request_id,
+										item.gate?.question_index,
+										item.ask?.ask_id,
 										item.binding,
 										// Even a lost acknowledgment for a still-open row requires
 										// reopening it and reviewing a new, empty form.
-										view.outcome?.attempt.id === item.id
-											? view.outcome.attempt.attempt_id
-											: null,
+										requests.reviewFor(item.id),
 									])}
 									requests={requests}
 									set={set}

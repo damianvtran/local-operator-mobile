@@ -4,11 +4,11 @@
 		"role": "status"
 	},
 	"mobile.cloud_requests.approval": {
-		"note": "Positive approval is unavailable here. Do not suggest local pairing as a workaround.",
+		"note": "Approval is unavailable here. Do not imply another device can approve.",
 		"role": "help"
 	},
 	"mobile.cloud_requests.bridge": {
-		"note": "A browser-related gate is latched. Do not imply that permission was granted.",
+		"note": "Team Bridge latches this action. Do not imply that permission was granted.",
 		"role": "help"
 	},
 	"mobile.cloud_requests.cost": {

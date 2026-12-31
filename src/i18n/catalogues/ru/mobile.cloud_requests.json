@@ -1,7 +1,7 @@
 {
 	"mobile.cloud_requests.accepted": "Ответ принят. Проверьте результат позже.",
-	"mobile.cloud_requests.approval": "С этого телефона нельзя разрешить действие. Используйте проверенное устройство, если оно доступно.",
-	"mobile.cloud_requests.bridge": "Из-за активности в браузере это действие требует явного решения.",
+	"mobile.cloud_requests.approval": "Здесь нельзя разрешить это действие.",
+	"mobile.cloud_requests.bridge": "Из-за активности в Team Bridge нужно явно принять решение.",
 	"mobile.cloud_requests.cost": "Пока вы ждёте, за облачные вычисления может взиматься плата.",
 	"mobile.cloud_requests.delivered": "Ответ доставлен. Он не засчитан как разрешение.",
 	"mobile.cloud_requests.denied": "Действие запрещено",

@@ -1,7 +1,7 @@
 {
 	"mobile.cloud_requests.accepted": "जवाब स्वीकार हो गया। नतीजा बाद में देखें।",
-	"mobile.cloud_requests.approval": "इस फ़ोन से कार्रवाई को मंज़ूरी नहीं दी जा सकती। उपलब्ध हो तो सत्यापित डिवाइस इस्तेमाल करें।",
-	"mobile.cloud_requests.bridge": "ब्राउज़र की गतिविधि के कारण इस कार्रवाई के लिए स्पष्ट फ़ैसला चाहिए।",
+	"mobile.cloud_requests.approval": "आप यहाँ इस कार्रवाई को मंज़ूरी नहीं दे सकते।",
+	"mobile.cloud_requests.bridge": "Team Bridge की गतिविधि के कारण स्पष्ट फ़ैसला ज़रूरी है।",
 	"mobile.cloud_requests.cost": "इंतज़ार करते समय भी क्लाउड कंप्यूटिंग का शुल्क लग सकता है।",
 	"mobile.cloud_requests.delivered": "जवाब पहुँच गया। इसे मंज़ूरी नहीं माना गया।",
 	"mobile.cloud_requests.denied": "कार्रवाई की अनुमति नहीं दी गई",

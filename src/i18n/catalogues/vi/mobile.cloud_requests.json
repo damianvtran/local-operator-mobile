@@ -1,7 +1,7 @@
 {
 	"mobile.cloud_requests.accepted": "Đã nhận phản hồi. Hãy quay lại sau để xem kết quả.",
-	"mobile.cloud_requests.approval": "Điện thoại này không thể cho phép thao tác. Nếu có, hãy dùng thiết bị đã xác minh.",
-	"mobile.cloud_requests.bridge": "Do có hoạt động trên trình duyệt, bạn cần quyết định rõ ràng về thao tác này.",
+	"mobile.cloud_requests.approval": "Bạn không thể phê duyệt thao tác này tại đây.",
+	"mobile.cloud_requests.bridge": "Hoạt động trên Team Bridge đòi hỏi bạn phải đưa ra quyết định rõ ràng.",
 	"mobile.cloud_requests.cost": "Tài nguyên điện toán đám mây vẫn có thể phát sinh phí trong khi bạn chờ.",
 	"mobile.cloud_requests.delivered": "Đã chuyển câu trả lời. Câu trả lời không được tính là sự cho phép.",
 	"mobile.cloud_requests.denied": "Đã từ chối thao tác",

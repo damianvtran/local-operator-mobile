@@ -2,6 +2,7 @@ import { isCloudError } from "@/connection/cloud-client";
 import {
 	type Attempt,
 	answerBody,
+	availableActions,
 	type CloudDecision,
 	type CloudRequestApi,
 	confirmedReceipt,
@@ -23,6 +24,8 @@ export interface RequestView {
 	set: RequestSet | null;
 	phase: "current" | "updating" | "stale";
 	outcome?: Outcome;
+	/** The latest unresolved request can differ from the latest gesture. */
+	unresolved?: Outcome;
 }
 const empty: RequestView = { set: null, phase: "stale" };
 function sameRevision(
@@ -61,8 +64,8 @@ function joinPage(first: RequestSet, next: RequestSet): RequestSet | null {
 }
 
 /** Ephemeral owner projection, never a delivery queue. One instance per open
- * account grant + Cloud session. The only attempt retained for reconciliation
- * contains no input; close, missing detail and timeouts never repeat a write. */
+ * account grant + Cloud session. Reconciliation keeps only attempt metadata,
+ * never the review, input, or any operation that can be replayed. */
 export class CloudRequests {
 	private view: RequestView = empty;
 	private listeners = new Set<() => void>();
@@ -71,6 +74,50 @@ export class CloudRequests {
 	private running?: boolean;
 	private read?: AbortController;
 	private write?: AbortController;
+	private unresolved = new Map<string, Outcome>();
+	private settled = new Set<string>();
+	private interrupted = new Set<string>();
+	private reviews = new Map<string, string>();
+	reviewFor(id: string) {
+		return this.reviews.get(id);
+	}
+	private stopping = false;
+	private authenticationLost = false;
+	get requiresAuthentication() {
+		return this.authenticationLost;
+	}
+	authenticated() {
+		if (this.current()) this.authenticationLost = false;
+	}
+	private revisionKey(row: { id: string; revision: string }) {
+		return JSON.stringify([row.id, row.revision]);
+	}
+	private remember(outcome: Outcome) {
+		const { attempt, result } = outcome;
+		if (
+			result === "unconfirmed" ||
+			(typeof result === "object" && result.status === "accepted")
+		)
+			this.unresolved.set(attempt.attempt_id, outcome);
+		if (typeof result === "object" && result.status === "settled") {
+			this.settled.add(this.revisionKey(attempt));
+			this.unresolved.delete(attempt.attempt_id);
+		}
+	}
+	// Stop retires every binding the user could have reviewed, even if a
+	// stale projection is delivered after the interrupt completes.
+	interrupt() {
+		if (!this.negotiated) return;
+		this.stopping = true;
+		for (const row of this.view.set?.items ?? [])
+			if (row.binding) this.interrupted.add(row.binding);
+		this.invalidate();
+		return () => {
+			this.stopping = false;
+			this.invalidate();
+			void this.refresh();
+		};
+	}
 	constructor(
 		readonly sid: string,
 		private readonly api: CloudRequestApi,
@@ -114,11 +161,21 @@ export class CloudRequests {
 	/** Forget an acknowledged result; don't lose the reference needed to check
 	 * an indeterminate outcome when the sheet is opened again. */
 	dismissReceipt() {
-		if (this.canRefresh && !this.unsettled())
-			this.publish({ ...this.view, outcome: undefined });
+		if (this.canRefresh) this.publish({ ...this.view, outcome: undefined });
 	}
 	private publish(next: RequestView) {
-		this.view = this.current() ? next : empty;
+		if (!this.current() || !next.set) {
+			this.unresolved.clear();
+			this.interrupted.clear();
+			this.settled.clear();
+			this.reviews.clear();
+			this.view = empty;
+		} else {
+			const unresolved =
+				[...this.unresolved.values()].find((o) => o.result === "unconfirmed") ??
+				this.unresolved.values().next().value;
+			this.view = { ...next, unresolved };
+		}
 		for (const listener of this.listeners) listener();
 	}
 	private valid(signal: AbortSignal) {
@@ -128,8 +185,11 @@ export class CloudRequests {
 		this.read?.abort();
 		this.write?.abort();
 		let { outcome } = this.view;
-		if (outcome?.result === "sending")
+		if (outcome?.result === "sending") {
 			outcome = { ...outcome, result: "unconfirmed" };
+			this.remember(outcome);
+		}
+		if (clear) this.authenticationLost = true;
 		this.publish(clear ? empty : { ...this.view, phase: "stale", outcome });
 	}
 	// A summary may revoke freshness but cannot manufacture a connection,
@@ -145,7 +205,7 @@ export class CloudRequests {
 	disconnect(revoke = false) {
 		this.connected = false;
 		this.running = undefined;
-		this.invalidate(revoke || !this.current());
+		this.invalidate(revoke);
 	}
 	/** Called by the existing stream after session, epoch and version checks.
 	 * An absent field is not an empty set, including on a mirror-only snapshot. */
@@ -156,8 +216,9 @@ export class CloudRequests {
 		generation?: number;
 		running?: boolean;
 	}) {
+		if (this.authenticationLost) return;
 		if (!this.current()) {
-			this.invalidate(true);
+			this.invalidate();
 			return;
 		}
 		const reconnect = !this.connected;
@@ -175,6 +236,7 @@ export class CloudRequests {
 			void this.refresh();
 			return;
 		}
+		if (changed) this.unresolved.clear();
 		if (event.generation !== undefined) this.generation = event.generation;
 		const resumed = event.running === true && this.running === false;
 		if (event.running !== undefined) this.running = event.running;
@@ -232,20 +294,15 @@ export class CloudRequests {
 		const pending = this.view.outcome;
 		if (pending?.result === "sending" && old) {
 			const before = old.items.find((i) => i.id === pending.attempt.id);
-			const after = next.items.find((i) => i.id === pending.attempt.id);
-			if (
-				!before ||
-				!after ||
-				before.revision !== after.revision ||
-				before.binding !== after.binding ||
-				next.availability !== "live" ||
-				!next.complete
-			)
+			if (!before || !this.matchesOffer(next, before, pending.attempt.action))
 				this.invalidate();
 		}
 		this.apply(next);
 		if (next.next_cursor) void this.refresh(next);
-		else if ((reconnect || pending?.result === "sending") && this.unsettled())
+		else if (
+			(reconnect || pending?.result === "sending") &&
+			this.unresolved.size
+		)
 			void this.refresh();
 	}
 	private apply(next: RequestSet, fresh = true) {
@@ -262,26 +319,46 @@ export class CloudRequests {
 				items: [...next.items, ...old.items.filter((i) => !ids.has(i.id))],
 			};
 		}
+		const moved = old?.generation !== next.generation;
+		if (moved) {
+			this.settled.clear();
+			this.interrupted.clear();
+			this.unresolved.clear();
+		}
 		this.generation = next.generation;
+		let outcome = moved ? undefined : this.view.outcome;
+		const result = outcome?.result;
+		// Delivery can land on a later frame. It is never proof of consent,
+		// nor is a new answer by someone else delivery of our own attempt.
+		if (
+			outcome &&
+			typeof result === "object" &&
+			result.delivered === false &&
+			result.status === "settled"
+		) {
+			const delivered = next.items.find(
+				(i) => i.id === result.id && i.ask?.delivered === true,
+			);
+			// A different revision may be somebody else's edit. Retire the stale
+			// delivery warning instead of attributing that delivery to this attempt.
+			if (delivered)
+				outcome =
+					delivered.revision === result.revision &&
+					delivered.state === result.state
+						? { ...outcome, result: { ...result, delivered: true } }
+						: undefined;
+		}
 		this.publish({
 			set: next,
 			phase:
 				complete &&
 				fresh &&
+				!this.stopping &&
 				!(next.availability === "live" && this.running === false)
 					? "current"
 					: "stale",
-			outcome:
-				old?.generation === next.generation ? this.view.outcome : undefined,
+			outcome,
 		});
-	}
-	private unsettled() {
-		const outcome = this.view.outcome;
-		return outcome?.result === "unconfirmed" ||
-			(typeof outcome?.result === "object" &&
-				outcome.result.status === "accepted")
-			? outcome.attempt
-			: null;
 	}
 	private startRead() {
 		this.read?.abort();
@@ -292,9 +369,10 @@ export class CloudRequests {
 	async refresh(first?: RequestSet) {
 		if (!this.canRefresh || !this.view.set) return;
 		const signal = this.startRead();
-		const attempt = this.unsettled();
 		try {
-			if (attempt) {
+			// Only a missing or provisional receipt needs a detail lookup. There is
+			// no per-card polling and no stored answer with which to retry a POST.
+			for (const { attempt } of [...this.unresolved.values()]) {
 				// A missing receipt is not a rejection and must not suppress the set read.
 				const detail = await this.api
 					.detail(this.sid, attempt.id, signal, attempt.attempt_id)
@@ -307,8 +385,15 @@ export class CloudRequests {
 					detail &&
 					detail.generation === this.generation &&
 					confirmedReceipt(detail.receipt, attempt);
-				if (receipt)
-					this.publish({ ...this.view, outcome: { attempt, result: receipt } });
+				if (receipt) {
+					const outcome = { attempt, result: receipt };
+					this.remember(outcome);
+					if (
+						!this.view.outcome ||
+						this.view.outcome.attempt.attempt_id === attempt.attempt_id
+					)
+						this.publish({ ...this.view, outcome });
+				}
 			}
 			let page = first ?? (await this.api.list(this.sid, signal));
 			const seen = new Set<string>();
@@ -363,19 +448,45 @@ export class CloudRequests {
 				this.invalidate(isCloudError(error) && error.status === 401);
 		}
 	}
-	canReview(item: RequestItem) {
+	private matchesOffer(
+		set: RequestSet,
+		item: RequestItem,
+		action: Attempt["action"],
+	) {
+		const row = set.items.find((i) => i.id === item.id);
+		return (
+			!!row &&
+			row.binding === item.binding &&
+			row.revision === item.revision &&
+			row.kind === item.kind &&
+			row.origin === item.origin &&
+			row.gate?.request_id === item.gate?.request_id &&
+			row.gate?.question_index === item.gate?.question_index &&
+			row.ask?.ask_id === item.ask?.ask_id &&
+			availableActions(set, row).includes(action)
+		);
+	}
+	// Keep unchanged sibling forms mounted across transient submission and
+	// set hydration. A stale scope, accepted attempt or settled revision is
+	// different: no new decision can be marshalled from that review.
+	retainForm(item: RequestItem) {
 		const { set, phase, outcome } = this.snapshot();
 		return (
-			!!set &&
 			this.connected &&
-			phase === "current" &&
-			set.items.includes(item) &&
-			outcome?.result !== "sending" &&
-			!(
-				outcome?.attempt.id === item.id &&
-				outcome.attempt.revision === item.revision &&
-				typeof outcome.result === "object"
+			!this.stopping &&
+			phase !== "stale" &&
+			!!set?.items.includes(item) &&
+			!this.interrupted.has(item.binding ?? "") &&
+			!this.settled.has(this.revisionKey(item)) &&
+			!(outcome?.attempt.id === item.id && outcome.result === "sending") &&
+			![...this.unresolved.values()].some(
+				(o) => o.attempt.id === item.id && typeof o.result === "object",
 			)
+		);
+	}
+	canReview(item: RequestItem) {
+		return (
+			this.view.phase === "current" && this.canRefresh && this.retainForm(item)
 		);
 	}
 	async submit(item: RequestItem, decision: CloudDecision) {
@@ -394,6 +505,7 @@ export class CloudRequests {
 			revision: item.revision,
 		};
 		if (!answerBody(set, item, decision, attempt.attempt_id)) return;
+		this.reviews.set(item.id, attempt.attempt_id);
 		this.write = new AbortController();
 		const { signal } = this.write;
 		this.publish({ ...this.view, outcome: { attempt, result: "sending" } });
@@ -406,6 +518,11 @@ export class CloudRequests {
 					decision,
 					attempt.attempt_id,
 					signal,
+					() =>
+						this.valid(signal) &&
+						!!this.view.set &&
+						this.view.phase === "current" &&
+						this.matchesOffer(this.view.set, item, attempt.action),
 				)) ?? "unconfirmed";
 		} catch (error) {
 			if (isCloudError(error)) {
@@ -421,6 +538,7 @@ export class CloudRequests {
 			}
 		}
 		if (!this.valid(signal)) return;
+		this.remember({ attempt, result });
 		this.publish({ ...this.view, outcome: { attempt, result } });
 		// Re-read rather than optimistically removing a row (or its siblings).
 		await this.refresh();

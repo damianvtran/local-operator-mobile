@@ -7,6 +7,7 @@ import type {
 	RequestItem,
 } from "@/connection/cloud-requests";
 import { t } from "@/i18n";
+import { CONTROL } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { Button } from "@/ui/components/button";
 import { TOUCH_FLOOR } from "@/ui/layout";
@@ -88,7 +89,12 @@ function Question({
 										{recommended ? ` ${t("mobile.asks.recommended")}` : null}
 									</Text>
 									{description ? (
-										<Text className={cx("text-body-sm", classes.note)}>
+										<Text
+											className={cx(
+												"text-body-sm",
+												selected ? "text-ink" : classes.note,
+											)}
+										>
 											{description}
 										</Text>
 									) : null}
@@ -130,7 +136,7 @@ function Question({
 				<Button
 					label={t(skipped ? "mobile.asks.unskip" : "mobile.asks.skip")}
 					variant="quiet"
-					testID="cloud-skip"
+					testID={CONTROL.cloudSkip}
 					onPress={() => onChange({ ...cell, skipped: !skipped })}
 				/>
 			) : null}
@@ -143,10 +149,12 @@ function Question({
 export function CloudRequestForm({
 	item,
 	actions,
+	disabled,
 	onSend,
 }: {
 	item: RequestItem;
 	actions: RequestAction[];
+	disabled: boolean;
 	onSend: (decision: CloudDecision) => void;
 }) {
 	const [cells, setCells] = useState(new Map<string, Cell>());
@@ -198,7 +206,8 @@ export function CloudRequestForm({
 					variant="outline"
 					label={t("mobile.asks.dismiss_reason.moot")}
 					onPress={() => onSend({ action: "ask_dismiss", reason: "moot" })}
-					testID="cloud-moot"
+					disabled={disabled}
+					testID={CONTROL.cloudMoot}
 				/>
 				<Button
 					variant="outline"
@@ -206,13 +215,14 @@ export function CloudRequestForm({
 					onPress={() =>
 						onSend({ action: "ask_dismiss", reason: "answered_in_chat" })
 					}
-					testID="cloud-answered-in-chat"
+					disabled={disabled}
+					testID={CONTROL.cloudAnsweredInChat}
 				/>
 				<Button
 					variant="quiet"
 					label={t("mobile.common.cancel")}
 					onPress={() => setDismissing(false)}
-					testID="cloud-cancel"
+					testID={CONTROL.cloudCancel}
 				/>
 			</View>
 		);
@@ -236,7 +246,7 @@ export function CloudRequestForm({
 			) : null}
 			{replying ? (
 				<Button
-					disabled={!ready}
+					disabled={disabled || !ready}
 					label={t(
 						revising
 							? "mobile.cloud_requests.revise"
@@ -245,7 +255,7 @@ export function CloudRequestForm({
 								: "mobile.asks.send_answer",
 					)}
 					onPress={submit}
-					testID="cloud-submit"
+					testID={CONTROL.cloudSubmit}
 				/>
 			) : null}
 			{actions.includes("deny") ? (
@@ -253,7 +263,8 @@ export function CloudRequestForm({
 					variant="outline"
 					label={t("mobile.cloud_requests.deny")}
 					onPress={() => onSend({ action: "deny" })}
-					testID="cloud-deny"
+					disabled={disabled}
+					testID={CONTROL.cloudDeny}
 				/>
 			) : null}
 			{actions.includes("ask_decline") ? (
@@ -262,7 +273,8 @@ export function CloudRequestForm({
 					label={t("mobile.asks.decline")}
 					accessibilityHint={t("mobile.asks.decline_hint")}
 					onPress={() => onSend({ action: "ask_decline" })}
-					testID="cloud-decline"
+					disabled={disabled}
+					testID={CONTROL.cloudDecline}
 				/>
 			) : null}
 			{actions.includes("ask_dismiss") ? (
@@ -278,7 +290,8 @@ export function CloudRequestForm({
 							? setDismissing(true)
 							: onSend({ action: "ask_dismiss" })
 					}
-					testID="cloud-dismiss"
+					disabled={disabled}
+					testID={CONTROL.cloudDismiss}
 				/>
 			) : null}
 		</View>

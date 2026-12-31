@@ -150,10 +150,11 @@ const ordinaryGate = z.strictObject({
 	taint_raised: z.boolean(),
 	bridge_latched: z.boolean(),
 	detail_review_required: z.boolean().optional(),
-	person_only: z.boolean().optional(),
-	one_shot: z.boolean().optional(),
-	sensitive_reference: z.boolean().optional(),
-	notice: z.string().optional(),
+	// These are inherent gate policy, unlike an ordinary tool latched
+	// by Team Bridge. Special/private gates have their own handlers.
+	person_only: z.literal(false).optional(),
+	plain_text_detail: z.literal(false).optional(),
+	bridge_notice: z.string().optional(),
 });
 const ordinaryAsk = z.strictObject({
 	...pendingAskSchema.shape,
@@ -218,6 +219,9 @@ export function availableActions(
 		gate &&
 		item.state === "pending" &&
 		!gate.request_id.startsWith("prv_") &&
+		// The queue owns a-<ask>.<index> mirrors. This namespace cannot
+		// identify a blocking picker (asks/store.py:mirror_request_id).
+		!gate.request_id.startsWith("a-") &&
 		!gate.secret &&
 		!gate.persist &&
 		ordinaryGate.safeParse(gate).success &&
@@ -450,6 +454,7 @@ export function cloudRequestApi(
 		path: string,
 		options: {
 			cloudRequest: true;
+			currentOffer?: () => boolean;
 			signal: AbortSignal;
 			query?: Record<string, string | undefined>;
 			body?: unknown;
@@ -501,6 +506,7 @@ export function cloudRequestApi(
 			decision: CloudDecision,
 			attempt_id: string,
 			signal: AbortSignal,
+			currentOffer: () => boolean,
 		) {
 			const body = answerBody(set, item, decision, attempt_id);
 			if (!body || !z.uuidv4().safeParse(attempt_id).success)
@@ -508,7 +514,7 @@ export function cloudRequestApi(
 			const res = await request(
 				"POST",
 				`${path(set.session_id, item.id)}/answer`,
-				{ cloudRequest: true, signal, body },
+				{ cloudRequest: true, signal, body, currentOffer },
 			);
 			return confirmedReceipt(
 				res.result,
