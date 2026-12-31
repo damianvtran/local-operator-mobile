@@ -419,6 +419,9 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 		? normalizeCloudStatus(spotSessionRow?.status ?? "")
 		: "";
 	const inlineStart = cloudPhase === "provisioning";
+	// Every control and VoiceOver announcement reads the same verdict.
+	const health = headerHealth(runtime.projection, runtime.link, isCloudRoute);
+	const ended = health === "ended";
 	const provisional = useStartup(null, sessionId, isCloudRoute);
 	const provisionalEditor =
 		provisional.coordinator === null
@@ -450,7 +453,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	const localTeamOwner = useLiveTeamOwner(sessionId, runtime, "listed");
 	const cloudSettings = useCloudSessionSettings(
 		cloudClient,
-		isCloudRoute ? radientAccountId : null,
+		delivery ? radientAccountId : null,
 		sessionId,
 		runtime,
 	);
@@ -510,11 +513,8 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 				: "local",
 		// Resume has no remote form: never route a cold remote choice through
 		// the connected computer even if it advertises live model switching.
-		enabled:
-			!isCloudRoute &&
-			headerHealth(runtime.projection, runtime.link) === "ended" &&
-			ownerLabel === null,
-		ended: headerHealth(runtime.projection, runtime.link) === "ended",
+		enabled: !isCloudRoute && ended && ownerLabel === null,
+		ended,
 	});
 	const liveTeamPicker = useLiveTeamPicker(teamOwner, {
 		onSwitchStart: () => {
@@ -579,7 +579,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 		/* The ended verdict comes FROM THE DOT (`headerHealth`), not
 		 *  `projection.ended` alone: a history-only conversation (pid 0) is ended
 		 *  too, and a send to either REOPENS it. */
-		ended: headerHealth(runtime.projection, runtime.link) === "ended",
+		ended,
 		capabilities,
 		editor: provisionalEditor,
 		/* A typed `/command` in a remote conversation whose relay does not forward
@@ -826,10 +826,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	 * the same fact, and an empty ladder means the selected model has no effort
 	 * control — a sheet with no rows and nothing to press is the dead-end modal the
 	 * QA round found (Q3). */
-	const storedPicker =
-		!isCloudRoute &&
-		headerHealth(projection, runtime.link) === "ended" &&
-		ownerLabel === null;
+	const storedPicker = !isCloudRoute && ended && ownerLabel === null;
 	const pickerModels = isCloudRoute
 		? cloudSettings.models
 		: storedPicker
@@ -897,7 +894,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 		row: listRow ?? null,
 		models: pickerModels,
 		connection: chipConnection,
-		ended: headerHealth(projection, runtime.link) === "ended",
+		ended,
 	});
 	const activeModelOverride =
 		storedModel.pending?.model ?? storedModel.optimisticModel;
@@ -964,8 +961,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 				: {
 						model: remoteChip(
 							sessionChips.model,
-							headerHealth(projection, runtime.link) !== "ended" &&
-								controlPolicy.allows("set_model"),
+							!ended && controlPolicy.allows("set_model"),
 							ownerLabel,
 						),
 						effort:
@@ -973,8 +969,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 								? null
 								: remoteChip(
 										sessionChips.effort,
-										headerHealth(projection, runtime.link) !== "ended" &&
-											controlPolicy.allows("set_effort"),
+										!ended && controlPolicy.allows("set_effort"),
 										ownerLabel,
 									),
 					};
@@ -990,7 +985,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	const runSettings = sessionRunSettings({
 		chips: chipLabels,
 		ladder: effortLadder,
-		ended: headerHealth(projection, runtime.link) === "ended",
+		ended,
 		stored: storedPicker
 			? {
 					loading: storedModel.loading,
@@ -1128,7 +1123,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 				/* The dot's verdict, from the same call the dot renders — so the
 				 * `S5/health-quiet` marker cannot claim a yellow the header is not
 				 * showing. */
-				health: headerHealth(projection, runtime.link),
+				health,
 				healthSheetOpen,
 			}),
 		[
@@ -1140,7 +1135,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 			runtime.projectionPid,
 			subagents.total,
 			composer.voice.micVisible,
-			runtime.link,
+			health,
 			healthSheetOpen,
 		],
 	);
@@ -1153,14 +1148,6 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 		stateFacts.aborted,
 	);
 
-	/* The header's status dot: ONE verdict, read by the dot, the composer's
-	 *  placeholder and the ended send-failure sentence. From runtime signals the
-	 *  relay publishes (ended / degraded / heartbeat_stale / pid) plus the phone's
-	 *  own link, never from the last message — `health.ts` owns the ladder.
-	 *  `null` before the first frame and after the client stops retrying: no
-	 *  dot, no announcement (review M3, UX U4/U5). */
-	const health = headerHealth(projection, runtime.link);
-	const ended = health === "ended";
 	// An idle but live process needs no standby. Only a local waking prompt
 	// can claim one; the same visit fence as Send excludes cache-only frames.
 	useComposerPrewarm({
@@ -2629,12 +2616,14 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 					/* The sheet's "where is this running" sentence must name the
 					 *  owner for a remote conversation, never "your computer" (U1). */
 					detail={
-						isCloudRoute || health === null || ownerLabel === null
-							? undefined
-							: remoteHealthDetail(
-									healthDetailKey(health, projection),
-									ownerLabel,
-								)
+						isCloudRoute
+							? cloudOwnerLabel
+							: health === null || ownerLabel === null
+								? undefined
+								: remoteHealthDetail(
+										healthDetailKey(health, projection),
+										ownerLabel,
+									)
 					}
 					sheetOpen={healthSheetOpen}
 					onSheetOpenChange={setHealthSheetOpen}

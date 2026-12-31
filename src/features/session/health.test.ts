@@ -393,6 +393,12 @@ describe("what a live region announces", () => {
 	);
 });
 
+it("Cloud setup/rebound has no Ended announcement or local Resume sheet", () => {
+	expect(headerHealth({ pid: 0 }, "up")).toBe("ended");
+	expect(headerHealth({ pid: 0 }, "up", true)).toBeNull();
+	expect(headerHealth({ pid: 0, ended: true }, "retrying", true)).toBeNull();
+	expect(headerHealth({ pid: 77 }, "up", true)).toBe("live");
+});
 describe("healthDetailKey", () => {
 	it("says 'dropped' when degraded, even with a stale heartbeat too", () => {
 		const projection = { degraded: true, heartbeat_stale: true, pid: 0 };

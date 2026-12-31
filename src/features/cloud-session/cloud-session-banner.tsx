@@ -25,7 +25,10 @@ import { X } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, Text, View } from "react-native";
 import { CloudError, type CloudErrorKind } from "@/connection/cloud-client";
-import { normalizeCloudStatus } from "@/connection/cloud-endpoints";
+import {
+	isCloudSleepingRow,
+	normalizeCloudStatus,
+} from "@/connection/cloud-endpoints";
 import { useConnection } from "@/features/auth/connection-provider";
 import { RADIENT_CONSOLE_BILLING_URL } from "@/features/auth/refusal";
 import { rateLineParams } from "@/features/cloud-target/cloud-capacity";
@@ -213,9 +216,14 @@ export function CloudSessionBanner({
 		if (busyAction !== undefined || retryBlocked) return;
 		setBusyAction("wake");
 		try {
-			await client.wake(sessionId);
+			// A generic retry is not permission to start compute. Recheck the
+			// server row: another device may have woken it since the card rendered.
+			const summary = await refreshSummary();
+			if (isCloudSleepingRow(status) && isCloudSleepingRow(summary.status)) {
+				await client.wake(sessionId);
+				await refreshSummary();
+			}
 			clearBannerRefusal();
-			await refreshSummary();
 			void refreshCloudCapacity(true);
 		} catch (cause) {
 			applyStatusError(cause);
@@ -226,10 +234,14 @@ export function CloudSessionBanner({
 
 	const switchFast = async () => {
 		if (busyAction !== undefined || retryBlocked) return;
-		markExplicitFasterSwitch(sessionId);
-		onSpotFallbackTap?.();
 		setBusyAction("fast");
 		try {
+			if (!isCloudSleepingRow((await refreshSummary()).status)) {
+				clearBannerRefusal();
+				return;
+			}
+			markExplicitFasterSwitch(sessionId);
+			onSpotFallbackTap?.();
 			await client.switchToFasterAndWake(sessionId);
 			clearBannerRefusal();
 			await refreshSummary();
@@ -339,6 +351,13 @@ export function CloudSessionBanner({
 			);
 		}
 		if (rem === "try_again") {
+			// The same-ID outbox owns recovery for ambiguous delivery, not /wake.
+			if (
+				activeRefusal === storeRefusal &&
+				actionError?.commandId &&
+				!isCloudSleepingRow(status)
+			)
+				return null;
 			const isSpotFull =
 				activeRefusal.message ===
 				t("mobile.cloud_session.refusal.capacity_unavailable");

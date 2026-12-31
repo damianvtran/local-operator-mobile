@@ -39,10 +39,14 @@ export function FallbackBanner({
 	suppressedByRefusal?: boolean;
 	startingInFlight?: boolean;
 }) {
-	const name =
-		computerName?.trim() ||
-		prompt.computerName?.trim() ||
-		t("mobile.cloud_session.fallback.your_computer");
+	// The header's CTA ("Connect a computer") isn't a machine name. A
+	// discovery result awaiting selection says what to do rather than claiming
+	// a connection attempt timed out.
+	const destination = computerName?.trim() || prompt.computerName?.trim();
+	const name = destination || t("mobile.cloud_session.fallback.your_computer");
+	const waiting = destination
+		? t("mobile.cloud_session.fallback.connecting", { computer: name })
+		: t("mobile.home.connect_disabled_reason");
 
 	if (prompt.phase === "waiting") {
 		return (
@@ -52,9 +56,7 @@ export function FallbackBanner({
 				className="gap-2 rounded-md border border-border-control bg-surface px-3 py-2"
 				testID={SURFACE.cloudFallbackWaiting}
 			>
-				<Text className="text-body-sm text-ink">
-					{t("mobile.cloud_session.fallback.connecting", { computer: name })}
-				</Text>
+				<Text className="text-body-sm text-ink">{waiting}</Text>
 				<View className="flex-row flex-wrap gap-2">
 					<Button
 						size="sm"
@@ -78,10 +80,12 @@ export function FallbackBanner({
 				testID={SURFACE.cloudFallbackAsking}
 			>
 				<Text className="text-body-sm text-ink">
-					{t("mobile.cloud_session.fallback.ask_body", {
-						computer: name,
-						mode: modeLabel,
-					})}
+					{!destination
+						? waiting
+						: t("mobile.cloud_session.fallback.ask_body", {
+								computer: name,
+								mode: modeLabel,
+							})}
 				</Text>
 				<View className="flex-row flex-wrap gap-2">
 					<Button
@@ -152,9 +156,7 @@ export function FallbackBanner({
 			className="gap-2 rounded-md border border-border-control bg-surface px-3 py-2"
 			testID={SURFACE.cloudFallbackKeepWaiting}
 		>
-			<Text className="text-body-sm text-ink">
-				{t("mobile.cloud_session.fallback.connecting", { computer: name })}
-			</Text>
+			<Text className="text-body-sm text-ink">{waiting}</Text>
 			<View className="flex-row flex-wrap gap-2">
 				<Button
 					size="sm"

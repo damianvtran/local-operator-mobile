@@ -68,6 +68,7 @@ export function useHomeCloudTarget(
 	draftKey: string,
 	hasUsableComputer: boolean,
 	editable = true,
+	probeAllowed = true,
 ): HomeCloudTargetController {
 	const connection = useConnection();
 	const { radientAccountId, radientSignedIn } = connection;
@@ -101,7 +102,8 @@ export function useHomeCloudTarget(
 	// paused while the app is backgrounded (battery/radio economy).
 	const relayRef = useRef(connection.relay());
 	relayRef.current = connection.relay();
-	const routeKey = route === null ? null : JSON.stringify(route);
+	const routeKey =
+		!probeAllowed || route === null ? null : JSON.stringify(route);
 	const previousRoute = useRef(routeKey);
 	useEffect(() => {
 		if (previousRoute.current !== routeKey) {

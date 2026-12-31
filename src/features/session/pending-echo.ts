@@ -572,13 +572,20 @@ export function clearPendingEchoScope(suffix: string): void {
 	emit();
 }
 
-export function clearPendingEchoes(): void {
+export function clearPendingEchoes(
+	owner: "relay" | "cloud" | "all" = "all",
+): void {
 	/* The seeded copies of sent images outlive their echo (they are what the
 	 *  settled row paints from), so they leave here even when no echo is left.
 	 *  Only seeds are `data:`; a relay answer is a file or Blob URL. */
-	transcriptImages.forgetWhere((uri) => uri.startsWith("data:"));
+	if (owner !== "cloud")
+		transcriptImages.forgetWhere((uri) => uri.startsWith("data:"));
 	if (echoes.size === 0) return;
-	echoes.clear();
+	// Only Cloud slots have both the reserved row prefix and grant suffix.
+	for (const key of echoes.keys()) {
+		const cloud = key.startsWith("cloud:") && key.includes("#cloud:");
+		if (owner === "all" || cloud === (owner === "cloud")) echoes.delete(key);
+	}
 	emit();
 }
 

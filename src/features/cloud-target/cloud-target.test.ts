@@ -172,13 +172,27 @@ describe("cloudTargetReducer — Send wait, 2 s Use Now, 8 s cap & policies", ()
 		expect(usedNow.draftTarget).toEqual({ kind: "cloud", computeMode: "fast" });
 		expect(usedNow.fallbackPrompt?.phase).toBe("fallback_active");
 
-		// Fresh auto flow: at 8 s cap `auto` switches to Faster; before cap still waiting.
+		// Two probes before Send aren't proof yet. The third crosses the
+		// required 12s span before the 8s cap, so Faster is now authorized.
+		for (const at of [4_000, 9_000])
+			s = cloudTargetReducer(s, {
+				type: "health_probe",
+				at,
+				ok: false,
+				transportFailure: true,
+			});
 		s = cloudTargetReducer(s, {
 			type: "send_requested",
 			draftKey: "d1",
 			at: 10_000,
 			localConnected: false,
 			cloudAvailable: true,
+		});
+		s = cloudTargetReducer(s, {
+			type: "health_probe",
+			at: 17_000,
+			ok: false,
+			transportFailure: true,
 		});
 		s = cloudTargetReducer(s, { type: "send_tick", at: 17_999 });
 		expect(s.fallbackPrompt?.phase).toBe("waiting");

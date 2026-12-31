@@ -507,26 +507,21 @@ export const useSessionRuntime = (
 	/* A cloud conversation's transport is `api.radienthq.com` bound to the Radient
 	 *  OAuth token — never the computer's relay route, cookie or admission state.
 	 *  A rotation retains this accessor; a replacement grant invalidates it. */
-	const radientAccessToken =
-		providerConnection.cloudGrant?.access ??
-		providerConnection.radientAccessToken;
+	const { cloudGrant } = providerConnection;
 	const cloudAccountId = providerConnection.radientAccountId;
-	const cloudGeneration = providerConnection.cloudGrant?.generation;
+	const cloudGeneration = cloudGrant?.generation;
+	const access =
+		providerConnection.radientSignedIn &&
+		cloudGrant?.current() &&
+		cloudGrant.accountId === cloudAccountId
+			? cloudGrant.access
+			: null;
 	const cloudEndpoints = useMemo(
 		() =>
-			cloudMode && providerConnection.radientSignedIn && cloudAccountId
-				? createCloudEndpoints(
-						createCloudClient({
-							accessToken: radientAccessToken,
-						}),
-					)
+			cloudMode && access
+				? createCloudEndpoints(createCloudClient({ accessToken: access }))
 				: null,
-		[
-			cloudMode,
-			providerConnection.radientSignedIn,
-			cloudAccountId,
-			radientAccessToken,
-		],
+		[cloudMode, access],
 	);
 	const source = useMemo(
 		() =>

@@ -4,18 +4,25 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCloudClient } from "@/connection/cloud-client";
 import { createCloudEndpoints } from "@/connection/cloud-endpoints";
+import { StartupAuthorizationLifecycle } from "@/connection/startup-authorization";
+import type { StartupAuthorizationRecord } from "@/connection/storage";
 import type { CloudGrant } from "@/features/auth/radient-access";
 import { useStartup } from "@/features/new-session/use-startup";
+import { clearAuthorizationData } from "@/features/session/device-storage";
 import { HistoryWindow } from "@/features/session/history-window";
 import { outbox } from "@/features/session/outbox";
 import {
 	owedPendingEchoes,
 	type PendingEcho,
+	pendingEchoFor,
+	registerPendingEcho,
 } from "@/features/session/pending-echo";
 import { reopenDispatch, withdrawDispatch } from "@/relay/command-lifecycle";
 import { memoryEnvelopeStore } from "@/relay/retry-envelope";
 import { installDomShim } from "@/testing/dom-shim";
 import { cloudSlot, createCloudDelivery } from "./cloud-delivery";
+import { cloudSessionListStore } from "./cloud-session-list";
+import { clearCloudDelivery, cloudStorage } from "./cloud-storage";
 
 vi.mock("expo-crypto", async () => ({
 	randomUUID: (await import("node:crypto")).randomUUID,
@@ -32,6 +39,7 @@ vi.mock("expo-router", async () => ({
 }));
 vi.mock("@/features/new-session/startup-runtime", () => ({}));
 vi.mock("@/features/session/draft-recovery", () => ({
+	registerRetiringDraftCheckpoint: () => () => {},
 	subscribeDraftRecovery: () => () => {},
 	getDraftRecoveryRevision: () => 0,
 }));
@@ -40,7 +48,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	useConnection: () => ({ relay: () => null, radientAccountId: owner.account }),
 }));
 
-function fixture() {
+function fixture(store = memoryEnvelopeStore()) {
 	let valid = true;
 	const grant: CloudGrant = {
 		accountId: "a",
@@ -48,7 +56,6 @@ function fixture() {
 		current: () => valid,
 		access: async () => (valid ? "synthetic" : null),
 	};
-	const store = memoryEnvelopeStore();
 	const calls: string[] = [];
 	const posts: Array<{ request_id: string; text: string }> = [];
 	let dropped = true;
@@ -164,6 +171,76 @@ describe("Cloud delivery is not a relay route", () => {
 			}
 		},
 	);
+	it("relay cleanup retains a dropped steer, draft and echo until grant retirement; history clears its error", async () => {
+		const f = fixture(cloudStorage());
+		let record: StartupAuthorizationRecord | null = null;
+		const relay = new StartupAuthorizationLifecycle(
+			{
+				read: async () => record,
+				write: async (value) => {
+					record = value;
+				},
+			},
+			async () => randomUUID(),
+		);
+		relay.registerCleanup(clearAuthorizationData);
+		const removeItem = vi.fn();
+		vi.stubGlobal("localStorage", {
+			length: 1,
+			key: () => "lo-mobile-command:relay",
+			removeItem,
+		});
+		cloudSessionListStore.getState().setAccount("a");
+		try {
+			await relay.admit("first", relay.getRevision());
+			await f.delivery.writeDraft(f.slot, "next draft");
+			await f.send();
+			const commandId = f.posts[0]?.request_id ?? "";
+			expect(commandId).not.toBe("");
+			const echo: PendingEcho = {
+				commandId,
+				text: "only on cloud",
+				imageCount: 0,
+				op: "steer",
+				accepted: false,
+			};
+			registerPendingEcho(f.slot, echo);
+			registerPendingEcho("relay", echo);
+			expect(cloudSessionListStore.getState().actionError?.commandId).toBe(
+				commandId,
+			);
+			await relay.admit("second", relay.suspend());
+			expect(removeItem).toHaveBeenCalledWith("lo-mobile-command:relay");
+			expect(pendingEchoFor("relay", commandId)).toBeUndefined();
+			expect(pendingEchoFor(f.slot, commandId)).toBeDefined();
+			expect(await f.delivery.readDraft(f.slot)).toBe("next draft");
+			expect((await f.delivery.envelopes.peek(f.slot))?.command_id).toBe(
+				commandId,
+			);
+			await createCloudEndpoints(f.client).history("one");
+			expect(cloudSessionListStore.getState().actionError?.commandId).toBe(
+				commandId,
+			);
+			f.project();
+			f.delivery.queue.retryNow(f.slot);
+			await vi.waitFor(() => expect(f.delivery.queue.owns(f.slot)).toBe(false));
+			expect(f.calls).toEqual([
+				"POST one/steer",
+				"GET one/history",
+				"GET one/history",
+			]);
+			expect(cloudSessionListStore.getState().actionError).toBeNull();
+			f.revoke();
+			await clearCloudDelivery();
+			expect(await f.store.keys()).toEqual([]);
+			expect(pendingEchoFor(f.slot, commandId)).toBeUndefined();
+		} finally {
+			f.delivery.close();
+			cloudSessionListStore.getState().setAccount(null);
+			vi.unstubAllGlobals();
+			await clearCloudDelivery();
+		}
+	});
 	it("reconciles a confirmed command after restart, never importing another grant's envelope or draft", async () => {
 		const f = fixture();
 		await f.delivery.writeDraft(f.slot, "later");

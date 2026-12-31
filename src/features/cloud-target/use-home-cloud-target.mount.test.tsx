@@ -97,7 +97,7 @@ describe("useHomeCloudTarget mounted store subscriptions (B1)", () => {
 		});
 	});
 
-	it.each(["ask", "wait"] as const)(
+	it.each(["auto", "ask", "wait"] as const)(
 		"does not bypass %s when discovery found computers but no route was admitted",
 		async (policy) => {
 			h.signedIn = true;
@@ -122,7 +122,7 @@ describe("useHomeCloudTarget mounted store subscriptions (B1)", () => {
 			const { machine } = useCloudTargetStore.getState();
 			expect(machine.draftTarget?.kind).toBe("computer");
 			expect(machine.fallbackPrompt?.phase).toBe(
-				policy === "ask" ? "asking" : "keep_waiting",
+				policy === "wait" ? "keep_waiting" : "asking",
 			);
 		},
 	);

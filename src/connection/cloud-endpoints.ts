@@ -1199,12 +1199,31 @@ export function createCloudEndpoints(
 						? cursorMaps.get(bareKey)?.get(before)
 						: undefined;
 				const cursor = mapped !== undefined && mapped !== "" ? mapped : before;
+				const pendingError = cloudSessionListStore.getState().actionError;
 				const res = await client.history(bareKey, {
 					cursor,
 					limit: page.limit,
 					signal: page.signal,
 				});
 				const entries = normalizeCloudHistory(res.entries, sessionId);
+				// A lost steer response may already be committed. Settle only this
+				// request: an unrelated history row or a later refusal must survive.
+				if (
+					pendingError?.commandId &&
+					pendingError.sessionId === bareKey &&
+					pendingError === cloudSessionListStore.getState().actionError &&
+					entries.some(
+						(entry) =>
+							entry.id === pendingError.commandId &&
+							(entry.kind === "user" ||
+								entry.kind === "steer" ||
+								entry.kind === "parent_message"),
+					)
+				) {
+					cloudSessionListStore
+						.getState()
+						.clearActionError(bareKey, pendingError.accountId);
+				}
 				recordHistoryCursorPage(
 					bareKey,
 					res.events ?? [],
@@ -1306,6 +1325,9 @@ export function createCloudEndpoints(
 						cloudSessionListStore.getState().setActionError({
 							sessionId: bareSid,
 							accountId: owningAccountId,
+							...(body.op === "prompt" || body.op === "steer"
+								? { commandId: body.command_id }
+								: {}),
 							kind: cause.kind,
 							code: cause.code,
 							status: cause.status,

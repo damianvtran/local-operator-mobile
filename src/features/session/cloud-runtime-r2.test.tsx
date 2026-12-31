@@ -10,7 +10,10 @@ import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-li
 import { useCloudSessionSettings } from "@/features/cloud-session/use-cloud-session-settings";
 import { useCloudCapacitySlice } from "@/features/cloud-target/cloud-capacity-store";
 import { selectCloudNewChatTarget } from "@/features/cloud-target/cloud-target-store";
-import { useCloudCapacity } from "@/features/cloud-target/use-cloud-capacity";
+import {
+	useCloudAvailability,
+	useCloudCapacity,
+} from "@/features/cloud-target/use-cloud-capacity";
 import { useHomeCloudTarget } from "@/features/cloud-target/use-home-cloud-target";
 import { sessions } from "@/features/session/runtime";
 import { useSessionRuntime } from "@/features/session/use-session";
@@ -18,6 +21,7 @@ import { installDomShim } from "@/testing/dom-shim";
 
 const h = vi.hoisted(() => ({
 	revision: 1,
+	withdrawn: false,
 	accountId: "acct-1" as string | null,
 	signedIn: true,
 	phase: "live",
@@ -36,7 +40,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/features/auth/connection-provider", () => {
-	const access = async () => "tok-oauth";
+	const access = vi.fn(async () => "tok-oauth");
+	const cloudAccess = async () => (h.withdrawn ? null : "tok-cloud");
 	const state = () => ({
 		route: { mode: "lan", baseUrl: "https://relay.invalid" },
 		phase: "live",
@@ -53,6 +58,15 @@ vi.mock("@/features/auth/connection-provider", () => {
 			radientSignedIn: h.signedIn,
 			radientAccountId: h.accountId,
 			radientAccessToken: access,
+			cloudGrant:
+				h.withdrawn || !h.accountId
+					? null
+					: {
+							accountId: h.accountId,
+							generation: "synthetic",
+							access: cloudAccess,
+							current: () => !h.withdrawn,
+						},
 			relay: () => null,
 			route: null,
 		}),
@@ -169,6 +183,7 @@ describe("P8 R2 mounted runtime & account-scope regressions (S-1, S-3, S-7)", ()
 	beforeEach(() => {
 		h.accountId = "acct-1";
 		h.signedIn = true;
+		h.withdrawn = false;
 		h.coldStartSettled = true;
 		h.openStream = null;
 		h.getSession = null;
@@ -374,6 +389,34 @@ describe("P8 R2 mounted runtime & account-scope regressions (S-1, S-3, S-7)", ()
 		}
 	}, 20000);
 
+	it("withdrawal closes settings, capacity and stream while the ordinary credential still exists", async () => {
+		h.withdrawn = true;
+		const get = vi.fn(async () => ({}));
+		h.getSession = get;
+		const hook = mountHook(() => ({
+			runtime: useSessionRuntime("retiring", true, { cloud: true }),
+			available: useCloudAvailability(),
+			capacity: useCloudCapacity(),
+		}));
+		try {
+			await hook.mount();
+			const { runtime, capacity, available } = hook.read();
+			expect(runtime.source.endpoints).toBeNull();
+			expect(available).toBe(false);
+			expect(capacity.cloudAvailable).toBe(false);
+			await capacity.refresh(true);
+			expect(h.capacityFetch).not.toHaveBeenCalled();
+			expect(get).not.toHaveBeenCalled();
+			await expect(
+				capacity.client.sessionSettings("retiring"),
+			).rejects.toMatchObject({ kind: "sign_in" });
+			await expect(
+				capacity.client.changeSessionSetting("retiring", { effort: "high" }),
+			).rejects.toMatchObject({ kind: "sign_in" });
+		} finally {
+			await hook.close();
+		}
+	});
 	it("S-7: useCloudCapacity performs 0 fetches and returns null capacity when radientAccountId is null", async () => {
 		h.accountId = null;
 		h.signedIn = true;

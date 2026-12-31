@@ -43,6 +43,8 @@ interface CloudSessionListState {
 	authFailed: boolean;
 	actionError: {
 		sessionId: string;
+		/** Only a matching projected command can settle a dropped ACK. */
+		commandId?: string;
 		/** Owning Radient account — fences cross-account error display/clears. */
 		accountId?: string | null;
 		kind: string;

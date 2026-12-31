@@ -793,6 +793,16 @@ export default function Home({
 	// waiting during restoration, and never convert a refusal into offline proof.
 	const awaitingDevice =
 		busy || !coldStartSettled || refusal !== null || mfaRequirement !== null;
+	const selectedComputer = computers.find(
+		(computer) => computer.tunnelId === tunnelId,
+	);
+	const computerName =
+		selectedComputer?.name ??
+		(route?.mode === "custom" ? listLabel(computers, tunnelId, route) : null);
+	const billingBlocked =
+		selectedComputer?.status === "suspended" ||
+		selectedComputer?.billing?.eligible === false ||
+		selectedComputer?.billing?.active === false;
 	const unsent =
 		startup.snapshot.sessionId === null &&
 		selectionEditable &&
@@ -804,6 +814,7 @@ export default function Home({
 		cloudDraftKey,
 		hasPairedComputer || awaitingDevice,
 		focused && unsent && !cloudStarting && !offline,
+		!awaitingDevice && !billingBlocked,
 	);
 	const cloudTargetIsCloud =
 		unsent && cloudTarget.isCloudTarget && cloudAvailable;
@@ -845,11 +856,18 @@ export default function Home({
 	const runCloudNowAction = cloudTarget.useCloudNow;
 	const cloudClientRef = useRef(cloudClient);
 	cloudClientRef.current = cloudClient;
-	const cloudAttemptRef = useRef<{
-		text: string;
-		mode: CloudComputeMode;
-		id: string;
-	} | null>(null);
+	// One creation key owns an immutable payload *and* the original editor
+	// revision. A retry must not adopt subsequent keystrokes or picker changes.
+	type CloudAttempt = {
+		request: Parameters<typeof startCloudSessionFromPrompt>[0] & {
+			clientRequestId: string;
+		};
+		clearSubmitted: () => boolean;
+		onAccepted: (() => void) | undefined;
+	};
+	const cloudAttemptRef = useRef<CloudAttempt | null>(null);
+	// React's disabled state is not a mutex: two native presses can share a render.
+	const cloudFlight = useRef<object | null>(null);
 
 	const [cloudModelsAttempt, retryCloudModels] = useState(0);
 	const sendScope = useMemo(
@@ -859,7 +877,10 @@ export default function Home({
 	const activeScope = useRef<typeof sendScope | null>(sendScope);
 	useEffect(() => {
 		activeScope.current = sendScope;
+		setCloudStarting(false);
+		setCloudRetryBusy(false);
 		return () => {
+			cloudFlight.current = null;
 			activeScope.current = null;
 		};
 	}, [sendScope]);
@@ -1319,14 +1340,16 @@ export default function Home({
 				 * otherwise, and the word lives in the accessible label. */
 				label: "↑",
 				op: "prompt",
-				disabled: homeSendDisabled({
-					unconfirmed,
-					heldQueue,
-					draft,
-					imageCount: images.length,
-					connected: connected && !authBlocked && !offline,
-					canCloudStart,
-				}),
+				disabled:
+					cloudStarting ||
+					homeSendDisabled({
+						unconfirmed,
+						heldQueue,
+						draft,
+						imageCount: images.length,
+						connected: connected && !authBlocked && !offline,
+						canCloudStart,
+					}),
 				accessibilityLabel: starting ? "Queue message" : "Send message",
 			},
 			stopVisible: running,
@@ -1487,43 +1510,68 @@ export default function Home({
 		computeMode: CloudComputeMode,
 		clearSubmitted: () => boolean,
 		onAccepted?: () => void,
+		retry?: CloudAttempt,
 	) => {
 		if (
+			cloudFlight.current ||
+			(retry && cloudAttemptRef.current !== retry) ||
 			!canCloudStart ||
 			!cloudGrant?.current() ||
 			!radientAccountId ||
 			activeScope.current !== sendScope
 		)
 			return;
+		cloudFlight.current = sendScope;
 		setCloudStarting(true);
-		setCloudRefusal(null);
-		setCloudRefusalKind("");
-		setComposerError(null);
 		try {
+			if (retry) {
+				setCloudRetryBusy(true);
+				await refreshCloudCapacity(true);
+				const fresh = useCloudCapacitySlice.getState();
+				if (
+					activeScope.current !== sendScope ||
+					!cloudGrant.current() ||
+					cloudAttemptRef.current !== retry ||
+					!liveHomeSendStateRef.current.cloudAvailable ||
+					fresh.accountId !== radientAccountId ||
+					(fresh.capacity && fresh.capacity.enabled !== true)
+				)
+					return;
+			}
+			setCloudRefusal(null);
+			setCloudRefusalKind("");
+			setComposerError(null);
 			const tryAttempt = async (
 				mode: CloudComputeMode,
 				allowSpotSwitch: boolean,
 				spotSwitchedByClient = false,
 			): Promise<void> => {
 				const prev = cloudAttemptRef.current;
-				const clientRequestId =
-					prev !== null && prev.text === text && prev.mode === mode
-						? prev.id
-						: cloudRequestId();
-				cloudAttemptRef.current = { text, mode, id: clientRequestId };
 				const resolvedModel =
 					verifiedCloudPick?.selector ?? cloudDefaultModel?.selector;
+				const attempt: CloudAttempt =
+					prev &&
+					prev.request.text === text &&
+					prev.request.computeMode === mode
+						? prev
+						: {
+								request: {
+									client: cloudClient,
+									text,
+									computeMode: mode,
+									idleTimeoutSeconds: cloudTarget.idleTimeoutSeconds,
+									allowOnDemandFallback: cloudTarget.spotFallback,
+									...(resolvedModel ? { model: resolvedModel } : {}),
+									...(cloudRepoUrl !== "" ? { repoUrl: cloudRepoUrl } : {}),
+									clientRequestId: cloudRequestId(),
+								},
+								clearSubmitted,
+								onAccepted,
+							};
+				cloudAttemptRef.current = attempt;
+				const { clientRequestId } = attempt.request;
 				try {
-					const created = await startCloudSessionFromPrompt({
-						client: cloudClient,
-						text,
-						computeMode: mode,
-						idleTimeoutSeconds: cloudTarget.idleTimeoutSeconds,
-						allowOnDemandFallback: cloudTarget.spotFallback,
-						...(resolvedModel ? { model: resolvedModel } : {}),
-						...(cloudRepoUrl !== "" ? { repoUrl: cloudRepoUrl } : {}),
-						clientRequestId,
-					});
+					const created = await startCloudSessionFromPrompt(attempt.request);
 					if (activeScope.current !== sendScope || !cloudGrant.current())
 						return;
 					registerPendingEcho(
@@ -1542,8 +1590,8 @@ export default function Home({
 						kind: "cloud",
 						computeMode: mode,
 					});
-					if (clearSubmitted()) {
-						onAccepted?.();
+					if (attempt.clearSubmitted()) {
+						attempt.onAccepted?.();
 						modelSwitch.clear();
 						setComposerError(null);
 						setAttachNotice(null);
@@ -1594,7 +1642,7 @@ export default function Home({
 						return;
 					if (
 						allowSpotSwitch &&
-						cloudTarget.spotFallback &&
+						attempt.request.allowOnDemandFallback &&
 						mode === "cheap" &&
 						isCloudError(cause) &&
 						(cause.kind === "capacity_unavailable" ||
@@ -1622,7 +1670,11 @@ export default function Home({
 			};
 			await tryAttempt(computeMode, true);
 		} finally {
-			setCloudStarting(false);
+			if (cloudFlight.current === sendScope) {
+				cloudFlight.current = null;
+				setCloudRetryBusy(false);
+				setCloudStarting(false);
+			}
 		}
 	};
 	const executeCloudStartRef = useRef(executeCloudStart);
@@ -1637,7 +1689,12 @@ export default function Home({
 	};
 
 	const send = (onAccepted?: () => void) => {
-		if (cloudStarting) return;
+		if (
+			cloudStarting ||
+			cloudFlight.current ||
+			activeScope.current !== sendScope
+		)
+			return;
 		if (modelSwitch.send(images.length > 0)) return;
 		// Off-switch: cloud start requires `cloudAvailable` right now; when cloud
 		// is disabled/unavailable a connected computer handles Send locally and
@@ -1659,6 +1716,7 @@ export default function Home({
 				);
 				return;
 			}
+			cloudFlight.current = sendScope;
 			void (async () => {
 				setCloudStarting(true);
 				setComposerError(null);
@@ -1666,7 +1724,7 @@ export default function Home({
 				try {
 					const decision = await resolveUnsentHomeSend({
 						draftKey: cloudDraftKey,
-						computerName: listLabel(computers, tunnelId, route),
+						computerName,
 						localConnected: localForSend,
 						cloudAvailable,
 						isLocalConnected: () => liveHomeSendStateRef.current.localConnected,
@@ -1680,6 +1738,8 @@ export default function Home({
 					if (decision.kind === "ask" || decision.kind === "keep_waiting") {
 						return;
 					}
+					// Transfer the same press synchronously from routing to creation.
+					cloudFlight.current = null;
 					await executeCloudStartRef.current(
 						text,
 						decision.computeMode,
@@ -1687,7 +1747,10 @@ export default function Home({
 						onAccepted,
 					);
 				} finally {
-					setCloudStarting(false);
+					if (cloudFlight.current === sendScope) {
+						cloudFlight.current = null;
+						setCloudStarting(false);
+					}
 				}
 			})();
 			return;
@@ -2001,7 +2064,7 @@ export default function Home({
 							onSwitchToComputer={() => {
 								cloudTarget.switchDraftToLocal();
 							}}
-							computerName={listLabel(computers, tunnelId, route)}
+							computerName={computerName}
 							modeLabel={t("mobile.cloud_session.tier.faster_title")}
 							suppressedByRefusal={cloudRefusal !== null}
 							startingInFlight={cloudStarting}
@@ -2096,22 +2159,16 @@ export default function Home({
 									loading={cloudRetryBusy}
 									disabled={cloudRetryBusy || cloudRetryAt > cloudRetryNow}
 									onPress={() => {
-										if (cloudRetryBusy || Date.now() < cloudRetryAt) return;
-										void (async () => {
-											setCloudRetryBusy(true);
-											try {
-												await refreshCloudCapacity(true);
-												const freshCap =
-													useCloudCapacitySlice.getState().capacity;
-												if (freshCap && freshCap.enabled !== true) return;
-												setCloudRefusal(null);
-												if (draft.trim() !== "") {
-													sendFromHome(voice, send);
-												}
-											} finally {
-												setCloudRetryBusy(false);
-											}
-										})();
+										const attempt = cloudAttemptRef.current;
+										if (!attempt || cloudRetryBusy || Date.now() < cloudRetryAt)
+											return;
+										void executeCloudStart(
+											attempt.request.text,
+											attempt.request.computeMode,
+											attempt.clearSubmitted,
+											attempt.onAccepted,
+											attempt,
+										);
 									}}
 									testID={CONTROL.cloudHomeRefusalCheckAgain}
 								/>

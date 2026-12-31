@@ -1100,7 +1100,6 @@ export const CONTROL = {
 	cloudSessionAddCredits: "cloud-session-add-credits",
 	cloudSessionSwitchFast: "cloud-session-switch-fast",
 	cloudSessionSpotSwitchedDismiss: "cloud-session-spot-switched-dismiss",
-	cloudSessionCancelStart: "cloud-session-cancel-start",
 	cloudSessionCheckAgain: "cloud-session-check-again",
 	switcherCloudRow: "switcher-cloud-row",
 	settingsCloudComputeGroup: "settings-cloud-compute-group",

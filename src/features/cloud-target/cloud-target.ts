@@ -553,15 +553,15 @@ export function cloudTargetReducer(
 					fallbackPrompt: { ...prompt, phase: "keep_waiting" },
 				};
 			}
-			if (state.policy === "auto" && prompt.autoAtDeadline) {
+			// A deadline limits how long Send waits; it isn't an outage probe.
+			// Discovery, inactive billing and a single transport blip all need an
+			// explicit choice unless the selected route actually failed its health window.
+			if (
+				state.policy === "auto" &&
+				prompt.autoAtDeadline &&
+				state.localUnreachable
+			) {
 				return activateCloudFallback(state, prompt.computerName, event.at);
-			}
-			if (state.policy === "auto" && !prompt.autoAtDeadline) {
-				// Policy flipped to `ask` during the wait.
-				return {
-					...state,
-					fallbackPrompt: { ...prompt, phase: "asking" },
-				};
 			}
 			return {
 				...state,

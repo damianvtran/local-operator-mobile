@@ -356,7 +356,7 @@ export const clearAuthorizationData = async (): Promise<void> => {
 	await awaitCommandOperations();
 	draftEdits.clear();
 	/* The in-memory pending rows hold what the signed-out user typed. */
-	clearPendingEchoes();
+	clearPendingEchoes("relay");
 	/* The warm cache holds the signed-out account's transcripts and list
 	 * (`state/warm-cache.ts`). Its own sealed family, so it goes whole; on web it
 	 * is memory only. Every sign-out, rejected login and owner change lands here. */

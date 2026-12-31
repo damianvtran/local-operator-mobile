@@ -238,9 +238,6 @@ export const configStore = createConfigStore();
 // Registration outlives route/provider mounts, just like the credential store.
 // Startup storage registers independently, avoiding an auth/coordinator cycle.
 registerStartupAuthorizationCleanup(clearAuthorizationData);
-// Drain independently admitted operations before the native installation key
-// is erased. A relay switch is not proof another Radient account signed in.
-registerStartupAuthorizationCleanup(clearCloudDelivery);
 /* An answer typed into the ask sheet is kept in memory for the app run (a-5712);
  *  at the same boundary as the warm cache it must go, or a signed-out session's
  *  typed text would outlive its account (review r1 F8). */
@@ -2594,6 +2591,13 @@ export const ConnectionProvider = ({
 			// route/attempt cannot receive this grant, nor be overwritten by it.
 			// Namespace private Cloud storage with the OAuth grant, never a
 			// route, decoded label or bearer token. A fresh proof starts empty.
+			// No relay may ever have been admitted: retiring its data alone
+			// cannot retire an earlier Cloud-only login. Serialize with admission.
+			await startupAuthorizationLifecycle.runIfCurrent(
+				revision,
+				clearCloudDelivery,
+			);
+			requireCurrent();
 			result.tokens.cloud_generation = await randomState({}, 16);
 			requireCurrent();
 			holdRadientTokens(result.tokens);
@@ -3167,7 +3171,13 @@ export const ConnectionProvider = ({
 			await deviceRetired;
 			if (!ownsGrant?.() && tokensRef.current !== null) return;
 			holdRadientTokens(null);
-			await clearStoredCredentials();
+			// Drain grant-bound writers before deleting the installation key. A
+			// failed file purge must not prevent credential withdrawal.
+			try {
+				await clearCloudDelivery();
+			} finally {
+				await clearStoredCredentials();
+			}
 		};
 		const privacy = verifiedRetirement(
 			retireAuthorization(false, () =>
