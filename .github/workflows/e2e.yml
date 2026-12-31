@@ -1037,8 +1037,12 @@ jobs:
           cache-read-only: true
 
       - name: Configure ccache for Android NDK/CMake
+        id: ccache-config
+        env:
+          CACHE_KEY_HASH: ${{ hashFiles('pnpm-lock.yaml', 'modules/**', '!modules/**/build/**', '!modules/**/.cxx/**', '!modules/**/.gradle/**', 'plugins/**') }}
         run: |
           set -euo pipefail
+          echo "cache_key_hash=$CACHE_KEY_HASH" >> "$GITHUB_OUTPUT"
           command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
           {
             echo "CCACHE_DIR=$HOME/.cache/ccache"
@@ -1080,7 +1084,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-v2-x86_64-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-x86_64-${{ steps.ccache-config.outputs.cache_key_hash }}
           restore-keys: |
             android-ccache-v2-x86_64-
 
@@ -1128,7 +1132,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-v2-x86_64-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-x86_64-${{ steps.ccache-config.outputs.cache_key_hash }}
 
       - name: Read the app's identity from the APK it just built
         id: app_id

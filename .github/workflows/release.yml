@@ -84,6 +84,8 @@ env:
   # only permitted network calls are the store endpoints it was handed should not
   # also be filing a usage report.
   FASTLANE_OPT_OUT_USAGE: "1"
+  COCOAPODS_DISABLE_STATS: "true"
+  EXPO_NO_TELEMETRY: "1"
 
 jobs:
   version:
@@ -360,7 +362,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-v2-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', '!modules/**/build/**', '!modules/**/.cxx/**', '!modules/**/.gradle/**', 'plugins/**') }}
           restore-keys: |
             android-ccache-v2-arm-
             android-ccache-v2-arm64-v8a-
@@ -482,22 +484,27 @@ jobs:
 
       - name: Record the hosted native toolchain
         id: toolchain
+        env:
+          CACHE_KEY_HASH: ${{ hashFiles('pnpm-lock.yaml', 'modules/**', '!modules/**/build/**', '!modules/**/.cxx/**', '!modules/**/.gradle/**', 'plugins/**') }}
         run: |
           set -euo pipefail
+          echo "cache_key_hash=$CACHE_KEY_HASH" >> "$GITHUB_OUTPUT"
           xcodebuild -version
           xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-//;s/-$//')
           echo "xcode_version=$xcode_ver" >> "$GITHUB_OUTPUT"
 
-      - name: Restore iOS signed build cache (Xcode CAS, ReactNative, CocoaPods)
+      - name: Restore iOS signed build cache (Xcode CAS, ExpoModulesJSI, ReactNative, CocoaPods)
         id: ios-cache
         uses: actions/cache/restore@v6
         with:
           path: |
             ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ${{ runner.temp }}/expo-modules-jsi-cache
             ~/Library/Caches/ReactNative
             ~/Library/Caches/CocoaPods
-          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: ios-ipa-build-v2-${{ steps.toolchain.outputs.xcode_version }}-${{ steps.toolchain.outputs.cache_key_hash }}
           restore-keys: |
+            ios-ipa-build-v2-${{ steps.toolchain.outputs.xcode_version }}-
             ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-
 
       - name: Install dependencies
@@ -524,6 +531,27 @@ jobs:
       - name: Install the iOS pods
         run: cd ios && pod install
 
+      - name: Restore cached ExpoModulesJSI.xcframework
+        # `pod install` stamps stub slices via create-stub-xcframework.sh; restoring
+        # the cached xcframework afterwards lets build-xcframework.sh verify its own
+        # SHA-256 `.build-hash` and skip the ~55 s nested SwiftPM build when current.
+        run: |
+          set -euo pipefail
+          if [ -d "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework" ]; then
+            jsi_dir=$(node -e '
+              const path = require("path");
+              const { createRequire } = require("module");
+              const rootReq = createRequire(path.resolve("package.json"));
+              const expoReq = createRequire(rootReq.resolve("expo/package.json"));
+              const coreReq = createRequire(expoReq.resolve("expo-modules-core/package.json"));
+              process.stdout.write(path.dirname(coreReq.resolve("expo-modules-jsi/package.json")));
+            ')
+            rm -rf "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework"
+            mkdir -p "$jsi_dir/apple/Products"
+            cp -a "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework" "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework"
+            echo "Restored cached ExpoModulesJSI.xcframework into $jsi_dir/apple/Products"
+          fi
+
       - name: Resolve the workspace and scheme
         id: project
         run: node scripts/ci/ios-project.ts --root ios
@@ -543,9 +571,24 @@ jobs:
           scheme: ${{ steps.project.outputs.scheme }}
           profile-name: ${{ vars.IOS_PROFILE_NAME || 'Local Operator iOS App Store' }}
 
-      - name: Bound Xcode CAS cache size before save
+      - name: Stage ExpoModulesJSI and bound Xcode CAS cache size before save
         if: (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main') && steps.ios-cache.outputs.cache-hit != 'true'
         run: |
+          set -euo pipefail
+          jsi_dir=$(node -e '
+            const path = require("path");
+            const { createRequire } = require("module");
+            const rootReq = createRequire(path.resolve("package.json"));
+            const expoReq = createRequire(rootReq.resolve("expo/package.json"));
+            const coreReq = createRequire(expoReq.resolve("expo-modules-core/package.json"));
+            process.stdout.write(path.dirname(coreReq.resolve("expo-modules-jsi/package.json")));
+          ')
+          if [ -d "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework" ]; then
+            rm -rf "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework"
+            mkdir -p "$RUNNER_TEMP/expo-modules-jsi-cache"
+            cp -a "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework" "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework"
+            echo "Staged ExpoModulesJSI.xcframework for cache save"
+          fi
           cas="$RUNNER_TEMP/DerivedData/CompilationCache.noindex"
           if [ -d "$cas" ]; then
             size_mb=$(du -sm "$cas" | awk '{print $1}')
@@ -562,9 +605,10 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ${{ runner.temp }}/expo-modules-jsi-cache
             ~/Library/Caches/ReactNative
             ~/Library/Caches/CocoaPods
-          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: ios-ipa-build-v2-${{ steps.toolchain.outputs.xcode_version }}-${{ steps.toolchain.outputs.cache_key_hash }}
 
       - name: Upload the IPA
         uses: actions/upload-artifact@v7

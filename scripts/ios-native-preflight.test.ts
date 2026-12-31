@@ -36,11 +36,12 @@ function guard(body: string): string {
 		body.match(FOLDED_GUARD)?.[1]?.trim() ?? body.match(JOB_GUARD)?.[1] ?? ""
 	);
 }
+const POD_INSTALL_CMD = /^\s*(?:run:\s*)?\(?cd ios && pod install\)?/m;
 function installsPodsBeforeResolution(body: string): boolean {
 	const prebuild = body.indexOf(
 		"run: pnpm exec expo prebuild --platform ios --clean --no-install",
 	);
-	const pods = body.indexOf("run: cd ios && pod install");
+	const pods = body.search(POD_INSTALL_CMD);
 	const resolve = body.indexOf(
 		"run: node scripts/ci/ios-project.ts --root ios",
 	);
@@ -168,7 +169,7 @@ describe("hosted iOS native preflight boundaries", () => {
 		expect(installsPodsBeforeResolution(body)).toBe(true);
 		expect(
 			installsPodsBeforeResolution(
-				body.replace("run: cd ios && pod install", "run: echo omitted"),
+				body.replaceAll("cd ios && pod install", "echo omitted"),
 			),
 		).toBe(false);
 	});
@@ -188,6 +189,10 @@ describe("hosted iOS native preflight boundaries", () => {
 		expect(action).toContain("python3 scripts/ci/ios-signing.py cleanup");
 		expect(action).not.toContain("-allowProvisioningUpdates");
 		expect(action).not.toContain("CODE_SIGN_IDENTITY=");
+		// Simulator-only debug/fast-bytecode flags must never leak into signed IPAs.
+		expect(action).not.toContain("hermesc-sim");
+		expect(action).not.toContain("GCC_OPTIMIZATION_LEVEL=0");
+		expect(action).not.toContain("SWIFT_OPTIMIZATION_LEVEL=-Onone");
 		const fastlane = read("fastlane/Fastfile");
 		expect(fastlane).toContain("targets: [target.name]");
 		expect(fastlane).toContain('build_configurations: ["Release"]');

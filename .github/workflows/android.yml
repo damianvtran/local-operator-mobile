@@ -265,8 +265,12 @@ jobs:
             caches/*/transforms/*
 
       - name: Configure ccache for Android NDK/CMake
+        id: ccache-config
+        env:
+          CACHE_KEY_HASH: ${{ hashFiles('pnpm-lock.yaml', 'modules/**', '!modules/**/build/**', '!modules/**/.cxx/**', '!modules/**/.gradle/**', 'plugins/**') }}
         run: |
           set -euo pipefail
+          echo "cache_key_hash=$CACHE_KEY_HASH" >> "$GITHUB_OUTPUT"
           command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
           # Gradle downloads and unpacks NDK 27.1.12297006 fresh on each runner,
           # giving clang++ a new mtime every run. Hashing compiler content instead
@@ -313,7 +317,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-v2-arm64-v8a-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-arm64-v8a-${{ steps.ccache-config.outputs.cache_key_hash }}
           restore-keys: |
             android-ccache-v2-arm64-v8a-
 
@@ -362,7 +366,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-v2-arm64-v8a-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-arm64-v8a-${{ steps.ccache-config.outputs.cache_key_hash }}
 
       - name: Bind the sound test artifact to the checked-out source
         run: git rev-parse HEAD > modules/lop-notification-sound/android/build/outputs/apk/androidTest/debug/source-sha.txt
@@ -565,8 +569,12 @@ jobs:
           cache-read-only: true
 
       - name: Configure ccache for Android NDK/CMake
+        id: ccache-config
+        env:
+          CACHE_KEY_HASH: ${{ hashFiles('pnpm-lock.yaml', 'modules/**', '!modules/**/build/**', '!modules/**/.cxx/**', '!modules/**/.gradle/**', 'plugins/**') }}
         run: |
           set -euo pipefail
+          echo "cache_key_hash=$CACHE_KEY_HASH" >> "$GITHUB_OUTPUT"
           command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
           # Gradle downloads and unpacks NDK 27.1.12297006 fresh on each runner,
           # giving clang++ a new mtime every run. Hashing compiler content instead
@@ -612,7 +620,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-v2-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-arm-${{ steps.ccache-config.outputs.cache_key_hash }}
           restore-keys: |
             android-ccache-v2-arm-
             android-ccache-v2-arm64-v8a-
