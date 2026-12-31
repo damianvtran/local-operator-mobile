@@ -1,32 +1,28 @@
-COMPANION APP (2.5.2, 4.2.7)
-Local Operator connects to the open-source agent on the user's own computer (https://docs.local-operator.com). Agent reasoning, file edits and shell commands run there. No executable code is downloaded to or run on iOS. The app renders JSON transcripts and sends decisions via the relay's HTTPS/SSE API, not screen mirroring.
+Where chats run (2.5.2, 4.2.7)
+Local Operator shows chats and sends messages. The agent runs commands and edits files on the user's computer or in Radient Cloud, not on iOS. Users can send decisions to their computer. A Cloud request may appear even when the user can't answer it on this phone. Stop can interrupt the running task. The app does not mirror a screen or download executable code to run on iOS.
 
-SIGN-IN AND REVIEW ACCESS (2.1(a))
-1. On Welcome, tap "Sign in with Radient".
-2. In the browser sheet, use the App Store Connect Sign-In Required credentials for the password-based review login (console.radienthq.com/api/auth/review).
-3. Accept terms if prompted and return to the app.
+Sign-in and review access (2.1(a))
+1. On the welcome screen, tap "Sign in with Radient".
+2. In the browser, use the password-based review login (console.radienthq.com/api/auth/review) with the credentials in App Store Connect under Sign-In Required. Accept the terms if prompted and return to the app.
+3. When Radient Cloud is available, you can use it without pairing a computer. Home may appear while the app checks availability. A paired computer can open on Home instead. If neither is available, expect "Computers" or, once the app finds no computers, "Set up a computer".
 
-Agents can run shell commands, so we cannot expose a live computer we control to a shared review account. Sign-in lands on "Set up a computer". Try:
-- "Use my own tunnel": URL validation, cleartext warnings and self-hosted relay password sign-in.
-- "Team Bridge": enter the workspace; open the menu for the drawer and Settings.
-- Settings: Appearance, Text size, Notifications, Diagnostics and "Delete my Radient account" (https://console.radienthq.com/dashboard/account, 5.1.1(v)).
+We do not provide a shared computer for review because an agent can run shell commands on it. You can inspect the following controls without connecting a computer or sending a message:
+- On Home, tap "Cloud workspace" if shown. Close it and tap the current speed ("Faster" or "Cheaper") to compare options and see available rates. Typing and clearing a draft does not start a session.
+- Sending a message can start a billable Cloud session, subject to eligibility, balance and capacity. Model usage is billed separately. If billing prevents a start, the app can offer a link to Radient billing.
+- On Home, tap the menu button to open the sidebar if it isn't visible. The sidebar includes Team Bridge and Settings (gear). Settings includes Appearance, Text size, Notifications, Diagnostics and "Delete my Radient account", which opens Radient Console in the browser (5.1.1(v)).
+- For optional computer setup, tap "Connect a computer" on Home if shown, or in Settings under "Radient Cloud" when available. On "Set up a computer", "Use my own tunnel" opens the self-hosted connection form. Team Bridge is also accessible from the computer screen.
 
-CHANGES IN THIS VERSION (2.3.1(a))
-- For organizations requiring two-step verification, sign-in and Team Bridge prompts direct users to Radient to set up an authenticator app or reconnect with a code. Browser sign-in allows 10 minutes.
-- With a paired computer, tap the compact message field to expand it. The mic stays in place, the cursor no longer jumps after the first letter, and Clear draft offers Undo. Tap the paperclip, then Photo Library to select multiple photos (up to 10 per message, subject to size). A notice explains any limit.
-- Tap the mic to dictate. With long dictation enabled, audio goes in segments via the computer to Radient. Pause and resume, see skipped silence, tap the checkmark to finish, then expand long transcripts to review. Older relays use short recordings.
-- If Voice Lock returns unfiltered text because a clip is too short, it goes quietly into the draft even after "Finish and send". It is never sent automatically. Other Voice Lock warnings remain.
+Changes in this version (2.3.1(a))
+- Without a paired computer, Home selects Cloud when available. New chats use the saved speed or default to "Faster". Choosing "Radient Cloud" in the computer picker sets it for the next chat even with a computer online.
+- With a paired computer, see Settings > Radient Cloud > "When my computer is unreachable". After sustained connection failures, "Automatic" can start new chats on Cloud at "Faster" without changing the saved speed or moving existing chats.
+- The Cloud chat list refreshes when the app returns to the foreground, even with the sidebar closed. Connecting another computer preserves drafts and pending messages in Cloud chats. Switching accounts keeps them separate.
 
-TEAM BRIDGE EXTERNAL CHANNELS (2.3.1(a), 3.1.1)
-Cross-organization channels are enabled server-side for eligible organizations. The review account has no active external channels or pending requests, so this section is hidden.
-- With active channels or pending requests, "External channels" appears below "Channels", with "External" badges and participants shown as "Name · Organization".
-- Open "Review in Approvals" or an approval notification. Accept (with a local name) or decline requests, including "Admin review" escalations; edit and "Approve & Send" or "Reject" agent drafts; "Release to agents" or "Discard" held messages.
-- "Inactive" (read-only): "This external channel is inactive. Manage your organization in the Radient Console to resume messaging."
-- "Eligible organization required to accept": "Manage your organization in the Radient Console, then return here to accept this request." No button or link. iOS offers no plan or trial sales, prices, purchase instructions or links.
+Team Bridge external channels (2.3.1(a), 3.1.1)
+Eligible organizations see external conversations under "External channels". Inactive channels are read-only. For pending requests, agent drafts and held messages, the full Team Bridge list shows "Review in Approvals". The "Eligible organization required to accept" notice refers to Radient Console without a purchase link.
 
-OPTIONAL VOICE LOCK CALIBRATION (2.3.1(a))
-Voice Lock filters speech; it does not authenticate users. Settings shows it only with a supported paired computer. With no computer paired, the review account sees no section and sends no Voice Lock request. A profile must first be created with consent on desktop; iOS cannot create one.
+Optional Voice Lock calibration (2.3.1(a))
+Voice Lock filters speech; it does not authenticate users. Settings shows it only with a connected computer that supports it. A profile must first be created with consent on desktop; iOS cannot create one.
 
-Choose "Add this phone's mic". Before recording, the sheet says: "Your recording goes through your computer to Radient, which adds an encrypted voiceprint to your Voice Lock profile. The recording itself is not kept."
+Choose "Add this phone’s mic". Before recording, the sheet says: "Your recording goes through your computer to Radient, which adds an encrypted voiceprint to your Voice Lock profile. The recording itself is not kept."
 
 "Start recording" uses microphone permission for one sample of up to 10 seconds. The computer forwards it under the user's Radient sign-in. The app deletes its copy and Radient retains no recording. App Privacy declares Audio Data for dictation and this opt-in sample.
