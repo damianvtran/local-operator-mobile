@@ -106,13 +106,6 @@ env:
   # fastlane reports anonymous usage from every invocation; the signed-archive job
   # here runs lanes through it. Inert for the simulator-only jobs.
   FASTLANE_OPT_OUT_USAGE: "1"
-  # Both iOS jobs build Release configurations: pull Release precompiled Expo
-  # XCFrameworks directly instead of swapping from Debug at build time, and wire
-  # ccache into React Native's CocoaPods post-install hook.
-  EXPO_PRECOMPILED_FLAVOR: release
-  USE_CCACHE: "1"
-  CCACHE_MAXSIZE: 1G
-  CCACHE_SLOPPINESS: clang_index_store,file_stat_matches,include_file_ctime,include_file_mtime,ivfsoverlay,pch_defines,modules,system_headers,time_macros
 
 jobs:
   signin-app-proof:
@@ -203,25 +196,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - name: Install ccache
-        run: |
-          set -euo pipefail
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
-          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-
-      - name: Cache iOS native build artifacts (ccache, Xcode CAS, ReactNative, CocoaPods)
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cache/ccache
-            ${{ runner.temp }}/DerivedData/CompilationCache.noindex
-            ~/Library/Caches/ReactNative
-            ~/Library/Caches/CocoaPods
-          key: ios-sim-build-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
-          restore-keys: |
-            ios-sim-build-
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -229,11 +203,14 @@ jobs:
         run: node scripts/ci/version.ts --write
 
       - name: Record the hosted native toolchain
+        id: toolchain
         # Capture actual image inputs rather than treating macos-26 as a fixed
         # Xcode patch version. This secret-free job cannot prove signing identity.
         run: |
           set -euo pipefail
           xcodebuild -version
+          xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-//;s/-$//')
+          echo "xcode_version=$xcode_ver" >> "$GITHUB_OUTPUT"
           xcrun --sdk iphonesimulator --show-sdk-version
           pod --version
           xcodebuild -help > "$RUNNER_TEMP/xcodebuild-help.txt" 2>&1
@@ -241,6 +218,18 @@ jobs:
             echo '## Build/validate-only native preflight' >> "$GITHUB_STEP_SUMMARY"
             echo 'This job only builds/launches the simulator. Separate protected signing requires an explicit dispatch input; export-only never uploads.' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Restore iOS simulator build cache (Xcode CAS, ReactNative, CocoaPods)
+        id: ios-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ~/Library/Caches/ReactNative
+            ~/Library/Caches/CocoaPods
+          key: ios-sim-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          restore-keys: |
+            ios-sim-build-${{ steps.toolchain.outputs.xcode_version }}-
 
       - name: Generate the native project
         run: pnpm exec expo prebuild --platform ios --clean --no-install
@@ -265,19 +254,11 @@ jobs:
         # Podfile.lock did not change.
         run: cd ios && pod install
 
-      - name: Resolve the simulator and start booting in parallel with the build
+      - name: Resolve the simulator
         id: simulator
         env:
           DEVICE: ${{ env.IOS_SIMULATOR_DEVICE }}
-        run: |
-          set -euo pipefail
-          node scripts/ci/ios-simulator.ts --prefer "$DEVICE"
-          # Overlap cold simulator boot with xcodebuild below; the boot step
-          # waits for bootstatus -b once compilation completes.
-          udid=$(sed -n 's/^udid=//p' "$GITHUB_OUTPUT" | tail -1)
-          if [ -n "$udid" ]; then
-            xcrun simctl boot "$udid" || true
-          fi
+        run: node scripts/ci/ios-simulator.ts --prefer "$DEVICE"
 
       - name: Resolve the workspace and scheme
         id: project
@@ -294,7 +275,10 @@ jobs:
         # has no signing step, and the signed path is the `internal` job.
         # `ONLY_ACTIVE_ARCH=YES` stops compiling x86_64 on Apple Silicon runners,
         # `DEBUG_INFORMATION_FORMAT=dwarf` skips unused simulator dsymutil, and
-        # Xcode 26 compilation caching + ccache persist compiled outputs across runs.
+        # `GCC_OPTIMIZATION_LEVEL=0 SWIFT_OPTIMIZATION_LEVEL=-Onone
+        # SWIFT_COMPILATION_MODE=singlefile` skips expensive simulator -O/WMO
+        # passes while keeping the embedded Release JS bundle and standalone launch
+        # intact (never used on signed IPA / release builds).
         run: |
           set -euo pipefail
           xcodebuild \
@@ -306,12 +290,39 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             ONLY_ACTIVE_ARCH=YES \
             DEBUG_INFORMATION_FORMAT=dwarf \
+            GCC_OPTIMIZATION_LEVEL=0 \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            SWIFT_COMPILATION_MODE=singlefile \
             COMPILATION_CACHE_ENABLE_CACHING=YES \
             COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/DerivedData/CompilationCache.noindex" \
+            SWIFT_ENABLE_EXPLICIT_MODULES=YES \
+            CLANG_ENABLE_EXPLICIT_MODULES=YES \
             SWIFT_ENABLE_PREFIX_MAPPING=YES \
             CLANG_ENABLE_PREFIX_MAPPING=YES \
             build
-          ccache -s || true
+
+      - name: Bound Xcode CAS cache size before save
+        if: github.ref == 'refs/heads/main' && steps.ios-cache.outputs.cache-hit != 'true'
+        run: |
+          cas="$RUNNER_TEMP/DerivedData/CompilationCache.noindex"
+          if [ -d "$cas" ]; then
+            size_mb=$(du -sm "$cas" | awk '{print $1}')
+            echo "Xcode CAS size: ${size_mb} MB"
+            if [ "$size_mb" -gt 1536 ]; then
+              echo "Xcode CAS exceeds 1536 MB ceiling; pruning before save to protect the 10 GB repo cache budget"
+              rm -rf "$cas"
+            fi
+          fi
+
+      - name: Save iOS simulator build cache (main only)
+        if: github.ref == 'refs/heads/main' && steps.ios-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ~/Library/Caches/ReactNative
+            ~/Library/Caches/CocoaPods
+          key: ios-sim-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
 
       - name: Assert the built Info.plist carries the local-network configuration
         # THE BUILT PRODUCT, NOT THE SOURCE PLIST. `plutil` reads the plist INSIDE
@@ -800,25 +811,25 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - name: Install ccache
+      - name: Record the hosted native toolchain
+        id: toolchain
         run: |
           set -euo pipefail
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
-          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-//;s/-$//')
+          echo "xcode_version=$xcode_ver" >> "$GITHUB_OUTPUT"
 
-      - name: Cache iOS signed build artifacts (ccache, Xcode CAS, ReactNative, CocoaPods)
-        uses: actions/cache@v6
+      - name: Restore iOS signed build cache (Xcode CAS, ReactNative, CocoaPods)
+        id: ios-cache
+        uses: actions/cache/restore@v6
         with:
           path: |
-            ~/.cache/ccache
             ${{ runner.temp }}/DerivedData/CompilationCache.noindex
             ~/Library/Caches/ReactNative
             ~/Library/Caches/CocoaPods
-          key: ios-ipa-build-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
           restore-keys: |
-            ios-ipa-build-
-            ios-sim-build-
+            ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -863,6 +874,29 @@ jobs:
           workspace: ${{ steps.project.outputs.workspace }}
           scheme: ${{ steps.project.outputs.scheme }}
           profile-name: ${{ vars.IOS_PROFILE_NAME || 'Local Operator iOS App Store' }}
+
+      - name: Bound Xcode CAS cache size before save
+        if: github.ref == 'refs/heads/main' && steps.ios-cache.outputs.cache-hit != 'true'
+        run: |
+          cas="$RUNNER_TEMP/DerivedData/CompilationCache.noindex"
+          if [ -d "$cas" ]; then
+            size_mb=$(du -sm "$cas" | awk '{print $1}')
+            echo "Xcode CAS size: ${size_mb} MB"
+            if [ "$size_mb" -gt 1536 ]; then
+              echo "Xcode CAS exceeds 1536 MB ceiling; pruning before save to protect the 10 GB repo cache budget"
+              rm -rf "$cas"
+            fi
+          fi
+
+      - name: Save iOS signed build cache (main only)
+        if: github.ref == 'refs/heads/main' && steps.ios-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ~/Library/Caches/ReactNative
+            ~/Library/Caches/CocoaPods
+          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
 
       - name: Upload the IPA
         uses: actions/upload-artifact@v7

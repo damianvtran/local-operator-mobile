@@ -84,12 +84,6 @@ env:
   # only permitted network calls are the store endpoints it was handed should not
   # also be filing a usage report.
   FASTLANE_OPT_OUT_USAGE: "1"
-  # Release builds link Release Expo precompiled XCFrameworks directly and use
-  # ccache for C/C++/ObjC pods when ccache is installed in the iOS job.
-  EXPO_PRECOMPILED_FLAVOR: release
-  USE_CCACHE: "1"
-  CCACHE_MAXSIZE: 1G
-  CCACHE_SLOPPINESS: clang_index_store,file_stat_matches,include_file_ctime,include_file_mtime,ivfsoverlay,pch_defines,modules,system_headers,time_macros
 
 jobs:
   version:
@@ -323,6 +317,52 @@ jobs:
         with:
           cache-read-only: true
 
+      - name: Configure ccache for Android NDK/CMake
+        run: |
+          set -euo pipefail
+          command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
+          {
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_MAXSIZE=512M"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+          cat <<'EOF' > "$RUNNER_TEMP/ccache.init.gradle"
+          allprojects { proj ->
+              def wireCcache = {
+                  def components = proj.extensions.findByName("androidComponents")
+                  if (components != null) {
+                      try {
+                          components.finalizeDsl { ext ->
+                              try {
+                                  def cmake = ext.defaultConfig?.externalNativeBuild?.cmake
+                                  if (cmake != null) {
+                                      cmake.arguments(
+                                          "-DCMAKE_C_COMPILER_LAUNCHER=ccache",
+                                          "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+                                      )
+                                  }
+                              } catch (Throwable ignored) {}
+                          }
+                      } catch (Throwable ignored) {}
+                  }
+              }
+              proj.pluginManager.withPlugin("com.android.application") { wireCcache() }
+              proj.pluginManager.withPlugin("com.android.library") { wireCcache() }
+          }
+          EOF
+
+      - name: Restore Android C++ ccache (read-only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/ccache
+          key: android-ccache-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          restore-keys: |
+            android-ccache-arm-
+            android-ccache-arm64-v8a-
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -375,7 +415,8 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew bundleRelease assembleRelease --build-cache -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+          ./gradlew bundleRelease assembleRelease --init-script "$RUNNER_TEMP/ccache.init.gradle" --build-cache -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+          ccache -s || true
 
       - name: Assert the artefacts are signed with a release key
         # `assembleRelease` will happily produce an APK signed by whatever its
@@ -436,25 +477,25 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - name: Install ccache
+      - name: Record the hosted native toolchain
+        id: toolchain
         run: |
           set -euo pipefail
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
-          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-//;s/-$//')
+          echo "xcode_version=$xcode_ver" >> "$GITHUB_OUTPUT"
 
-      - name: Cache iOS signed build artifacts (ccache, Xcode CAS, ReactNative, CocoaPods)
-        uses: actions/cache@v6
+      - name: Restore iOS signed build cache (Xcode CAS, ReactNative, CocoaPods)
+        id: ios-cache
+        uses: actions/cache/restore@v6
         with:
           path: |
-            ~/.cache/ccache
             ${{ runner.temp }}/DerivedData/CompilationCache.noindex
             ~/Library/Caches/ReactNative
             ~/Library/Caches/CocoaPods
-          key: ios-ipa-build-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
           restore-keys: |
-            ios-ipa-build-
-            ios-sim-build-
+            ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -498,6 +539,29 @@ jobs:
           workspace: ${{ steps.project.outputs.workspace }}
           scheme: ${{ steps.project.outputs.scheme }}
           profile-name: ${{ vars.IOS_PROFILE_NAME || 'Local Operator iOS App Store' }}
+
+      - name: Bound Xcode CAS cache size before save
+        if: (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main') && steps.ios-cache.outputs.cache-hit != 'true'
+        run: |
+          cas="$RUNNER_TEMP/DerivedData/CompilationCache.noindex"
+          if [ -d "$cas" ]; then
+            size_mb=$(du -sm "$cas" | awk '{print $1}')
+            echo "Xcode CAS size: ${size_mb} MB"
+            if [ "$size_mb" -gt 1536 ]; then
+              echo "Xcode CAS exceeds 1536 MB ceiling; pruning before save to protect the 10 GB repo cache budget"
+              rm -rf "$cas"
+            fi
+          fi
+
+      - name: Save iOS signed build cache (tags and main only)
+        if: (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main') && steps.ios-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ~/Library/Caches/ReactNative
+            ~/Library/Caches/CocoaPods
+          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
 
       - name: Upload the IPA
         uses: actions/upload-artifact@v7
@@ -723,6 +787,8 @@ jobs:
           API_PRIVATE_KEYS_DIR: ${{ runner.temp }}/asc-keys
         run: |
           set -euo pipefail
+          : "${APPLE_ASC_KEY_ID:?APPLE_ASC_KEY_ID secret is not set}"
+          : "${APPLE_ASC_ISSUER_ID:?APPLE_ASC_ISSUER_ID secret is not set}"
           shopt -s nullglob
           ipas=(artifacts/*.ipa)
           if [ "${#ipas[@]}" -ne 1 ]; then

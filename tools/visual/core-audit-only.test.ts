@@ -38,7 +38,7 @@ function selects(guard: string, event: string, mode: string) {
 	}
 	predicateContext.github = { event_name: event };
 	predicateContext.inputs = { proof_mode: mode };
-	return Boolean(script.runInContext(predicateContext, { timeout: 100 }));
+	return Boolean(script.runInContext(predicateContext));
 }
 const selected = (event: string, mode: string) =>
 	[...guards]

@@ -254,13 +254,61 @@ jobs:
       # third-party action in a job that also holds a signing key is the supply
       # chain this repository's rule exists for. Only `android` on `main` writes
       # the canonical Gradle cache (`cache-cleanup: always` + excluding transient
-      # `caches/transforms-*`) so PR/release/E2E runs never bloat the 10 GB repo
-      # cache cap and evict sibling caches.
+      # Gradle transforms for both Gradle 8 `caches/transforms-*` and Gradle 9
+      # `caches/*/transforms/*`) so runs never bloat the 10 GB repo cache cap.
       - uses: gradle/actions/setup-gradle@b9bee63ef481cc545e4517ec730544a4d8b1dfa0 # v6.4.0
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-cleanup: always
-          gradle-home-cache-excludes: caches/transforms-*
+          gradle-home-cache-excludes: |
+            caches/transforms-*
+            caches/*/transforms/*
+
+      - name: Configure ccache for Android NDK/CMake
+        run: |
+          set -euo pipefail
+          command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
+          {
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_MAXSIZE=512M"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+          cat <<'EOF' > "$RUNNER_TEMP/ccache.init.gradle"
+          allprojects { proj ->
+              def wireCcache = {
+                  def components = proj.extensions.findByName("androidComponents")
+                  if (components != null) {
+                      try {
+                          components.finalizeDsl { ext ->
+                              try {
+                                  def cmake = ext.defaultConfig?.externalNativeBuild?.cmake
+                                  if (cmake != null) {
+                                      cmake.arguments(
+                                          "-DCMAKE_C_COMPILER_LAUNCHER=ccache",
+                                          "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+                                      )
+                                  }
+                              } catch (Throwable ignored) {}
+                          }
+                      } catch (Throwable ignored) {}
+                  }
+              }
+              proj.pluginManager.withPlugin("com.android.application") { wireCcache() }
+              proj.pluginManager.withPlugin("com.android.library") { wireCcache() }
+          }
+          EOF
+
+      - name: Restore Android C++ ccache
+        id: android-ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/ccache
+          key: android-ccache-arm64-v8a-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          restore-keys: |
+            android-ccache-arm64-v8a-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -298,7 +346,15 @@ jobs:
           # paying a second cold JVM startup (~90 s), and target arm64-v8a only on
           # the debug CI build (4x less C++/CMake work; the two instrumentation
           # test modules are pure Kotlin and remain ABI-independent).
-          ./gradlew assembleDebug :lop-notification-sound:assembleDebugAndroidTest :lop-team-bridge-push:assembleDebugAndroidTest :app:processReleaseMainManifest --build-cache -PreactNativeArchitectures=arm64-v8a --no-daemon
+          ./gradlew assembleDebug :lop-notification-sound:assembleDebugAndroidTest :lop-team-bridge-push:assembleDebugAndroidTest :app:processReleaseMainManifest --init-script "$RUNNER_TEMP/ccache.init.gradle" --build-cache -PreactNativeArchitectures=arm64-v8a --no-daemon
+          ccache -s || true
+
+      - name: Save Android C++ ccache (main only)
+        if: github.ref == 'refs/heads/main' && steps.android-ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ccache
+          key: android-ccache-arm64-v8a-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
 
       - name: Bind the sound test artifact to the checked-out source
         run: git rev-parse HEAD > modules/lop-notification-sound/android/build/outputs/apk/androidTest/debug/source-sha.txt
@@ -500,6 +556,52 @@ jobs:
         with:
           cache-read-only: true
 
+      - name: Configure ccache for Android NDK/CMake
+        run: |
+          set -euo pipefail
+          command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
+          {
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_MAXSIZE=512M"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+          cat <<'EOF' > "$RUNNER_TEMP/ccache.init.gradle"
+          allprojects { proj ->
+              def wireCcache = {
+                  def components = proj.extensions.findByName("androidComponents")
+                  if (components != null) {
+                      try {
+                          components.finalizeDsl { ext ->
+                              try {
+                                  def cmake = ext.defaultConfig?.externalNativeBuild?.cmake
+                                  if (cmake != null) {
+                                      cmake.arguments(
+                                          "-DCMAKE_C_COMPILER_LAUNCHER=ccache",
+                                          "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+                                      )
+                                  }
+                              } catch (Throwable ignored) {}
+                          }
+                      } catch (Throwable ignored) {}
+                  }
+              }
+              proj.pluginManager.withPlugin("com.android.application") { wireCcache() }
+              proj.pluginManager.withPlugin("com.android.library") { wireCcache() }
+          }
+          EOF
+
+      - name: Restore Android C++ ccache (read-only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/ccache
+          key: android-ccache-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          restore-keys: |
+            android-ccache-arm-
+            android-ccache-arm64-v8a-
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -560,7 +662,8 @@ jobs:
           LO_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
-          ./gradlew bundleRelease assembleRelease --build-cache -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+          ./gradlew bundleRelease assembleRelease --init-script "$RUNNER_TEMP/ccache.init.gradle" --build-cache -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+          ccache -s || true
 
       - name: Assert the release artefacts are not debug-signed
         # The signing config comes from `plugins/with-android-release-signing.js`,

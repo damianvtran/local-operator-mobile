@@ -1705,6 +1705,118 @@ export interface CaptureRecord {
 	problems?: string[];
 }
 
+export type WorkerSlotOutcome<T> =
+	| { status: "done"; value: T }
+	| { status: "abandoned"; reason: string }
+	| { status: "worker-stopped"; reason: string };
+
+/**
+ * Drain `items` across `workers` in parallel with per-slot accounting.
+ *
+ * Each worker keeps its own failure state so one wedged browser does not abort
+ * healthy sibling workers, and unvisited slots are reconciled ONCE after all
+ * workers join — guaranteeing every slot lands in exactly one of `completed` or
+ * `abandoned` in deterministic input order (never double-counted or dropped).
+ */
+export async function runCaptureWorkerPool<
+	TItem extends { cell: string },
+	TResult,
+	TWorker,
+>(params: {
+	items: readonly TItem[];
+	workers: readonly TWorker[];
+	deadlineMs: number;
+	startedAt: number;
+	now?: () => number;
+	processItem: (
+		worker: TWorker,
+		item: TItem,
+		slot: number,
+	) => Promise<WorkerSlotOutcome<TResult>>;
+}): Promise<{
+	completed: Array<{ slot: number; value: TResult }>;
+	abandoned: Array<{ slot: number; cell: string; reason: string }>;
+	deadlineHit: boolean;
+}> {
+	const { items, workers, deadlineMs, startedAt, processItem } = params;
+	const now = params.now ?? Date.now;
+	const slotState: Array<"pending" | "done" | "abandoned"> = new Array(
+		items.length,
+	).fill("pending");
+	const slotValues: Array<TResult | undefined> = new Array(items.length).fill(
+		undefined,
+	);
+	const slotReasons: Array<string | null> = new Array(items.length).fill(null);
+	let cursor = 0;
+	let deadlineHit = false;
+	let firstWorkerStopReason: string | null = null;
+
+	const runOne = async (worker: TWorker): Promise<void> => {
+		for (;;) {
+			if (deadlineHit || now() - startedAt > deadlineMs) {
+				deadlineHit = true;
+				break;
+			}
+			const slot = cursor;
+			if (slot >= items.length) break;
+			cursor += 1;
+			const item = items[slot] as TItem;
+			try {
+				const outcome = await processItem(worker, item, slot);
+				if (outcome.status === "done") {
+					slotState[slot] = "done";
+					slotValues[slot] = outcome.value;
+				} else if (outcome.status === "abandoned") {
+					slotState[slot] = "abandoned";
+					slotReasons[slot] = outcome.reason;
+				} else {
+					slotState[slot] = "abandoned";
+					slotReasons[slot] = outcome.reason;
+					firstWorkerStopReason ??= outcome.reason;
+					break;
+				}
+			} catch (error) {
+				const reason = error instanceof Error ? error.message : String(error);
+				slotState[slot] = "abandoned";
+				slotReasons[slot] = reason;
+				firstWorkerStopReason ??= reason;
+				break;
+			}
+		}
+	};
+
+	await Promise.all(workers.map((worker) => runOne(worker)));
+
+	const pendingCount = slotState.filter((s) => s === "pending").length;
+	const deadlineSec = Math.round(deadlineMs / 1000);
+	const completed: Array<{ slot: number; value: TResult }> = [];
+	const abandoned: Array<{ slot: number; cell: string; reason: string }> = [];
+
+	for (let slot = 0; slot < items.length; slot += 1) {
+		const item = items[slot] as TItem;
+		if (slotState[slot] === "done") {
+			completed.push({ slot, value: slotValues[slot] as TResult });
+		} else if (slotState[slot] === "abandoned") {
+			abandoned.push({
+				slot,
+				cell: item.cell,
+				reason: slotReasons[slot] ?? "cell abandoned without a reason",
+			});
+		} else {
+			abandoned.push({
+				slot,
+				cell: item.cell,
+				reason: deadlineHit
+					? `the run passed its ${deadlineSec} s deadline with ${pendingCount} cell(s) left`
+					: (firstWorkerStopReason ??
+						"all capture workers stopped before reaching this cell"),
+			});
+		}
+	}
+
+	return { completed, abandoned, deadlineHit };
+}
+
 export async function runCapture(options: CaptureOptions) {
 	// This optional proof is the CI path when an operator browser host cannot
 	// render the flow. It must not silently start a local interaction rig.
@@ -1905,6 +2017,14 @@ export async function runCapture(options: CaptureOptions) {
 				"Add --yes to run it, or narrow with --cells/--devices/--themes/--scales.",
 		);
 	}
+	if ((options.workers ?? 1) > 1 && options.seed.route !== null) {
+		const reason =
+			"--seed-route cannot be combined with --workers > 1 because parallel " +
+			"workers isolate each browser against its own per-worker proxy origin; " +
+			"omit --seed-route or use --workers 1";
+		refuse("options", reason);
+		throw new Error(reason);
+	}
 
 	// The relay is proxied at the SAME origin as the build, so the app's own
 	// configured route reaches it. Without this every relay-backed cell rendered
@@ -2064,7 +2184,7 @@ export async function runCapture(options: CaptureOptions) {
 							workerSeed: options.noSeed
 								? { route: null, password: null, name: null }
 								: {
-										route: options.seed.route ?? workerServer.url,
+										route: workerServer.url,
 										password: options.seed.password ?? DEFAULT_PASSWORD,
 										name: options.seed.name ?? null,
 									},
@@ -2083,55 +2203,40 @@ export async function runCapture(options: CaptureOptions) {
 			workerContexts.push(...extras);
 		}
 
-		const slotRecords: Array<CaptureRecord | null> = new Array(
-			plan.length,
-		).fill(null);
-		const slotProbes: Array<CapturedAuditProbe | null> = new Array(
-			plan.length,
-		).fill(null);
-		let cursor = 0;
 		let completedCount = 0;
-		let browserStopped = false;
-		let deadlineHit = false;
 
-		const runWorker = async (ctx: WorkerContext): Promise<void> => {
-			for (;;) {
-				if (browserStopped || deadlineHit) break;
-				const slot = cursor++;
-				if (slot >= plan.length) break;
-				const cell = plan[slot] as FramePlan;
+		const poolResult = await runCaptureWorkerPool<
+			FramePlan,
+			{ record: CaptureRecord; auditProbe: CapturedAuditProbe | null },
+			WorkerContext
+		>({
+			items: plan,
+			workers: workerContexts,
+			deadlineMs,
+			startedAt,
+			processItem: async (ctx, cell, slot) => {
 				const displayIndex = slot + 1;
-				const abandonCell = (reason: string): void => {
-					abandoned.push({ cell: cell.cell, reason });
+				const logAbandoned = (
+					reason: string,
+				): WorkerSlotOutcome<{
+					record: CaptureRecord;
+					auditProbe: CapturedAuditProbe | null;
+				}> => {
 					console.log(
 						`[${displayIndex}/${plan.length}] ${cell.cell} on ${cell.device} — FAILED: ${reason}`,
 					);
+					return { status: "abandoned", reason };
 				};
-				if (Date.now() - startedAt > deadlineMs) {
-					if (!deadlineHit) {
-						deadlineHit = true;
-						abandoned.push({
-							cell: cell.cell,
-							reason: `the run passed its ${Math.round(deadlineMs / 1000)} s deadline with ${plan.length - slot} cell(s) left`,
-						});
-					}
-					break;
-				}
 				const fresh = await freshPage(
 					ctx.chrome,
 					ctx.page,
 					options.cellTimeoutMs,
 				);
 				if (!fresh.ok) {
-					if (!browserStopped) {
-						browserStopped = true;
-						for (const rest of plan.slice(slot))
-							abandoned.push({ cell: rest.cell, reason: fresh.reason });
-						console.log(
-							`  ${fresh.reason} — the ${plan.length - slot} cell(s) left are BLOCKED`,
-						);
-					}
-					break;
+					console.log(
+						`  ${fresh.reason} — stopping this worker at slot ${displayIndex}/${plan.length}`,
+					);
+					return { status: "worker-stopped", reason: fresh.reason };
 				}
 				ctx.page = fresh.page;
 				let relayReach: RelayReach | null = null;
@@ -2144,11 +2249,10 @@ export async function runCapture(options: CaptureOptions) {
 					registryBacked &&
 					!(state?.cellScenarios?.[cell.cell] ?? []).includes(options.scenario)
 				) {
-					abandonCell(
+					return logAbandoned(
 						`--scenario '${options.scenario}' does not declare ${cell.cell}; ` +
 							`the worlds that do are ${(state?.cellScenarios?.[cell.cell] ?? []).join(", ") || "none"}`,
 					);
-					continue;
 				}
 				const cellScenario =
 					options.scenario ??
@@ -2161,10 +2265,7 @@ export async function runCapture(options: CaptureOptions) {
 						options.cellTimeoutMs,
 						`pinning ${cellScenario} for ${cell.cell}`,
 					);
-					if (!pinned.ok) {
-						abandonCell(pinned.reason);
-						continue;
-					}
+					if (!pinned.ok) return logAbandoned(pinned.reason);
 				}
 				const countBefore = await relayStep(
 					() =>
@@ -2174,10 +2275,7 @@ export async function runCapture(options: CaptureOptions) {
 					options.cellTimeoutMs,
 					`reading the relay's request count for ${cell.cell}`,
 				);
-				if (!countBefore.ok) {
-					abandonCell(countBefore.reason);
-					continue;
-				}
+				if (!countBefore.ok) return logAbandoned(countBefore.reason);
 				const requestsBefore = countBefore.value;
 
 				const attempted = await withDeadline(
@@ -2193,10 +2291,7 @@ export async function runCapture(options: CaptureOptions) {
 					options.cellTimeoutMs,
 					`cell ${cell.cell} on ${cell.device}/${cell.theme}/${cell.scale.id}`,
 				);
-				if (!attempted.ok) {
-					abandonCell(attempted.reason);
-					continue;
-				}
+				if (!attempted.ok) return logAbandoned(attempted.reason);
 				const { record, auditProbe } = attempted.value;
 				record.pinnedScenario = relay === undefined ? null : cellScenario;
 				if (relay !== undefined) {
@@ -2229,8 +2324,6 @@ export async function runCapture(options: CaptureOptions) {
 						}
 					}
 				}
-				slotRecords[slot] = record;
-				if (auditProbe) slotProbes[slot] = auditProbe;
 				completedCount += 1;
 				const mark = record.themeCheck?.themeSource === "os" ? "os" : "q";
 				console.log(
@@ -2246,16 +2339,19 @@ export async function runCapture(options: CaptureOptions) {
 					for (const error of record.consoleErrors.slice(0, 3))
 						console.log(`      console: ${error.slice(0, 200)}`);
 				}
-			}
-		};
+				return {
+					status: "done",
+					value: { record, auditProbe: auditProbe ?? null },
+				};
+			},
+		});
 
-		await Promise.all(workerContexts.map((ctx) => runWorker(ctx)));
-
-		for (let i = 0; i < plan.length; i += 1) {
-			const rec = slotRecords[i];
-			if (rec) records.push(rec);
-			const prb = slotProbes[i];
-			if (prb) auditProbes.push(prb);
+		for (const entry of poolResult.completed) {
+			records.push(entry.value.record);
+			if (entry.value.auditProbe) auditProbes.push(entry.value.auditProbe);
+		}
+		for (const entry of poolResult.abandoned) {
+			abandoned.push({ cell: entry.cell, reason: entry.reason });
 		}
 		let page: CdpPage | null = workerContexts[0]?.page ?? null;
 		if (options.inboxReturnProof) {

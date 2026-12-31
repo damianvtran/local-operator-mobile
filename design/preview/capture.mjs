@@ -733,6 +733,45 @@ if (targets.has("feature")) {
 	await save(png, outPath, { reencode: hasAlpha ? stripAlpha24 : null });
 }
 
+/* ---- teardown helper --------------------------------------------------- */
+
+let chromeTornDown = false;
+async function teardownChrome() {
+	if (chromeTornDown) return;
+	chromeTornDown = true;
+	primarySession.close();
+	/* SIGTERM to the browser PID alone is not enough (measured: 0-5 helper
+	 * processes survive, varying run to run), so the profile path is the scope —
+	 * it is unique to this run, which is what keeps this from ever matching a
+	 * browser the operator is using. The count is asserted rather than trusted. */
+	proc.kill("SIGTERM");
+	await new Promise((r) => setTimeout(r, 2000));
+	try {
+		execFileSync("pkill", ["-f", profile], { stdio: "ignore" });
+	} catch {
+		/* pkill exits 1 when nothing matched, which is the good case */
+	}
+	const left = (() => {
+		try {
+			return execFileSync("pgrep", ["-f", profile], { encoding: "utf8" })
+				.trim()
+				.split("\n")
+				.filter(Boolean).length;
+		} catch {
+			return 0;
+		}
+	})();
+	rmSync(profile, { recursive: true, force: true });
+	if (left > 0) {
+		console.error(
+			`PROBLEM: ${left} Chrome process(es) still alive for ${profile}`,
+		);
+		process.exitCode = 1;
+	} else {
+		console.log("teardown: 0 processes left, profile removed");
+	}
+}
+
 /* ---- 4. store-screenshot frames --------------------------------------- */
 
 if (targets.has("frames")) {
@@ -786,11 +825,21 @@ if (targets.has("frames")) {
 	 * Chrome renders sequentially on the single foreground tab (avoiding
 	 * macOS multi-window GPU/rAF stalls) while up to `workers` async
 	 * `magick` processes run alpha-strip + single-pass `mpr:diff` checks
-	 * concurrently with the next frame renders. */
+	 * concurrently with the next frame renders. Every pooled promise handles
+	 * rejections locally and the loop is wrapped in `try/finally` so an
+	 * ImageMagick or CDP error can never bypass draining or Chrome teardown. */
 	const inFlight = new Set();
 	const compareTasks = [];
+	const compareErrors = [];
 	const enqueueCompare = (fn) => {
-		const task = fn().finally(() => inFlight.delete(task));
+		const task = Promise.resolve()
+			.then(fn)
+			.catch((err) => {
+				compareErrors.push(err);
+			})
+			.finally(() => {
+				inFlight.delete(task);
+			});
 		inFlight.add(task);
 		compareTasks.push(task);
 		return task;
@@ -802,87 +851,105 @@ if (targets.has("frames")) {
 	};
 
 	const jobLogs = new Array(frameJobs.length);
-	for (let idx = 0; idx < frameJobs.length; idx += 1) {
-		const { surface, frame, frameDir } = frameJobs[idx];
-		const logs = [];
-		jobLogs[idx] = logs;
-		const capture = `${surface.capture.dir}/${frame.slug}.png`;
-		const query = {
-			eyebrow: frame.eyebrow,
-			headline: frame.headline,
-			capture,
-		};
-		if (frame.crop) query.crop = frame.crop;
-		const pagep = await openPage({
-			file: `design/store-screenshots/${surface.template}`,
-			width: surface.canvas.width,
-			height: surface.canvas.height,
-			dpr: 1,
-			theme: "dark",
-			query,
-		});
-		await pagep.evaluate(
-			"Promise.all([...document.images].map((i) => i.decode().catch(() => null)))",
-		);
-		const shown = await pagep.evaluate(
-			'(() => { const i = document.getElementById("capture"); return i === null ? null : { w: i.naturalWidth, h: i.naturalHeight }; })()',
-		);
-		if (
-			shown === null ||
-			shown.w !== surface.capture.pixels.width ||
-			shown.h !== surface.capture.pixels.height
-		) {
-			console.error(
-				`PROBLEM: ${surface.id}/${frame.slug} — the slot shows ` +
-					`${shown === null ? "no image" : `${shown.w}x${shown.h}`} where ${capture} should be ` +
-					`${surface.capture.pixels.width}x${surface.capture.pixels.height}`,
+	let renderError = null;
+	try {
+		for (let idx = 0; idx < frameJobs.length; idx += 1) {
+			const { surface, frame, frameDir } = frameJobs[idx];
+			const logs = [];
+			jobLogs[idx] = logs;
+			const capture = `${surface.capture.dir}/${frame.slug}.png`;
+			const query = {
+				eyebrow: frame.eyebrow,
+				headline: frame.headline,
+				capture,
+			};
+			if (frame.crop) query.crop = frame.crop;
+			const pagep = await openPage({
+				file: `design/store-screenshots/${surface.template}`,
+				width: surface.canvas.width,
+				height: surface.canvas.height,
+				dpr: 1,
+				theme: "dark",
+				query,
+			});
+			await pagep.evaluate(
+				"Promise.all([...document.images].map((i) => i.decode().catch(() => null)))",
 			);
-			process.exitCode = 1;
-			continue;
-		}
-		const meta = await pagep.evaluate(`(() => {
-			const hit = /(\\d{3,4}\\s*×\\s*\\d{3,4})|@1x|\\balt:/i.exec(document.body.innerText);
-			return { hit: hit === null ? null : hit[0], spec: document.querySelector(".spec") !== null };
-		})()`);
-		if (meta === null || meta.hit !== null || meta.spec) {
-			console.error(
-				`PROBLEM: ${surface.id}/${frame.slug} — the composed frame carries build metadata ` +
-					`(${meta === null ? "the check could not run" : meta.spec ? "a .spec block" : JSON.stringify(meta.hit)})`,
+			const shown = await pagep.evaluate(
+				'(() => { const i = document.getElementById("capture"); return i === null ? null : { w: i.naturalWidth, h: i.naturalHeight }; })()',
 			);
-			process.exitCode = 1;
-			continue;
+			if (
+				shown === null ||
+				shown.w !== surface.capture.pixels.width ||
+				shown.h !== surface.capture.pixels.height
+			) {
+				console.error(
+					`PROBLEM: ${surface.id}/${frame.slug} — the slot shows ` +
+						`${shown === null ? "no image" : `${shown.w}x${shown.h}`} where ${capture} should be ` +
+						`${surface.capture.pixels.width}x${surface.capture.pixels.height}`,
+				);
+				process.exitCode = 1;
+				continue;
+			}
+			const meta = await pagep.evaluate(`(() => {
+				const hit = /(\\d{3,4}\\s*×\\s*\\d{3,4})|@1x|\\balt:/i.exec(document.body.innerText);
+				return { hit: hit === null ? null : hit[0], spec: document.querySelector(".spec") !== null };
+			})()`);
+			if (meta === null || meta.hit !== null || meta.spec) {
+				console.error(
+					`PROBLEM: ${surface.id}/${frame.slug} — the composed frame carries build metadata ` +
+						`(${meta === null ? "the check could not run" : meta.spec ? "a .spec block" : JSON.stringify(meta.hit)})`,
+				);
+				process.exitCode = 1;
+				continue;
+			}
+			const png = await pagep.shot();
+			const faces = retainListing
+				? await pagep
+						.evaluate(
+							'[...document.fonts].map(({ family, status, weight }) => ({ family, status, weight }))',
+						)
+						.catch(() => [])
+				: [];
+			const { width: w, height: h } = pngDimensions(png);
+			const ok = w === surface.canvas.width && h === surface.canvas.height;
+			logs.push(
+				`${surface.id}/${frame.slug}: ${w}x${h} ${ok ? "(matches the required size)" : `(PROBLEM: expected ${surface.canvas.width}x${surface.canvas.height})`} · capture ${shown.w}x${shown.h}`,
+			);
+			if (!ok) {
+				process.exitCode = 1;
+				continue;
+			}
+			await waitForSlot();
+			enqueueCompare(() =>
+				save(png, `${frameDir}${frame.slug}.png`, {
+					reencode: stripAlpha24,
+					fuzz: surface.compareFuzz ?? 0,
+					listing: { surface: surface.id, slug: frame.slug, faces },
+					log: (line) => logs.push(line),
+				}),
+			);
 		}
-		const png = await pagep.shot();
-		const faces = retainListing
-			? await pagep
-					.evaluate(
-						'[...document.fonts].map(({ family, status, weight }) => ({ family, status, weight }))',
-					)
-					.catch(() => [])
-			: [];
-		const { width: w, height: h } = pngDimensions(png);
-		const ok = w === surface.canvas.width && h === surface.canvas.height;
-		logs.push(
-			`${surface.id}/${frame.slug}: ${w}x${h} ${ok ? "(matches the required size)" : `(PROBLEM: expected ${surface.canvas.width}x${surface.canvas.height})`} · capture ${shown.w}x${shown.h}`,
-		);
-		if (!ok) {
-			process.exitCode = 1;
-			continue;
+	} catch (err) {
+		renderError = err;
+	} finally {
+		await Promise.allSettled(compareTasks);
+		if (renderError !== null || compareErrors.length > 0) {
+			await teardownChrome();
 		}
-		await waitForSlot();
-		enqueueCompare(() =>
-			save(png, `${frameDir}${frame.slug}.png`, {
-				reencode: stripAlpha24,
-				fuzz: surface.compareFuzz ?? 0,
-				listing: { surface: surface.id, slug: frame.slug, faces },
-				log: (line) => logs.push(line),
-			}),
-		);
 	}
-	await Promise.all(compareTasks);
 	for (const lines of jobLogs) {
 		for (const line of lines ?? []) console.log(line);
 	}
+	if (compareErrors.length > 0) {
+		for (const err of compareErrors) {
+			console.error(
+				`PROBLEM: frame comparison failed: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		}
+		process.exitCode = 1;
+	}
+	if (renderError !== null) throw renderError;
 }
 
 function pngDimensions(buf) {
@@ -894,27 +961,7 @@ function pngDimensions(buf) {
 
 /* ---- teardown ---------------------------------------------------------- */
 
-primarySession.close();
-/* SIGTERM to the browser PID alone is not enough (measured: 0-5 helper
- * processes survive, varying run to run), so the profile path is the scope —
- * it is unique to this run, which is what keeps this from ever matching a
- * browser the operator is using. The count is asserted rather than trusted. */
-proc.kill("SIGTERM");
-await new Promise((r) => setTimeout(r, 2000));
-try {
-	execFileSync("pkill", ["-f", profile], { stdio: "ignore" });
-} catch {
-	/* pkill exits 1 when nothing matched, which is the good case */
-}
-const left = (() => {
-	try {
-		return execFileSync("pgrep", ["-f", profile], { encoding: "utf8" }).trim().split("\n")
-			.filter(Boolean).length;
-	} catch {
-		return 0;
-	}
-})();
-rmSync(profile, { recursive: true, force: true });
+await teardownChrome();
 
 /* Registered at exit rather than called on the success path, because the scratch
  * tree also survives a FAILING run: the check-mode verify copies and any frames
@@ -925,12 +972,6 @@ rmSync(profile, { recursive: true, force: true });
 process.on("exit", () => {
 	if (!keepScratch) rmSync(scratch, { recursive: true, force: true });
 });
-if (left > 0) {
-	console.error(`PROBLEM: ${left} Chrome process(es) still alive for ${profile}`);
-	process.exitCode = 1;
-} else {
-	console.log("teardown: 0 processes left, profile removed");
-}
 
 /* ---- report ------------------------------------------------------------ */
 
