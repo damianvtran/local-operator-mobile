@@ -324,6 +324,7 @@ describe("ci.yml CI Gate contract", () => {
 			JSON.stringify({
 				changes: { result: "success" },
 				checks: { result: "success" },
+				"unit-tests": { result: "success" },
 				"team-bridge-qa": { result: "success" },
 				"release-staging": { result: "success" },
 				"design-kit": { result: "success" },
@@ -383,7 +384,7 @@ describe("ci.yml CI Gate contract", () => {
 		).toBe(1);
 
 		// Negative control: any core job skipped, failed, or cancelled -> FAIL
-		for (const job of ["changes", "checks", "release-staging"]) {
+		for (const job of ["changes", "checks", "unit-tests", "release-staging"]) {
 			for (const result of ["failure", "cancelled", "skipped"]) {
 				const res = runInlineNode(script, {
 					NEEDS: baseNeeds({ [job]: { result } }),

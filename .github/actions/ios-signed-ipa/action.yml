@@ -59,9 +59,19 @@ runs:
         python3 scripts/ci/ios-signing.py profile
         # Build settings live on the application target. Global signing overrides
         # here would also sign Pods targets with the app's provisioning profile.
+        # Keep release dSYMs intact while enabling Xcode 26 compilation caching
+        # with explicit modules so both Clang and Swift hit the CAS cache.
         xcodebuild -workspace "$LO_IOS_WORKSPACE" -scheme "$LO_IOS_SCHEME" \
           -configuration Release -destination 'generic/platform=iOS' \
-          -archivePath "$LO_IOS_SIGNING_DIR/App.xcarchive" archive
+          -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+          -archivePath "$LO_IOS_SIGNING_DIR/App.xcarchive" \
+          COMPILATION_CACHE_ENABLE_CACHING=YES \
+          COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/DerivedData/CompilationCache.noindex" \
+          SWIFT_ENABLE_EXPLICIT_MODULES=YES \
+          CLANG_ENABLE_EXPLICIT_MODULES=YES \
+          SWIFT_ENABLE_PREFIX_MAPPING=YES \
+          CLANG_ENABLE_PREFIX_MAPPING=YES \
+          archive
         xcodebuild -exportArchive -archivePath "$LO_IOS_SIGNING_DIR/App.xcarchive" \
           -exportOptionsPlist "$LO_IOS_SIGNING_DIR/ExportOptions.plist" \
           -exportPath "$RUNNER_TEMP/ipa"

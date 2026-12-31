@@ -2036,17 +2036,63 @@ async function main() {
 			);
 		}
 
+		// ONE real Chrome baseline audit covering all 16 defect + clean cells, saving
+		// the unblinded measured rows so all 18 `--blind` mutation checks below replay
+		// the real Chrome-probed rows in ~2 s instead of launching Chrome 36 more times.
+		const sharedRows = join(mutationCapture, "baseline-rows.json");
+		if (sharedManifest !== "" && mutationUsable) {
+			const baselineOut = join(mutationCapture, "baseline-audit");
+			const baselineStarted = Date.now();
+			let baselineRun = spawnSync(
+				process.execPath,
+				[
+					join(WORKTREE, "e2e", "run-canary.ts"),
+					"--fast",
+					"--manifest",
+					sharedManifest,
+					"--save-rows",
+					sharedRows,
+					"--out",
+					baselineOut,
+				],
+				{ encoding: "utf8", timeout: 900_000, env: { ...process.env } },
+			);
+			if (baselineRun.status === null && baselineRun.signal !== null) {
+				baselineRun = spawnSync(
+					process.execPath,
+					[
+						join(WORKTREE, "e2e", "run-canary.ts"),
+						"--fast",
+						"--manifest",
+						sharedManifest,
+						"--save-rows",
+						sharedRows,
+						"--out",
+						baselineOut,
+					],
+					{ encoding: "utf8", timeout: 900_000, env: { ...process.env } },
+				);
+			}
+			const baselineSec = Math.round((Date.now() - baselineStarted) / 1000);
+			const baselineOk = baselineRun.status === 0 && existsSync(sharedRows);
+			check(
+				"the unblinded baseline canary audit passes and saves real Chrome-probed rows for mutation replay",
+				baselineOk,
+				true,
+				`exit ${String(baselineRun.status)} after ${baselineSec}s`,
+			);
+			if (!baselineOk) {
+				retainSharedCapture = true;
+				mutationUsable = false;
+			}
+		}
+
 		for (const mutation of mutations) {
 			if (sharedManifest === "" || !mutationUsable) break;
 			const out = join(
 				tmpdir(),
 				`lo-mutation-${mutation.blind.replace(":", "-")}-${Date.now()}`,
 			);
-			// A `--fast` blind canary measures ~2 minutes standalone; the bound is 900 s
-			// because this host runs a fleet, and a bound that fires returns `status: null`
-			// — which is now a named failure, not a pass. The elapsed time goes into the
-			// note either way, so a run that nearly hit the bound is visible rather than
-			// discovered by the next reviewer.
 			const runMutation = (target: string) => {
 				const started = Date.now();
 				const result = spawnSync(
@@ -2058,6 +2104,8 @@ async function main() {
 						target,
 						"--manifest",
 						sharedManifest,
+						"--from-rows",
+						sharedRows,
 						"--out",
 						out,
 					],

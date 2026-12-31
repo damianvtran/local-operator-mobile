@@ -90,9 +90,15 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	/* Re-pinned 2026-11-07 for PR #189 (audit fix 2) with --print: `auditCell` now
 	 *  brackets the unchanged `EXTRACT_PROBE` with `SPACING_REST_PROBE` and retakes
 	 *  an extraction a spacing tween moved across. What is measured and every
-	 *  threshold are unchanged; only WHEN the reading is taken moved. */
+	 *  threshold are unchanged; only WHEN the reading is taken moved.
+	 *  Re-pinned for CI under-10m speedup (branch `perf/ci-under-10m`) with --print:
+	 *  added `--save-rows`/`--from-rows` replay for the canary mutation checks and
+	 *  optional scoring from captured `audit-probes.ndjson` (written by `capture.ts
+	 *  --audit-probes` using the same `SPACING_REST_PROBE` + `EXTRACT_PROBE` + AX
+	 *  tree). All check logic, rules, thresholds, and U-08 geometry measurements are
+	 *  unchanged. */
 	"tools/audit/audit.ts":
-		"10429edbe5a43c4e214ddfeb6408d88c4c4f9cf8ff80e7ea7d6610e084fe57a0",
+		"c1e7a45d36665e216d3dc819728197a587dc36e3360e919432f8338d908b0ab2",
 	/* Re-printed 2026-11-07 with --print at the staged sidebar-density tree: the two
 	 * U-42 allowances keyed on the list row's `min-h-[56px]` class were removed with
 	 * that class (the row now pads `py-2`/`gap-1`, both on the 4 pt scale), so they

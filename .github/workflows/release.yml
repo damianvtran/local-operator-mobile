@@ -284,7 +284,9 @@ jobs:
 
   android:
     name: Android (signed AAB + APK)
-    needs: [version, credentials, gate]
+    # Build in parallel with `gate` to cut wall-clock release time; `publish`
+    # remains gated on `gate` succeeding before any Release or store upload.
+    needs: [version, credentials]
     if: ${{ inputs.dry_run != true && contains(needs.credentials.outputs.platforms, 'android') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -312,6 +314,54 @@ jobs:
           java-version: "17"
 
       - uses: gradle/actions/setup-gradle@b9bee63ef481cc545e4517ec730544a4d8b1dfa0 # v6.4.0
+        with:
+          cache-read-only: true
+
+      - name: Configure ccache for Android NDK/CMake
+        run: |
+          set -euo pipefail
+          command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
+          {
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_MAXSIZE=512M"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+          cat <<'EOF' > "$RUNNER_TEMP/ccache.init.gradle"
+          allprojects { proj ->
+              def wireCcache = {
+                  def components = proj.extensions.findByName("androidComponents")
+                  if (components != null) {
+                      try {
+                          components.finalizeDsl { ext ->
+                              try {
+                                  def cmake = ext.defaultConfig?.externalNativeBuild?.cmake
+                                  if (cmake != null) {
+                                      cmake.arguments(
+                                          "-DCMAKE_C_COMPILER_LAUNCHER=ccache",
+                                          "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+                                      )
+                                  }
+                              } catch (Throwable ignored) {}
+                          }
+                      } catch (Throwable ignored) {}
+                  }
+              }
+              proj.pluginManager.withPlugin("com.android.application") { wireCcache() }
+              proj.pluginManager.withPlugin("com.android.library") { wireCcache() }
+          }
+          EOF
+
+      - name: Restore Android C++ ccache (read-only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/ccache
+          key: android-ccache-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          restore-keys: |
+            android-ccache-arm-
+            android-ccache-arm64-v8a-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -365,7 +415,8 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew bundleRelease assembleRelease --no-daemon
+          ./gradlew bundleRelease assembleRelease --init-script "$RUNNER_TEMP/ccache.init.gradle" --build-cache -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+          ccache -s || true
 
       - name: Assert the artefacts are signed with a release key
         # `assembleRelease` will happily produce an APK signed by whatever its
@@ -377,7 +428,7 @@ jobs:
         run: |
           set -euo pipefail
           # `apksigner` ships with the Android build-tools but is not on PATH.
-          apksigner=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" -name apksigner -type f | sort | tail -1)
+          apksigner=$(ls -1 "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner | sort -V | tail -1)
           echo "apksigner: $apksigner"
           "$apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk \
             | tee "$RUNNER_TEMP/apk-certs.txt"
@@ -404,7 +455,9 @@ jobs:
 
   ios:
     name: iOS (signed IPA)
-    needs: [version, credentials, gate]
+    # Build in parallel with `gate` to cut wall-clock release time; `publish`
+    # remains gated on `gate` succeeding before any Release or store upload.
+    needs: [version, credentials]
     if: ${{ inputs.dry_run != true && contains(needs.credentials.outputs.platforms, 'ios') }}
     runs-on: macos-26
     timeout-minutes: 120
@@ -423,6 +476,26 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
+
+      - name: Record the hosted native toolchain
+        id: toolchain
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-//;s/-$//')
+          echo "xcode_version=$xcode_ver" >> "$GITHUB_OUTPUT"
+
+      - name: Restore iOS signed build cache (Xcode CAS, ReactNative, CocoaPods)
+        id: ios-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ~/Library/Caches/ReactNative
+            ~/Library/Caches/CocoaPods
+          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          restore-keys: |
+            ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -466,6 +539,29 @@ jobs:
           workspace: ${{ steps.project.outputs.workspace }}
           scheme: ${{ steps.project.outputs.scheme }}
           profile-name: ${{ vars.IOS_PROFILE_NAME || 'Local Operator iOS App Store' }}
+
+      - name: Bound Xcode CAS cache size before save
+        if: (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main') && steps.ios-cache.outputs.cache-hit != 'true'
+        run: |
+          cas="$RUNNER_TEMP/DerivedData/CompilationCache.noindex"
+          if [ -d "$cas" ]; then
+            size_mb=$(du -sm "$cas" | awk '{print $1}')
+            echo "Xcode CAS size: ${size_mb} MB"
+            if [ "$size_mb" -gt 1536 ]; then
+              echo "Xcode CAS exceeds 1536 MB ceiling; pruning before save to protect the 10 GB repo cache budget"
+              rm -rf "$cas"
+            fi
+          fi
+
+      - name: Save iOS signed build cache (tags and main only)
+        if: (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main') && steps.ios-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ runner.temp }}/DerivedData/CompilationCache.noindex
+            ~/Library/Caches/ReactNative
+            ~/Library/Caches/CocoaPods
+          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
 
       - name: Upload the IPA
         uses: actions/upload-artifact@v7
@@ -661,17 +757,12 @@ jobs:
     # Same environment as the jobs that already read the APPLE_ASC_* secrets.
     environment: release
     steps:
-      # Only the Fastfile, Gemfile and the local action are read: no dependency
-      # install, no history.
-      - uses: actions/checkout@v7
-
-      # `bundle exec fastlane`, pinned by Gemfile.lock, exactly as `publish` and the
-      # macOS leg of the `fastlane` job resolve it.
-      - uses: ./.github/actions/setup-fastlane
-
       # The `ios-ipa` artifact this run's `ios` job uploaded: the same bytes that
       # `publish` renamed to local-operator-<version>.ipa and attached to the
-      # Release. It holds exactly one `.ipa`, which is all the lane's glob accepts.
+      # Release. Uploading directly with Xcode's `xcrun altool --upload-app`
+      # skips installing Ruby/Bundler/105 fastlane gems on macos-26 (~2-4 min
+      # saved right on the release critical path) while authenticating with the
+      # exact same App Store Connect API key.
       - uses: actions/download-artifact@v8
         with:
           name: ios-ipa
@@ -679,25 +770,40 @@ jobs:
 
       - name: Decode the App Store Connect API key
         env:
+          APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
           APPLE_ASC_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_ASC_PRIVATE_KEY_BASE64 }}
         run: |
           set -euo pipefail
           umask 077
+          : "${APPLE_ASC_KEY_ID:?No App Store Connect key id in release environment}"
           : "${APPLE_ASC_PRIVATE_KEY_BASE64:?No App Store Connect private key in release environment}"
-          printf '%s' "$APPLE_ASC_PRIVATE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/asc-api-key.p8"
+          mkdir -p "$RUNNER_TEMP/asc-keys"
+          printf '%s' "$APPLE_ASC_PRIVATE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/asc-keys/AuthKey_${APPLE_ASC_KEY_ID}.p8"
 
-      - name: Upload the IPA to TestFlight (fastlane)
+      - name: Upload the IPA to TestFlight (xcrun altool)
         env:
           APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
           APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
-          APPLE_ASC_PRIVATE_KEY_PATH: ${{ runner.temp }}/asc-api-key.p8
-          # The directory, not the file: the lane globs `*.ipa` in it.
-          LO_IOS_IPA_DIR: ${{ github.workspace }}/artifacts
-        run: bundle exec fastlane ios testflight
+          API_PRIVATE_KEYS_DIR: ${{ runner.temp }}/asc-keys
+        run: |
+          set -euo pipefail
+          : "${APPLE_ASC_KEY_ID:?APPLE_ASC_KEY_ID secret is not set}"
+          : "${APPLE_ASC_ISSUER_ID:?APPLE_ASC_ISSUER_ID secret is not set}"
+          shopt -s nullglob
+          ipas=(artifacts/*.ipa)
+          if [ "${#ipas[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one .ipa in artifacts/, found ${#ipas[@]}"
+            exit 1
+          fi
+          xcrun altool --upload-app \
+            --type ios \
+            --file "${ipas[0]}" \
+            --apiKey "$APPLE_ASC_KEY_ID" \
+            --apiIssuer "$APPLE_ASC_ISSUER_ID"
 
       - name: Remove the decoded App Store Connect key
         if: always()
-        run: rm -f "$RUNNER_TEMP/asc-api-key.p8"
+        run: rm -rf "$RUNNER_TEMP/asc-keys"
 
   app-store:
     name: App Store submission (App Review)

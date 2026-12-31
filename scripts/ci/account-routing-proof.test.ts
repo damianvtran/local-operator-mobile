@@ -121,12 +121,23 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
  * starting with `#` is empty, so no command, step, `strategy` or condition moved.
  * - `web-audit` 3f85c544 → a17e14a0; `web-audit-core` a1c2c482 → cfe2ec25.
  * Derived by the same normalization, which reproduces 3f85c544 / a1c2c482 from
- * origin/main a35038f0 byte for byte. */
+ * origin/main a35038f0 byte for byte.
+ *
+ * Re-derived for CI under-10m speedup (branch `perf/ci-under-10m`):
+ * - `web-audit` a17e14a0 → afd432c4: passed `--workers 4 --audit-probes` to
+ *   `pnpm audit:capture` so each device shard captures in parallel and writes
+ *   in-page DOM+AX probes for `audit:run` to score directly without re-driving
+ *   Chrome.
+ * - `web-audit-core` cfe2ec25 → 342f8508: sharded over all 5 `CORE_DEVICES`
+ *   (`matrix.device`), passing `--devices "${{ matrix.device }}" --workers 4
+ *   --audit-probes`, per-shard timeouts (`75`/`45`/`30`), and per-device
+ *   artifact name `audit-frames-core-${{ matrix.device }}`.
+ * Derived by the same `jobBodySha` normalization. */
 const CURRENT_PRESERVED_BODY_SHA256: Readonly<Record<string, string>> = {
 	"web-audit":
-		"a17e14a05664f5a48a4f806cf6afcbc1ed034b8d58cff29a2f1a8e9339a98e05",
+		"afd432c455f0fea99e0a76fdd53e77abf0fec7e700e337735a3264f644764dd8",
 	"web-audit-core":
-		"cfe2ec25f5c5c69167ab3ae7f33142059e0b466358062731d23e67d56c435386",
+		"342f85088f6501b67cf9f0b168c493fba80229af1d9453a310c1e2aad05d32dc",
 };
 
 /** Jobs whose selection deliberately NARROWED to the nightly schedule and manual
@@ -179,12 +190,26 @@ const NIGHTLY_ONLY_SINCE_BASELINE: ReadonlySet<string> = new Set(["web-audit"]);
  *  reproduced on d05f7af5). Manual-only flow; skip the AVD cache, mock and
  *  credential steps, size this disposable device to 320×640 dp, pass APP_ID
  *  alone and suppress retries and ancillary captures. Same build and install,
- *  same full-mode guards and executable-drift probe. */
+ *  same full-mode guards and executable-drift probe.
+ *
+ *  CI under-10m speedup (branch `perf/ci-under-10m`):
+ *  - `docs-commands` 11b5dd9e → 1afac3db: dropped the dead `pnpm export:web`
+ *    step (which was never passed via `--dist` to `pnpm e2e:docs`) and lowered
+ *    the job cap 70 → 55.
+ *  - `maestro-android` 745cb9ba → ca8aed14: downloads the x86_64 Release APK
+ *    built once by `maestro-android-build` and shards `full` across 3 parallel
+ *    emulator legs (`flows-a`, `flows-b`, `tags-rail`) while preserving single-leg
+ *    targeted `android-play-*` modes, readiness gates, uninstall/install guard,
+ *    and full-mode retry. Derived via `jobBodySha`. */
 const CURRENT_PRESERVED_BODY_WITH_PROBE: Readonly<
 	Record<string, { sha256: string; probe: [string, string] }>
 > = {
+	"docs-commands": {
+		sha256: "1afac3dba3baa63f8da389e297e2f76f8234315b1f2b19f5a07d048e465f1fe1",
+		probe: ["pnpm e2e:docs", "pnpm e2e:docs --dry"],
+	},
 	"maestro-android": {
-		sha256: "745cb9ba301ef717fbbfc536408a48eb77ffc485dbe86a05b2c8c4cd0af6fa75",
+		sha256: "ca8aed14017792906d8f1106779566017274bfe615666d8a0bb8751f75a74e17",
 		probe: [
 			"bash scripts/ci/run-maestro-tags.sh",
 			"bash scripts/ci/run-maestro-tags.sh --dry",
@@ -353,6 +378,8 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 				 * cancelled matrix children, and a nested matrix job is exactly the kind
 				 * of addition that must not slip in under a widened matcher. */
 				"web-audit-verdict",
+				/* Single x86_64 Release APK pre-build shared across Maestro shards. */
+				"maestro-android-build",
 			].sort(),
 		);
 		for (const [name, old] of Object.entries(baseline.jobs)) {
@@ -410,7 +437,9 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 					.map(([name]) => name)
 					.sort();
 				expect(selected, `${mode}/${event}`).toEqual(
-					event === MANUAL ? ["harness", "maestro-android"] : ["harness"],
+					event === MANUAL
+						? ["harness", "maestro-android", "maestro-android-build"]
+						: ["harness"],
 				);
 			}
 		}

@@ -1416,6 +1416,104 @@ maestro() {
 		},
 	],
 	[
+		"full-mode Maestro shards partition every flow file once each and isolate tags + rail",
+		() => {
+			const workflow = readFileSync(
+				join(root, ".github/workflows/e2e.yml"),
+				"utf8",
+			);
+			const stubs = `
+sh() { :; }
+adb() { :; }
+cat() { printf synthetic-password; }
+curl() { echo reset; }
+bash() { printf '%s\\n' "$1"; }
+maestro() {
+  while [ "$#" -gt 0 ] && [ "$1" != --test-output-dir ]; do shift; done
+  shift 2 || return 1
+  printf maestro; printf ' <%s>' "$@"; printf '\\n'
+  rc=$MAESTRO_RC; MAESTRO_RC=0; return "$rc"
+}
+`;
+			const runShard = (shard: string, firstFails: boolean) => {
+				const trace: string[] = [];
+				let status = 0;
+				for (const line of emulatorScriptLines(workflow)) {
+					const result = spawnSync("/bin/sh", ["-c", stubs + line], {
+						encoding: "utf8",
+						env: {
+							NODE_ENV: "test",
+							PATH: "/dev/null",
+							MAESTRO_SHARD: shard,
+							ANDROID_PLAY_SETTINGS: "false",
+							ANDROID_PLAY_SAMPLE: "false",
+							ANDROID_PLAY_READINESS: "false",
+							MAESTRO_RC: firstFails ? "23" : "0",
+							APP_ID: "com.example.probe",
+							RELAY_URL_FOR_DEVICE: "http://10.0.2.2:9999",
+							MOCK_RELAY_URL: "http://127.0.0.1:9999",
+							RUNNER_TEMP: "/runner-temp",
+						},
+					});
+					assert.ifError(result.error);
+					assert.equal(result.stderr, "");
+					trace.push(...result.stdout.trimEnd().split("\n").filter(Boolean));
+					if (result.status) {
+						status = result.status;
+						break;
+					}
+				}
+				return {
+					status,
+					trace: trace.map((row) =>
+						row.startsWith("::warning ") ? "retry" : row,
+					),
+				};
+			};
+			const flowsA = runShard("flows-a", false);
+			const flowsB = runShard("flows-b", false);
+			const tagsRail = runShard("tags-rail", false);
+			assert.equal(flowsA.status, 0);
+			assert.equal(flowsB.status, 0);
+			assert.equal(tagsRail.status, 0);
+			assert.equal(flowsA.trace.length, 1);
+			assert.equal(flowsB.trace.length, 1);
+			assert.deepEqual(tagsRail.trace, [
+				"scripts/ci/run-maestro-tags.sh",
+				"scripts/ci/rail-android-capture.sh",
+			]);
+			const extractFlows = (line: string) =>
+				[...line.matchAll(/<([^>]+)>/g)].map((m) => m[1] ?? "");
+			const shardFlows = [
+				...extractFlows(flowsA.trace[0] ?? ""),
+				...extractFlows(flowsB.trace[0] ?? ""),
+			];
+			const diskFlows = readdirSync(join(workspace, "flows"))
+				.filter((f) => f.endsWith(".yaml"))
+				.sort()
+				.map((f) => `e2e/maestro/flows/${f}`);
+			assert.deepEqual(
+				[...shardFlows].sort(),
+				diskFlows,
+				"flows-a and flows-b must partition every flow in e2e/maestro/flows exactly once",
+			);
+			assert.equal(
+				new Set(shardFlows).size,
+				shardFlows.length,
+				"no flow may be duplicated across shards",
+			);
+			// Verify retry still fires on flake for flow shards.
+			const retryA = runShard("flows-a", true);
+			assert.equal(retryA.status, 0);
+			assert.deepEqual(retryA.trace, [
+				flowsA.trace[0],
+				"retry",
+				"reset",
+				flowsA.trace[0],
+			]);
+		},
+	],
+	[
 		"emulator install guard rejects uninstall after install, another id, silenced or tolerated forms",
 		() => {
 			const workflow = readFileSync(

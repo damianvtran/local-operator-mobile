@@ -15,7 +15,10 @@
  * formatting and semantics differed between the two ImageMagick builds this
  * project runs on (7.1.2-18 here, 7.1.2-33 on CI).
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 /** How many isolated pixels may sit beyond a surface's tolerance and still pass.
  *
@@ -39,8 +42,14 @@ import { execFileSync } from "node:child_process";
  * graphic keep zero outliers. */
 export const STRAY_PIXELS = 8;
 
-export const alphaTool = () =>
-	["magick", "convert"].find((bin) => {
+let cachedAlphaPath = null;
+let cachedAlphaTool;
+
+export const alphaTool = () => {
+	const currentPath = process.env.PATH ?? "";
+	if (cachedAlphaPath === currentPath) return cachedAlphaTool;
+	cachedAlphaPath = currentPath;
+	cachedAlphaTool = ["magick", "convert"].find((bin) => {
 		try {
 			execFileSync(bin, ["--version"], { stdio: "ignore" });
 			return true;
@@ -48,6 +57,8 @@ export const alphaTool = () =>
 			return false;
 		}
 	});
+	return cachedAlphaTool;
+};
 
 /**
  * Parse ONE scalar printed by ImageMagick's `%[fx:...]` formatter.
@@ -125,3 +136,71 @@ export const pixelDifference = (a, b, fuzz) =>
  * ones, and a tolerance chosen without that is a guess. */
 export const largestDifference = (a, b) =>
 	differenceScan(a, b, ["-format", "%[fx:round(maxima*255)]", "info:"]);
+
+/** Compute zero-tolerance differing pixels, fuzz-tolerated differing pixels, and
+ * largest channel difference in ONE async ImageMagick pass using `mpr:diff`.
+ * Avoids decoding large listing PNGs three separate times and allows parallel
+ * frame verification across worker tabs. */
+export const compareFramesAsync = async (a, b, fuzz) => {
+	const bin = alphaTool();
+	if (!bin) return { strict: null, differing: null, spread: null };
+	const args = [
+		a,
+		"-alpha",
+		"off",
+		b,
+		"-alpha",
+		"off",
+		"-compose",
+		"difference",
+		"-composite",
+		"-separate",
+		"-evaluate-sequence",
+		"max",
+		"-precision",
+		"20",
+		"-write",
+		"mpr:diff",
+		"+delete",
+		"mpr:diff",
+		"-threshold",
+		"0%",
+		"-format",
+		"%[fx:round(mean*w*h)]\\n",
+		"-write",
+		"info:",
+		"+delete",
+	];
+	if (fuzz > 0) {
+		args.push(
+			"mpr:diff",
+			"-threshold",
+			`${fuzz}%`,
+			"-format",
+			"%[fx:round(mean*w*h)]\\n",
+			"-write",
+			"info:",
+			"+delete",
+		);
+	}
+	args.push("mpr:diff", "-format", "%[fx:round(maxima*255)]\\n", "info:");
+	try {
+		const { stdout } = await execFileAsync(bin, args, {
+			encoding: "utf8",
+		});
+		const lines = stdout
+			.trim()
+			.split("\n")
+			.map((line) => parseScalar(line));
+		if (fuzz > 0) {
+			if (lines.length !== 3) return { strict: undefined, differing: undefined, spread: undefined };
+			const [strict, differing, spread] = lines;
+			return { strict, differing, spread };
+		}
+		if (lines.length !== 2) return { strict: undefined, differing: undefined, spread: undefined };
+		const [strict, spread] = lines;
+		return { strict, differing: strict, spread };
+	} catch {
+		return { strict: undefined, differing: undefined, spread: undefined };
+	}
+};

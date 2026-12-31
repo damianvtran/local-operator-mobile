@@ -25,19 +25,27 @@ const tsc = join(root, "node_modules/.bin/tsc");
  * error under type stripping, which the generator's own run would surface. */
 const ERASABLE_ONLY_ERROR = "TS1294";
 
-const cases: Array<[string, string]> = [
-	["an enum", "export enum Mode { A }\n"],
-	["a namespace", "export namespace Space { export const v = 1; }\n"],
+const cases: Array<[string, string, string]> = [
+	["an enum", "enum-probe.ts", "export enum Mode { A }\n"],
+	[
+		"a namespace",
+		"namespace-probe.ts",
+		"export namespace Space { export const v = 1; }\n",
+	],
 	[
 		"a parameter property",
+		"param-prop-probe.ts",
 		"export class Holder { constructor(private readonly value: number) {} }\n",
 	],
 ];
 
-const checkWithToolsConfig = (source: string) => {
+const checkFilesWithToolsConfig = (files: Record<string, string>) => {
 	const dir = mkdtempSync(join(tmpdir(), "lomobile-erasable-"));
 	try {
-		writeFileSync(join(dir, "probe.ts"), source);
+		const include = Object.keys(files);
+		for (const [name, source] of Object.entries(files)) {
+			writeFileSync(join(dir, name), source);
+		}
 		// Same module scope as `scripts/`: without `"type": "module"` nodenext reads the
 		// probe as CommonJS and reports an unrelated TS1287, not the flag under test.
 		writeFileSync(join(dir, "package.json"), '{"type":"module"}');
@@ -49,7 +57,7 @@ const checkWithToolsConfig = (source: string) => {
 			JSON.stringify({
 				extends: join(root, "tsconfig.tools.json"),
 				compilerOptions: { types: [], typeRoots: [] },
-				include: ["probe.ts"],
+				include,
 			}),
 		);
 		return spawnSync(tsc, ["--noEmit", "-p", dir], { encoding: "utf8" });
@@ -61,9 +69,11 @@ const checkWithToolsConfig = (source: string) => {
 /**
  * These cases spawn a COLD `tsc`, measured on this host at **3576 / 3602 / 5051 ms**
  * — against vitest's 5000 ms default, so the heaviest case timed out on a loaded
- * machine for a reason that has nothing to do with erasable syntax. The budget below
- * is 6x the worst measurement, and it bounds only how long the spawn may take: every
- * assertion is about tsc's verdict and its output, never about the time it took.
+ * machine for a reason that has nothing to do with erasable syntax. Batching the
+ * three negative probes into one `tsc` project halves the cold compiler spawns
+ * (4 -> 2) while still asserting an independent TS1294 diagnostic per construct
+ * with zero unrelated diagnostics. The budget below bounds only how long the
+ * spawn may take: every assertion is about tsc's verdict and output.
  */
 const COLD_TSC_TIMEOUT_MS = 30_000;
 
@@ -71,20 +81,30 @@ describe("scripts/ only uses syntax that type stripping can run", {
 	timeout: COLD_TSC_TIMEOUT_MS,
 }, () => {
 	it("accepts erasable TypeScript, so the probe itself is sound", () => {
-		const result = checkWithToolsConfig("export const value: number = 1;\n");
+		const result = checkFilesWithToolsConfig({
+			"probe.ts": "export const value: number = 1;\n",
+		});
 		expect(result.stdout + result.stderr).toBe("");
 		expect(result.status).toBe(0);
 	});
 
-	it.each(cases)("rejects %s", (_name, source) => {
-		const result = checkWithToolsConfig(source);
+	it("rejects enums, namespaces and parameter properties with TS1294 alone", () => {
+		const result = checkFilesWithToolsConfig(
+			Object.fromEntries(cases.map(([, file, source]) => [file, source])),
+		);
 		const output = result.stdout + result.stderr;
-		expect(output).toContain(ERASABLE_ONLY_ERROR);
-		// Only the flag under test may be the reason: any other diagnostic means the
-		// probe is broken and the rejection proves nothing.
-		expect(output.match(/error TS\d+/g)).toEqual([
-			`error ${ERASABLE_ONLY_ERROR}`,
-		]);
 		expect(result.status).not.toBe(0);
+		for (const [name, file] of cases) {
+			expect(output, `missing ${ERASABLE_ONLY_ERROR} for ${name}`).toMatch(
+				new RegExp(
+					`${file.replace(".", "\\.")}\\(\\d+,\\d+\\): error ${ERASABLE_ONLY_ERROR}:`,
+				),
+			);
+		}
+		// Only the flag under test may be the reason: any other diagnostic means a
+		// probe is broken and the rejection proves nothing.
+		expect(output.match(/error TS\d+/g)).toEqual(
+			cases.map(() => `error ${ERASABLE_ONLY_ERROR}`),
+		);
 	});
 });

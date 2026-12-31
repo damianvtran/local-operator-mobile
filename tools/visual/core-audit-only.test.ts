@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { runInNewContext } from "node:vm";
+import { createContext, Script } from "node:vm";
 import { describe, expect, it } from "vitest";
 
 const workflow = readFileSync(
@@ -20,20 +20,25 @@ for (let i = 1; i < blocks.length; i += 2) {
 }
 // Same expression-evaluation convention as s15-proof.test.ts. Evaluate actual
 // YAML job predicates, never a second implementation of the new selector.
+// Reuse one VM context + compiled Script per unique predicate expression so
+// ~640 predicate checks do not allocate 640 fresh V8 realms.
+const compiledGuards = new Map<string, Script>();
+const predicateContext = createContext({
+	github: { event_name: "" },
+	inputs: { proof_mode: "" },
+	/* `web-audit-verdict` is `<web-audit's guard> && always()`: selection
+	 *  is the question here, and `always()` never deselects a job. */
+	always: () => true,
+});
 function selects(guard: string, event: string, mode: string) {
-	return Boolean(
-		runInNewContext(
-			guard,
-			{
-				github: { event_name: event },
-				inputs: { proof_mode: mode },
-				/* `web-audit-verdict` is `<web-audit's guard> && always()`: selection
-				 *  is the question here, and `always()` never deselects a job. */
-				always: () => true,
-			},
-			{ timeout: 100 },
-		),
-	);
+	let script = compiledGuards.get(guard);
+	if (!script) {
+		script = new Script(guard);
+		compiledGuards.set(guard, script);
+	}
+	predicateContext.github = { event_name: event };
+	predicateContext.inputs = { proof_mode: mode };
+	return Boolean(script.runInContext(predicateContext));
 }
 const selected = (event: string, mode: string) =>
 	[...guards]
@@ -113,6 +118,9 @@ describe("core-audit-only dispatch isolation", () => {
 			/* The chrome proof's provenance gate: same guard as chrome-ios-proof. */
 			"chrome-ios-provenance",
 			"web-audit-verdict",
+			/* Pre-build of the x86_64 Release APK shared across the parallel Maestro
+			 * emulator shards: carries the exact same guard as maestro-android. */
+			"maestro-android-build",
 		];
 		expect([...guards.keys()].filter((name) => !later.includes(name))).toEqual(
 			Object.keys(legacy),
@@ -121,6 +129,10 @@ describe("core-audit-only dispatch isolation", () => {
 		/* The device legs' aggregate is selected exactly when the legs are. */
 		expect(guards.get("web-audit-verdict")).toBe(
 			`${legacy["web-audit"]} && always()`,
+		);
+		/* The shared Maestro APK pre-build selects identically to maestro-android. */
+		expect(guards.get("maestro-android-build")).toBe(
+			guards.get("maestro-android"),
 		);
 		for (const event of [
 			"push",
@@ -225,6 +237,7 @@ describe("core-audit-only dispatch isolation", () => {
 			"web-audit",
 			"web-audit-verdict",
 			"web-audit-core",
+			"maestro-android-build",
 			"maestro-android",
 		]);
 	});

@@ -53,7 +53,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
 	type Affordance,
 	type AffordanceOutcome,
@@ -762,6 +762,22 @@ export async function auditCell(
 	};
 }
 
+/** Companion NDJSON file written by `capture.ts --audit-probes` beside `manifest.json`. */
+export const AUDIT_PROBES_FILENAME = "audit-probes.ndjson";
+
+/** One cell's captured DOM + AX probe payload, written during `capture.ts --audit-probes`
+ *  so `audit.ts` can score the already-settled page without a duplicate Chrome re-drive. */
+export interface CapturedAuditProbe {
+	name: string;
+	geometry: AuditState;
+	ax: ReturnType<typeof flattenAxTree>;
+	openerOutcomes: AffordanceOutcome[];
+	insetsOverride: Awaited<ReturnType<typeof applySafeAreaInsets>>;
+	reading: ReDrivenReading | null;
+	requestedUrl: string;
+	frame: string | null;
+}
+
 export interface AuditOptions {
 	manifest: string;
 	out: string | undefined;
@@ -775,6 +791,12 @@ export interface AuditOptions {
 	quiet: boolean;
 	/** A Chrome profile directory to use; the default is a fresh temporary one. */
 	profile?: string | undefined;
+	/** Write unblinded measured rows here so mutation/subset checks can replay without relaunching Chrome. */
+	saveRows?: string | undefined;
+	/** Replay saved unblinded rows from an earlier real Chrome audit instead of relaunching Chrome. */
+	fromRows?: string | undefined;
+	/** Force a fresh Chrome re-drive even when the manifest carries captured audit probes. */
+	reDrive?: boolean | undefined;
 }
 
 /** Refused-audit: the exit code 2 path, thrown so the CLI and the API agree. */
@@ -932,7 +954,47 @@ export function blockUnpaintedFrame(
 	}));
 }
 
+/** Stable identity key matching a manifest record to a saved/probed cell. */
+function recordIdentity(record: {
+	name?: string;
+	screen: string;
+	state: string;
+	device: string;
+	theme: string;
+	scale: string;
+}): string {
+	return (
+		record.name ??
+		`${record.screen}__${record.state}__${record.device}__${record.theme}__${record.scale}`
+	);
+}
+
+/** Load companion NDJSON audit probes captured beside `manifest.json`, if present. */
+function loadCapturedProbes(
+	manifestPath: string,
+	meta: Record<string, unknown>,
+): Map<string, CapturedAuditProbe> | null {
+	const rel =
+		typeof meta.auditProbesFile === "string" && meta.auditProbesFile !== ""
+			? meta.auditProbesFile
+			: null;
+	if (rel === null) return null;
+	const fullPath = resolve(dirname(manifestPath), rel);
+	if (!existsSync(fullPath)) return null;
+	const probes = new Map<string, CapturedAuditProbe>();
+	for (const line of readFileSync(fullPath, "utf8").split("\n")) {
+		const trimmed = line.trim();
+		if (trimmed === "") continue;
+		const parsed = JSON.parse(trimmed) as CapturedAuditProbe;
+		if (typeof parsed.name === "string" && parsed.name !== "") {
+			probes.set(parsed.name, parsed);
+		}
+	}
+	return probes;
+}
+
 export async function runAudit(options: AuditOptions) {
+	blindUnmatched.clear();
 	/**
 	 * Every row as produced, before any blinding, so the specs can be judged once
 	 * the whole run is done.
@@ -943,6 +1005,13 @@ export async function runAudit(options: AuditOptions) {
 	 * Whether a rule exists is a property of the run, not of one cell.
 	 */
 	const unblinded: Array<{ check: string; measured?: string | null }> = [];
+	const unblindedExportRows: Array<
+		Record<string, string | null | undefined> & {
+			verdict: string;
+			check: string;
+			blockedKind?: string;
+		}
+	> = [];
 	const manifestPath = options.manifest;
 	const rawManifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
 	const manifest = asRecord(rawManifest);
@@ -1026,292 +1095,370 @@ export async function runAudit(options: AuditOptions) {
 		);
 	/** The mock relay, as the manifest recorded it: served through the proxy and pinned per cell. */
 	const relay = typeof meta.relay === "string" ? meta.relay : null;
-	const server = await serveDir(meta.buildDir, {
-		proxy: relay ?? undefined,
-	});
-	/*
-	 * THE SEED THE CAPTURE APPLIED, read from the manifest's own record of it and
-	 * resolved against THIS run's origin.
-	 *
-	 * Read rather than passed, and that is the fix rather than a convenience: the audit
-	 * re-drives cells a capture produced, so the parameters belong to the RECORD. A flag
-	 * would put the burden on every future caller to remember it — which is exactly how
-	 * the defect arrived. The capture seeded, the audit did not, and a run of relay-backed
-	 * cells measured the app's own fallback screen under the cells' names.
-	 */
 	const seedRecord = asSeed(meta.seed);
-	const seed = seedFor(seedRecord, server.url);
-	if (!options.quiet) {
-		console.log(
-			seed === null
-				? "audit: the manifest records no relay seed — re-driving the cells as captured"
-				: `audit: re-driving with the relay seed at ${seed.route}`,
-		);
-	}
-	const chrome = await launchChrome({ profile: options.profile });
 
-	const rows = [];
-	let index = 0;
-	try {
-		/*
-		 * EVERY CELL GETS ITS OWN TARGET, the same shape the capture uses and for the same
-		 * measured reason (`lib/page.ts` `freshPage`): the seeded re-drive holds a live relay
-		 * stream on the session screens, the streams accumulate across cells, and past a point
-		 * the next `Page.navigate` never commits. Reusing one target put the audit exactly
-		 * there — `CDP Page.navigate did not answer within 30000 ms`, an unhandled rejection
-		 * out of the cell loop, and no report written at all.
-		 */
-		let page: CdpPage | null = null;
-		for (const record of records) {
-			index += 1;
-			const fresh = await freshPage(chrome, page, options.cellTimeoutMs);
-			if (!fresh.ok) {
-				// A browser that has stopped answering cannot audit anything else. The run says so
-				// — one BLOCKED row per cell it did not reach — instead of dying with a stack
-				// trace and no report.
-				console.error(
-					`  ${fresh.reason} — the ${records.length - index + 1} cell(s) left are BLOCKED`,
-				);
-				for (const rest of records.slice(index - 1)) {
-					rows.push({
-						check: "RUN",
-						verdict: "BLOCKED",
-						blockedKind: "unmeasurable",
-						measured: null,
-						detail: fresh.reason,
-						screen: rest.screen,
-						state: rest.state,
-						device: rest.device,
-						theme: rest.theme,
-						scale: rest.scale,
-					});
-				}
-				break;
-			}
-			page = fresh.page;
-			// `freshPage` arms every page with the two enables and the pre-paint probe; the audit
-			// additionally reads the accessibility tree, so its own enable rides along here.
-			await page.send("Accessibility.enable");
-			// Per-cell bound, for the same reason the capture has one: the audit
-			// re-drives every cell in a browser, and a page that never settles would
-			// otherwise park the whole job. A cell that expires is reported as a
-			// BLOCKED row naming the bound, never as a silent skip.
-			const attempted = await withDeadline(
-				auditCell(page, record, {
-					origin: server.url,
-					settleMs: options.settleMs,
-					seed,
-					relay,
-					cellTimeoutMs: options.cellTimeoutMs,
-				}),
-				options.cellTimeoutMs,
-				`cell ${record.screen}/${record.state} on ${record.device}`,
-			);
-			if (!attempted.ok) {
-				rows.push({
-					check: "RUN",
-					verdict: "BLOCKED",
-					blockedKind: "unmeasurable",
-					measured: null,
-					detail: attempted.reason,
+	const rows: AuditReport["rows"] = [];
+	let resolvedSeedRoute: string | null = seedRecord?.route ?? null;
+
+	/** Evaluate one cell's extracted DOM+AX state through all rubric rules and blinding. */
+	const scoreCellState = (
+		record: AuditRecord,
+		state: AuditState & {
+			ax: ReturnType<typeof flattenAxTree>;
+			openerOutcomes: AffordanceOutcome[];
+			platform: string;
+			screen: string;
+			state: string;
+			device: string;
+			theme: string;
+			scale: string;
+			frame: string | null;
+			requestedUrl: string;
+			insetsOverride: Awaited<ReturnType<typeof applySafeAreaInsets>>;
+			reading: ReDrivenReading | null;
+		},
+	) => {
+		const mismatch = recordClaimedReadiness(record)
+			? reDriveMismatch({
 					screen: record.screen,
 					state: record.state,
-					device: record.device,
-					theme: record.theme,
-					scale: record.scale,
-				});
-				console.error(`  ${String(record.name)}: ${attempted.reason}`);
-				continue;
-			}
-			const state = attempted.value;
-			/*
-			 * DID THE RE-DRIVE REACH THE STATE THE RECORD NAMES?
-			 *
-			 * This is the invariant the whole re-drive needed and never had: the audit
-			 * renders a page and then reports what its checks measured THERE, so a page that
-			 * is not the cell (an unseeded app on its own welcome screen) contributed rows
-			 * under the cell's name. The capture already has the vocabulary — it refuses to
-			 * call a cell ready when the state marker is absent — and the same rule is applied
-			 * here to the re-driven page, against the route the RECORD itself rendered.
-			 *
-			 * A mismatch is its own outcome rather than a FAIL or a PASS: the rows describe a
-			 * screen the cell does not name, so there is no verdict to give. `state-not-reproduced`
-			 * is reported with the other gaps (BLOCKED, exit 3) so a wrong screen can never
-			 * contribute passing rows, and it names the cell on stderr so the run says which
-			 * re-drive disagreed rather than only counting rows.
-			 */
-			const mismatch = recordClaimedReadiness(record)
-				? reDriveMismatch({
-						screen: record.screen,
-						state: record.state,
-						askedPath: record.path,
-						root: SCREEN_ROOTS[record.screen],
-						reading: state.reading ?? null,
-					})
-				: null;
-			/*
-			 * A REPLAYED ACTION THAT DID NOT LAND IS A GAP OF ITS OWN.
-			 *
-			 * The outcomes were computed and then thrown away, on the argument that a
-			 * failed opener shows up as the state marker it never opened. That holds
-			 * for eight of this slice's nine opener cells and fails for the ninth:
-			 * `S16/create-filled`'s marker comes from its first action ALONE (opening
-			 * the sheet), so a `type` that stopped landing — a renamed field, a broken
-			 * value path — still re-drove to the declared state and contributed PASS
-			 * rows about a form nobody had filled in. Reading the outcomes the module
-			 * already returns is what makes the TYPING checkable on re-drive (review
-			 * round 1, R6), and it costs one line per action.
-			 */
-			/* `ok-after-scroll` is a replay that LANDED — the press happened, the way
-			 *  a reader makes it — so it is not this gap; the capture is where a declared
-			 *  no-scroll control is judged (`UNSCROLLED_CONTROLS`). What counts here is
-			 *  an action that could not be replayed at all. */
-			const openerGap =
-				(state.openerOutcomes ?? []).find((outcome) =>
-					outcomeFailed(outcome.result),
-				) ?? null;
-			const gap =
-				mismatch ??
-				(openerGap === null
-					? null
-					: `${describeAffordance(openerGap.action)} reported '${openerGap.result}' when the capture's record applied it`);
-			if (mismatch !== null) {
-				console.error(
-					`  ${String(record.name)}: the re-drive did not reach the state this record names — ${mismatch}`,
-				);
-			} else if (gap !== null) {
-				console.error(
-					`  ${String(record.name)}: the re-drive could not replay an action the capture applied — ${gap}`,
-				);
-			}
-			// A cell whose declared state was never reached is not measurable, and its
-			// rows are BLOCKED rather than PASS/FAIL: the harness re-drives the same URL,
-			// so it renders the same fallback screen, and a check that "passed" there is
-			// a reading about the fallback screen wearing the state's name. The capture
-			// harness already fails these cells by name; this is the audit saying the
-			// same thing about its own rows.
-			// `unreadyCells` is a TOP-LEVEL manifest key, not a `meta` field.
-			const notMeasurable = manifest.unreadyCells;
-			const cellWasUnready =
-				Array.isArray(notMeasurable) && notMeasurable.includes(record.name);
-			// A DECLARED SKIP is a third outcome, and it has to be its own: the cell's
-			// state is a named, owned dependency (a ticket, or an API the harness cannot
-			// serve) rather than a failure, so its rows are BLOCKED with an owner and do
-			// NOT count as a measurement gap. Counting them as gaps made every run of a
-			// matrix that legitimately spans unlanded work exit 3, which is "we could not
-			// tell" applied to a question nobody asked. The capture harness only marks a
-			// cell this way while the app declares no marker for its state, so a marker
-			// that stopped rendering is still a gap and still exits 3.
-			const skipCells = manifest.declaredSkipCells;
-			const cellWasSkipped =
-				Array.isArray(skipCells) && skipCells.includes(record.name);
-			const skipOwner = Array.isArray(manifest.declaredSkips)
-				? (manifest.declaredSkips.find(
-						// The manifest's `declaredSkips` entries are keyed by the CELL
-						// (`screen/state` — how `capture.ts` writes them), never by the record's
-						// own frame stem (`S4__loading__iphone-se__dark__100`). Matching the
-						// stem made every lookup miss, so every declared skip printed its
-						// fallback — "no owner named" — while the manifest named an owner for
-						// all of them.
-						(entry) => asRecord(entry)?.cell === recordCell(record),
-					) as Record<string, unknown> | undefined)
-				: undefined;
-			const produced = runChecks(state, {
-				floors,
-				semantic: { ...semantic },
-				checks,
-				// The scale dimension is judged PER CELL by the capture harness, and the
-				// run-level flag is only a fallback for a manifest written before that
-				// existed. A cell whose own pair was inert must not be told it has a live
-				// dimension because some other screen's was.
-				scaleIsLive: record.scaleLive ?? meta.textScaleLive === true,
-				// The palette's absence is a *failed check*, not a silent skip: with no
-				// colours to match, a colour-only status node cannot be found, and a
-				// PASS there is a reading the instrument did not earn.
-				paletteMissingReason: palette.loaded
-					? null
-					: `${palette.reason ?? "no palette"}`,
-			});
-			// The blinding hook, applied at the moment a row is produced.
-			//
-			// This exists so the canary's own coverage can be attacked: `verify.ts`
-			// blinds one rule at a time and requires the canary to fail, which is the
-			// only way to prove a sub-rule is actually asserted. A blinded row is
-			// rewritten to PASS and says so, and a blinded run is never evidence —
-			// but a hook that silently did nothing would make the self-test vacuous,
-			// so an unmatched spec is reported rather than ignored.
-			const measured = cellWasSkipped
+					askedPath: record.path,
+					root: SCREEN_ROOTS[record.screen],
+					reading: state.reading ?? null,
+				})
+			: null;
+		const openerGap =
+			(state.openerOutcomes ?? []).find((outcome) =>
+				outcomeFailed(outcome.result),
+			) ?? null;
+		const gap =
+			mismatch ??
+			(openerGap === null
+				? null
+				: `${describeAffordance(openerGap.action)} reported '${openerGap.result}' when the capture's record applied it`);
+		if (mismatch !== null) {
+			console.error(
+				`  ${String(record.name)}: the re-drive did not reach the state this record names — ${mismatch}`,
+			);
+		} else if (gap !== null) {
+			console.error(
+				`  ${String(record.name)}: the re-drive could not replay an action the capture applied — ${gap}`,
+			);
+		}
+		const notMeasurable = manifest.unreadyCells;
+		const cellWasUnready =
+			Array.isArray(notMeasurable) && notMeasurable.includes(record.name);
+		const skipCells = manifest.declaredSkipCells;
+		const cellWasSkipped =
+			Array.isArray(skipCells) && skipCells.includes(record.name);
+		const skipOwner = Array.isArray(manifest.declaredSkips)
+			? (manifest.declaredSkips.find(
+					(entry) => asRecord(entry)?.cell === recordCell(record),
+				) as Record<string, unknown> | undefined)
+			: undefined;
+		const produced = runChecks(state, {
+			floors,
+			semantic: { ...semantic },
+			checks,
+			scaleIsLive: record.scaleLive ?? meta.textScaleLive === true,
+			paletteMissingReason: palette.loaded
+				? null
+				: `${palette.reason ?? "no palette"}`,
+		});
+		const measured = cellWasSkipped
+			? produced.map((row) => ({
+					...row,
+					verdict: "BLOCKED" as const,
+					blockedKind: "declared-skip" as const,
+					detail:
+						`${row.detail ?? ""} — this cell's state is a DECLARED SKIP: ` +
+						`${String(skipOwner?.owner ?? DECLARED_SKIP_NO_OWNER)}. Its frame is not evidence for ` +
+						`the state it declares, and its absence is not a measurement gap`,
+				}))
+			: cellWasUnready
 				? produced.map((row) => ({
 						...row,
 						verdict: "BLOCKED" as const,
-						blockedKind: "declared-skip" as const,
+						blockedKind: "state-not-reached" as const,
 						detail:
-							`${row.detail ?? ""} — this cell's state is a DECLARED SKIP: ` +
-							`${String(skipOwner?.owner ?? DECLARED_SKIP_NO_OWNER)}. Its frame is not evidence for ` +
-							`the state it declares, and its absence is not a measurement gap`,
+							`${row.detail ?? ""} — this cell did not reach the state it declares in the ` +
+							"capture run, so the row describes the fallback screen",
 					}))
-				: cellWasUnready
+				: gap !== null
 					? produced.map((row) => ({
 							...row,
 							verdict: "BLOCKED" as const,
-							blockedKind: "state-not-reached" as const,
+							blockedKind: "state-not-reproduced" as const,
 							detail:
-								`${row.detail ?? ""} — this cell did not reach the state it declares in the ` +
-								"capture run, so the row describes the fallback screen",
+								`${row.detail ?? ""} — the capture's record for this cell WAS ready and the ` +
+								`re-drive does not reach the state it names, so the row describes another screen: ${gap}`,
 						}))
-					: gap !== null
-						? produced.map((row) => ({
-								...row,
-								verdict: "BLOCKED" as const,
-								blockedKind: "state-not-reproduced" as const,
-								detail:
-									`${row.detail ?? ""} — the capture's record for this cell WAS ready and the ` +
-									`re-drive does not reach the state it names, so the row describes another screen: ${gap}`,
-							}))
-						: blockUnpaintedFrame(produced, state);
-			const blinded = measured.map((row) => {
-				const spec = options.blind.find((candidate) =>
-					matchesBlind(row, [candidate]),
-				);
-				// The measurement is LEFT ALONE and the reason is a field of its own:
-				// rewriting `measured` destroyed the number the row exists to report,
-				// which is the one thing a blind must not do.
-				return spec === undefined
-					? row
-					: { ...row, verdict: "PASS" as const, blind: spec };
+					: blockUnpaintedFrame(produced, state);
+		const identity = recordIdentity(record);
+		for (const row of measured) {
+			unblinded.push(row);
+			unblindedExportRows.push({
+				...row,
+				recordName: identity,
+				screen: record.screen,
+				screenLabel: record.screenLabel,
+				state: record.state,
+				device: record.device,
+				theme: record.theme,
+				scale: record.scale,
+				frame: state.frame,
+				url: state.requestedUrl,
 			});
-			for (const row of measured) unblinded.push(row);
-			for (const row of blinded) {
-				rows.push({
-					...row,
+		}
+		const blinded = measured.map((row) => {
+			const spec = options.blind.find((candidate) =>
+				matchesBlind(row, [candidate]),
+			);
+			return spec === undefined
+				? row
+				: { ...row, verdict: "PASS" as const, blind: spec };
+		});
+		for (const row of blinded) {
+			rows.push({
+				...row,
+				screen: record.screen,
+				screenLabel: record.screenLabel,
+				state: record.state,
+				device: record.device,
+				theme: record.theme,
+				scale: record.scale,
+				frame: state.frame,
+				url: state.requestedUrl,
+			});
+		}
+	};
+
+	if (options.fromRows) {
+		if (!existsSync(options.fromRows)) {
+			throw new AuditRefused(
+				`--from-rows file does not exist: ${options.fromRows}`,
+			);
+		}
+		const savedRaw: unknown = JSON.parse(
+			readFileSync(options.fromRows, "utf8"),
+		);
+		const saved = asRecord(savedRaw);
+		const savedRows = Array.isArray(saved?.rows)
+			? (saved.rows as AuditReport["rows"])
+			: null;
+		if (savedRows === null || savedRows.length === 0) {
+			throw new AuditRefused(
+				`--from-rows ${options.fromRows} carries no saved rows to replay`,
+			);
+		}
+		const byIdentity = new Map<string, AuditReport["rows"]>();
+		for (const row of savedRows) {
+			const key =
+				typeof row.recordName === "string" && row.recordName !== ""
+					? row.recordName
+					: `${String(row.screen ?? "")}__${String(row.state ?? "")}__${String(row.device ?? "")}__${String(row.theme ?? "")}__${String(row.scale ?? "")}`;
+			const bucket = byIdentity.get(key) ?? [];
+			bucket.push(row);
+			byIdentity.set(key, bucket);
+		}
+		const requestedChecks = new Set(checks);
+		for (const record of records) {
+			const key = recordIdentity(record);
+			const matched = byIdentity.get(key);
+			if (!matched || matched.length === 0) {
+				throw new AuditRefused(
+					`--from-rows ${options.fromRows} has no saved rows for manifest record '${key}'`,
+				);
+			}
+			for (const savedRow of matched) {
+				if (!requestedChecks.has(savedRow.check) && savedRow.check !== "RUN") {
+					continue;
+				}
+				const baseRow = { ...savedRow };
+				delete baseRow.recordName;
+				delete baseRow.blind;
+				unblinded.push(baseRow);
+				unblindedExportRows.push({ ...baseRow, recordName: key });
+				const spec = options.blind.find((candidate) =>
+					matchesBlind(baseRow, [candidate]),
+				);
+				rows.push(
+					spec === undefined
+						? baseRow
+						: { ...baseRow, verdict: "PASS", blind: spec },
+				);
+			}
+		}
+		if (!options.quiet) {
+			console.log(
+				`audit: replayed ${rows.length} row(s) across ${records.length} cell(s) from ${options.fromRows}`,
+			);
+		}
+	} else {
+		const capturedProbes = options.reDrive
+			? null
+			: loadCapturedProbes(manifestPath, meta);
+		const needsBrowser =
+			capturedProbes === null ||
+			records.some((record) => !capturedProbes.has(recordIdentity(record)));
+
+		if (!needsBrowser && capturedProbes !== null) {
+			if (!options.quiet) {
+				console.log(
+					`audit: scoring ${records.length} cell(s) from captured in-page probes (${String(meta.auditProbesFile)})`,
+				);
+			}
+			let index = 0;
+			for (const record of records) {
+				index += 1;
+				const probe = capturedProbes.get(recordIdentity(record));
+				if (!probe) continue;
+				scoreCellState(record, {
+					...probe.geometry,
+					ax: probe.ax,
+					openerOutcomes: probe.openerOutcomes ?? [],
+					platform: record.device?.startsWith("android") ? "android" : "ios",
 					screen: record.screen,
-					screenLabel: record.screenLabel,
 					state: record.state,
 					device: record.device,
 					theme: record.theme,
 					scale: record.scale,
-					frame: state.frame,
-					url: state.requestedUrl,
+					frame:
+						probe.frame ??
+						record.frames?.find((f) => !/-f0\.png$|-f250\.png$/.test(f.file))
+							?.file ??
+						record.frames?.[0]?.file ??
+						null,
+					requestedUrl: probe.requestedUrl,
+					insetsOverride: probe.insetsOverride,
+					reading: probe.reading,
 				});
+				if (!options.quiet && index % 50 === 0) {
+					console.log(`  ${index}/${records.length} cells audited`);
+				}
 			}
-			if (!options.quiet && index % 10 === 0) {
-				console.log(`  ${index}/${records.length} cells audited`);
+		} else {
+			const server = await serveDir(meta.buildDir, {
+				proxy: relay ?? undefined,
+			});
+			const seed = seedFor(seedRecord, server.url);
+			resolvedSeedRoute = seed?.route ?? null;
+			if (!options.quiet) {
+				console.log(
+					seed === null
+						? "audit: the manifest records no relay seed — re-driving the cells as captured"
+						: `audit: re-driving with the relay seed at ${seed.route}`,
+				);
+			}
+			const chrome = await launchChrome({ profile: options.profile });
+
+			let index = 0;
+			try {
+				let page: CdpPage | null = null;
+				for (const record of records) {
+					index += 1;
+					const existingProbe = capturedProbes?.get(recordIdentity(record));
+					if (existingProbe) {
+						scoreCellState(record, {
+							...existingProbe.geometry,
+							ax: existingProbe.ax,
+							openerOutcomes: existingProbe.openerOutcomes ?? [],
+							platform: record.device?.startsWith("android")
+								? "android"
+								: "ios",
+							screen: record.screen,
+							state: record.state,
+							device: record.device,
+							theme: record.theme,
+							scale: record.scale,
+							frame:
+								existingProbe.frame ??
+								record.frames?.find(
+									(f) => !/-f0\.png$|-f250\.png$/.test(f.file),
+								)?.file ??
+								record.frames?.[0]?.file ??
+								null,
+							requestedUrl: existingProbe.requestedUrl,
+							insetsOverride: existingProbe.insetsOverride,
+							reading: existingProbe.reading,
+						});
+						continue;
+					}
+					const fresh = await freshPage(chrome, page, options.cellTimeoutMs);
+					if (!fresh.ok) {
+						console.error(
+							`  ${fresh.reason} — the ${records.length - index + 1} cell(s) left are BLOCKED`,
+						);
+						for (const rest of records.slice(index - 1)) {
+							rows.push({
+								check: "RUN",
+								verdict: "BLOCKED",
+								blockedKind: "unmeasurable",
+								measured: null,
+								detail: fresh.reason,
+								screen: rest.screen,
+								state: rest.state,
+								device: rest.device,
+								theme: rest.theme,
+								scale: rest.scale,
+							});
+						}
+						break;
+					}
+					page = fresh.page;
+					await page.send("Accessibility.enable");
+					const attempted = await withDeadline(
+						auditCell(page, record, {
+							origin: server.url,
+							settleMs: options.settleMs,
+							seed,
+							relay,
+							cellTimeoutMs: options.cellTimeoutMs,
+						}),
+						options.cellTimeoutMs,
+						`cell ${record.screen}/${record.state} on ${record.device}`,
+					);
+					if (!attempted.ok) {
+						rows.push({
+							check: "RUN",
+							verdict: "BLOCKED",
+							blockedKind: "unmeasurable",
+							measured: null,
+							detail: attempted.reason,
+							screen: record.screen,
+							state: record.state,
+							device: record.device,
+							theme: record.theme,
+							scale: record.scale,
+						});
+						console.error(`  ${String(record.name)}: ${attempted.reason}`);
+						continue;
+					}
+					scoreCellState(record, attempted.value);
+					if (!options.quiet && index % 10 === 0) {
+						console.log(`  ${index}/${records.length} cells audited`);
+					}
+				}
+			} finally {
+				const reaped = await chrome.close();
+				await server.close();
+				if (relay) await releaseScenarioClaim(relay);
+				if (reaped.survivors !== 0) {
+					console.error(
+						`WARNING: ${reaped.survivors} Chrome process(es) survived the sweep of ${reaped.profile}. ` +
+							"A leaked browser keeps retrying the keychain on the operator's screen.",
+					);
+				}
 			}
 		}
-	} finally {
-		const reaped = await chrome.close();
-		await server.close();
-		/* The relay keeps one world, so a claim left behind would refuse the next rig
-		 *  in this shell (round 3, Q7). Best-effort: a teardown never fails a run, and
-		 *  `relay` is the one the manifest names (the audit spawns its own when it does
-		 *  not name one, and that one dies with this process). */
-		if (relay) await releaseScenarioClaim(relay);
-		if (reaped.survivors !== 0) {
-			console.error(
-				`WARNING: ${reaped.survivors} Chrome process(es) survived the sweep of ${reaped.profile}. ` +
-					"A leaked browser keeps retrying the keychain on the operator's screen.",
-			);
-		}
+	}
+
+	if (options.saveRows) {
+		mkdirSync(dirname(options.saveRows), { recursive: true });
+		writeFileSync(
+			options.saveRows,
+			`${JSON.stringify({ rows: unblindedExportRows }, null, 2)}\n`,
+		);
 	}
 
 	const summary = new Map<
@@ -1403,7 +1550,7 @@ export async function runAudit(options: AuditOptions) {
 		 */
 		reDrive: {
 			recorded: seedRecord?.applied === true,
-			route: seed?.route ?? null,
+			route: resolvedSeedRoute,
 		},
 		coverage: COVERAGE,
 		rows,
@@ -1667,6 +1814,9 @@ if (isMain) {
 				"  --blind <rule>      silence one rule (U-04, U-05-top, U-07-x). A mutation",
 				"                      self-test hook for the canary's own coverage; a blinded",
 				"                      run is not evidence, and a spec that matches no row fails.",
+				"  --save-rows <path>  save unblinded measured rows for mutation/subset replay",
+				"  --from-rows <path>  replay saved unblinded rows without launching Chrome",
+				"  --re-drive          force fresh Chrome re-drive even if manifest carries captured probes",
 				"  --quiet             no progress lines",
 				"",
 				"exit: 0 all clear · 1 FAIL · 2 refused to run · 3 no FAIL but a check could not measure",
@@ -1686,6 +1836,9 @@ if (isMain) {
 			blind: csv(flags, "blind"),
 			quiet: bool(flags, "quiet"),
 			profile: str(flags, "profile", undefined),
+			saveRows: str(flags, "save-rows", undefined),
+			fromRows: str(flags, "from-rows", undefined),
+			reDrive: bool(flags, "re-drive"),
 		});
 	} catch (error) {
 		if (error instanceof AuditRefused) {
