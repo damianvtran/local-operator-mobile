@@ -281,6 +281,17 @@ jobs:
         # intact (never used on signed IPA / release builds).
         run: |
           set -euo pipefail
+          udid="${{ steps.simulator.outputs.udid }}"
+          booted=0
+          # Overlap simulator boot with the final single-threaded app-packaging /
+          # JS-bundling phase (~90 s before BUILD SUCCEEDED): once Pods finishes
+          # linking (`Libtool ...libPods-LocalOperator.a`) or RN JS bundling starts
+          # (`PhaseScriptExecution Bundle`), heavy C++/Swift compilation is done
+          # and 2 of 3 macOS runner vCPUs are idle. Booting before `xcodebuild -list`
+          # starved Xcode and regressed scheme resolution 29x, so we trigger only
+          # here, once, with stdio redirected so the background child never holds
+          # the pipeline open and `pipefail` still propagates any non-zero exit.
+          boot_re='Libtool .*libPods-LocalOperator\.a|PhaseScriptExecution Bundle'
           xcodebuild \
             -workspace "${{ steps.project.outputs.workspace }}" \
             -scheme "${{ steps.project.outputs.scheme }}" \
@@ -299,7 +310,14 @@ jobs:
             CLANG_ENABLE_EXPLICIT_MODULES=YES \
             SWIFT_ENABLE_PREFIX_MAPPING=YES \
             CLANG_ENABLE_PREFIX_MAPPING=YES \
-            build
+            build 2>&1 | while IFS= read -r line || [ -n "$line" ]; do
+              printf '%s\n' "$line"
+              if [ "$booted" -eq 0 ] && [ -n "$udid" ] && [[ "$line" =~ $boot_re ]]; then
+                booted=1
+                echo "::notice::Starting iOS simulator boot ($udid) in parallel with JS bundling"
+                (xcrun simctl boot "$udid" </dev/null >/dev/null 2>&1 &)
+              fi
+            done
 
       - name: Bound Xcode CAS cache size before save
         if: github.ref == 'refs/heads/main' && steps.ios-cache.outputs.cache-hit != 'true'

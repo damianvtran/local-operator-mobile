@@ -268,10 +268,17 @@ jobs:
         run: |
           set -euo pipefail
           command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
+          # Gradle downloads and unpacks NDK 27.1.12297006 fresh on each runner,
+          # giving clang++ a new mtime every run. Hashing compiler content instead
+          # of mtime (`CCACHE_COMPILERCHECK=content`) plus `CCACHE_NOHASHDIR=true`
+          # avoids 0% hit rates while keeping direct mode + automatic preprocessed
+          # fallback intact.
           {
             echo "CCACHE_DIR=$HOME/.cache/ccache"
             echo "CCACHE_MAXSIZE=512M"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_NOHASHDIR=true"
             echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
             echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
             echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
@@ -306,9 +313,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-arm64-v8a-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-arm64-v8a-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
           restore-keys: |
-            android-ccache-arm64-v8a-
+            android-ccache-v2-arm64-v8a-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -346,6 +353,7 @@ jobs:
           # paying a second cold JVM startup (~90 s), and target arm64-v8a only on
           # the debug CI build (4x less C++/CMake work; the two instrumentation
           # test modules are pure Kotlin and remain ABI-independent).
+          ccache -z || true
           ./gradlew assembleDebug :lop-notification-sound:assembleDebugAndroidTest :lop-team-bridge-push:assembleDebugAndroidTest :app:processReleaseMainManifest --init-script "$RUNNER_TEMP/ccache.init.gradle" --build-cache -PreactNativeArchitectures=arm64-v8a --no-daemon
           ccache -s || true
 
@@ -354,7 +362,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-arm64-v8a-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-arm64-v8a-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
 
       - name: Bind the sound test artifact to the checked-out source
         run: git rev-parse HEAD > modules/lop-notification-sound/android/build/outputs/apk/androidTest/debug/source-sha.txt
@@ -560,10 +568,17 @@ jobs:
         run: |
           set -euo pipefail
           command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
+          # Gradle downloads and unpacks NDK 27.1.12297006 fresh on each runner,
+          # giving clang++ a new mtime every run. Hashing compiler content instead
+          # of mtime (`CCACHE_COMPILERCHECK=content`) plus `CCACHE_NOHASHDIR=true`
+          # avoids 0% hit rates while keeping direct mode + automatic preprocessed
+          # fallback intact.
           {
             echo "CCACHE_DIR=$HOME/.cache/ccache"
             echo "CCACHE_MAXSIZE=512M"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_NOHASHDIR=true"
             echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
             echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
             echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
@@ -597,10 +612,10 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
           restore-keys: |
-            android-ccache-arm-
-            android-ccache-arm64-v8a-
+            android-ccache-v2-arm-
+            android-ccache-v2-arm64-v8a-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -662,6 +677,7 @@ jobs:
           LO_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
+          ccache -z || true
           ./gradlew bundleRelease assembleRelease --init-script "$RUNNER_TEMP/ccache.init.gradle" --build-cache -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
           ccache -s || true
 

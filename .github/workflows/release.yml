@@ -325,6 +325,8 @@ jobs:
             echo "CCACHE_DIR=$HOME/.cache/ccache"
             echo "CCACHE_MAXSIZE=512M"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_NOHASHDIR=true"
             echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
             echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
             echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
@@ -358,10 +360,10 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
           restore-keys: |
-            android-ccache-arm-
-            android-ccache-arm64-v8a-
+            android-ccache-v2-arm-
+            android-ccache-v2-arm64-v8a-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -415,6 +417,7 @@ jobs:
         run: |
           set -euo pipefail
           cd android
+          ccache -z || true
           ./gradlew bundleRelease assembleRelease --init-script "$RUNNER_TEMP/ccache.init.gradle" --build-cache -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
           ccache -s || true
 
