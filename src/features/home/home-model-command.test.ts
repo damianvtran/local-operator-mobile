@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { RelayEndpoints, RelayHttpClient } from "@/relay";
 import { homeSendDisabled, routeHomeModel } from "./home-model-command";
 
+// A Cloud flight blocks the whole primary. Once idle, the held queue still
+// permits only bare /model, with the same connectivity and image guards.
 const HOME_PRIMARY_RULE =
-	/disabled: homeSendDisabled\(\{\s*unconfirmed,\s*heldQueue,\s*draft,\s*imageCount: images\.length,\s*connected: connected && !authBlocked && !offline,\s*canCloudStart,\s*\}\),/;
+	/disabled:\s*cloudStarting\s*\|\|\s*homeSendDisabled\(\{\s*unconfirmed,\s*heldQueue,\s*draft,\s*imageCount: images\.length,\s*connected: connected && !authBlocked && !offline,\s*canCloudStart,\s*\}\),/;
 const MODEL_BEFORE_START =
-	/if \(modelSwitch\.send\(images\.length > 0\)\) return;[\s\S]*?startup\.send\(/;
+	/if \(\s*cloudStarting\s*\|\|\s*cloudFlight\.current\s*\|\|\s*activeScope\.current !== sendScope\s*\)\s*return;\s*if \(modelSwitch\.send\(images\.length > 0\)\) return;[\s\S]*?startup\.send\(/;
 
 const fixture = (text: string, sessionId: string | null = null) => {
 	const events: string[] = [];
