@@ -27,6 +27,10 @@ import {
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
 import {
+	ArcticCrest,
+	ChatBackground,
+} from "@/features/chat-background/background";
+import {
 	cloudSlot,
 	deliveryFor,
 } from "@/features/cloud-session/cloud-delivery";
@@ -2415,6 +2419,13 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 
 				<DrawerSwipeClaim>
 					<Composer
+						crest={
+							<ArcticCrest
+								target="chat"
+								focused={focused}
+								paused={drawer.visible}
+							/>
+						}
 						compaction={composerCompaction}
 						glass={chromeGlass}
 						onLayout={(event) =>
@@ -2694,6 +2705,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 			 *  are a row in the ⋮ menu now (`onTags` above), and stay on the
 			 *  sidebar rows; no `headerDetail` is passed. */
 		>
+			<ChatBackground target="chat" focused={focused} paused={drawer.visible} />
 			<SessionStateMarkers facts={stateFacts} />
 			<HealthAnnouncer health={health} />
 			{/* The find states, asserted by the capture cells that declare them

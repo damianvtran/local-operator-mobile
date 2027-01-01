@@ -69,6 +69,7 @@ import { LARGE_TEXT_SCALE } from "@/ui/text-scale";
 import { TEXT_SCALE_OPTIONS, useTextScale } from "@/ui/text-scale-provider";
 import { AccountCard } from "./account-card";
 import { AccountRoutingSection } from "./account-routing-section";
+import { BackgroundRow } from "./background-row";
 import { type CopyFeedback, createCopyFeedback } from "./copy-feedback";
 import { GuardSection } from "./guard-section";
 import { LocationSettingsSection } from "./location-settings-section";
@@ -586,6 +587,7 @@ export default function Settings() {
 						/>
 					</View>
 					<ThemeRow />
+					<BackgroundRow />
 					<View className="gap-2">
 						<Text aria-hidden className="text-label text-ink-muted">
 							{t("mobile.settings.text_size.label")}

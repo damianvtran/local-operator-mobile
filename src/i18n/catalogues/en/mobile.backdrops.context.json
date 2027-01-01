@@ -37,7 +37,7 @@
 	},
 	"mobile.backdrops.stars": {
 		"role": "button",
-		"note": "Animated star field."
+		"note": "Background option: a drifting field of stars."
 	},
 	"mobile.backdrops.snow": {
 		"role": "button",
@@ -45,7 +45,7 @@
 	},
 	"mobile.backdrops.leaves": {
 		"role": "button",
-		"note": "Tumbling leaves."
+		"note": "Background option: autumn leaves falling across the screen."
 	},
 	"mobile.backdrops.contours": {
 		"role": "button",

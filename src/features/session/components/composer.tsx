@@ -475,6 +475,8 @@ export type ComposerProps = ComposerMode & {
 	 *  every target are identical in both branches, and attach/send stay opaque
 	 *  so their ink ratios never depend on what scrolls behind the glass. */
 	glass?: boolean;
+	/** Decoration is outside the clipped shell and never takes layout space. */
+	crest?: ReactElement;
 	/** The two chips, each in one of its three states — value, unavailable, or
 	 *  loading while a projection is still expected. The decision lives in
 	 *  `chip-labels.ts` rather than here, because "loading" and "unavailable" look
@@ -840,6 +842,7 @@ export const Composer = ({
 	costLabel = null,
 	bottomInset,
 	glass = false,
+	crest,
 	modelChip,
 	effortChip,
 	onOpenRunSettings,
@@ -3523,6 +3526,7 @@ export const Composer = ({
 			testID={testID}
 		>
 			{compactSingle ? compactReceipt : null}
+			{crest}
 			<Animated.View
 				style={[
 					{
