@@ -1,8 +1,8 @@
 ---
-version: 0.3.19
+version: 0.3.20
 ---
 
-You can now answer questions from Radient Cloud on your phone when the request supports mobile replies. Sending an answer doesn’t give the agent permission to act.
+Give your chats an animated background, like drifting stars or falling snow, or use your own photo, GIF or video.
 
-- Cloud requests show whether your reply was delivered or you need to refresh to check its status.
-- Fixed a bug that could prompt you to pair your phone again when approving a location request.
+- Choose separate backgrounds for new and active chats and adjust how visible they are.
+- When you send your first message, one background fades smoothly into the next.
