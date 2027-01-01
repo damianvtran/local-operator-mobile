@@ -4,7 +4,7 @@
  * Account-scoped by construction: cloud sessions belong to the signed-in Radient
  * account, never to the computer the phone happens to hold a relay route for.
  * Every request presents the Radient OAuth access token (`aud=lop`) supplied by
- * the connection layer, refreshes ONCE on a `401` through that same layer (so
+ * the connection layer, refreshes ONCE on a `401` (except requests_v1) through that same layer (so
  * rotating refresh handles stay single-flight and persist in SecureStore), and
  * never logs tokens, request bodies, or raw server error prose.
  *
@@ -13,6 +13,7 @@
  */
 
 import { z } from "zod";
+import { cloudRequestApi, parseRequestJson } from "./cloud-requests";
 
 export const RADIENT_CLOUD_ORIGIN = "https://api.radienthq.com";
 export const RADIENT_CLOUD_PATH = "/v1/remote-compute/cloud";
@@ -583,6 +584,8 @@ export interface XhrLike {
 }
 
 export interface CloudClientDeps {
+	/** Required for requests_v1. Other Cloud clients (e.g. the outbox) cannot dispatch decisions. */
+	ownsRequestGrant?: () => boolean;
 	accessToken: (options?: { force?: boolean }) => Promise<string | null>;
 	fetchImpl?: typeof globalThis.fetch;
 	baseUrl?: string;
@@ -1099,6 +1102,9 @@ export function createCloudClient(deps: CloudClientDeps) {
 		path: string,
 		options: {
 			body?: unknown;
+			/** Request decisions have bare receipts and are never replayable. */
+			cloudRequest?: true;
+			currentOffer?: () => boolean;
 			query?: Record<string, string | number | boolean | undefined>;
 			headers?: Record<string, string>;
 			signal?: AbortSignal;
@@ -1107,7 +1113,17 @@ export function createCloudClient(deps: CloudClientDeps) {
 		const url = `${base}${RADIENT_CLOUD_PATH}${path}${queryString(options.query)}`;
 		assertAllowedCloudUrl(url, deps);
 
+		let receipt: unknown;
 		const once = async (token: string): Promise<Response> => {
+			if (options.cloudRequest && !deps.ownsRequestGrant?.())
+				throw new CloudError({ kind: "sign_in", status: 401 });
+			// Token acquisition may outlive a capability, a single offer or Stop.
+			if (
+				options.cloudRequest &&
+				(options.signal?.aborted ||
+					(method === "POST" && !options.currentOffer?.()))
+			)
+				throw new CloudError({ kind: "transport" });
 			const fetchImpl = deps.fetchImpl ?? globalThis.fetch?.bind(globalThis);
 			if (!fetchImpl) throw new CloudError({ kind: "transport" });
 			const controller = new AbortController();
@@ -1128,20 +1144,49 @@ export function createCloudClient(deps: CloudClientDeps) {
 						...(options.body !== undefined
 							? { "content-type": "application/json" }
 							: {}),
+						...(options.cloudRequest ? { "cache-control": "no-store" } : {}),
 						...(options.headers ?? {}),
 					},
 					...(options.body !== undefined
 						? { body: JSON.stringify(options.body) }
 						: {}),
 					credentials: "omit",
-					redirect: "manual",
+					redirect: options.cloudRequest ? "error" : "manual",
+					...(options.cloudRequest ? { cache: "no-store" as const } : {}),
 					signal: controller.signal,
 				});
-				if (isRedirectResponse(response)) {
+				if (
+					isRedirectResponse(response) ||
+					(options.cloudRequest &&
+						(response.redirected || (response.url && response.url !== url)))
+				) {
 					throw new CloudError({
 						kind: "transport",
 						status: response.status || null,
 					});
+				}
+				// Keep the abort + deadline through the receipt body, not just headers.
+				if (options.cloudRequest && !response.ok)
+					throw new CloudError({
+						kind: cloudErrorKind(response.status, null),
+						status: response.status,
+					});
+				if (options.cloudRequest && response.ok) {
+					const data = await response.arrayBuffer();
+					if (!deps.ownsRequestGrant?.())
+						throw new CloudError({ kind: "sign_in", status: 401 });
+					if (controller.signal.aborted)
+						throw new CloudError({ kind: "transport" });
+					try {
+						receipt = parseRequestJson(
+							new TextDecoder("utf-8", { fatal: true }).decode(data),
+						);
+					} catch {
+						throw new CloudError({
+							kind: "malformed",
+							status: response.status,
+						});
+					}
 				}
 				return response;
 			} catch (fetchCause) {
@@ -1168,7 +1213,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 			if (isCloudError(cause)) throw cause;
 			throw new CloudError({ kind: "transport", status: 0 });
 		}
-		if (response.status === 401) {
+		if (!options.cloudRequest && response.status === 401) {
 			// ONE refresh after a 401; a second 401 is sign-in state, never a loop.
 			const fresh = await deps.accessToken({ force: true });
 			if (!fresh) throw new CloudError({ kind: "sign_in", status: 401 });
@@ -1177,6 +1222,8 @@ export function createCloudClient(deps: CloudClientDeps) {
 		if (response.status < 200 || response.status >= 300) {
 			throw await errorFromResponse(response);
 		}
+		if (options.cloudRequest)
+			return { result: receipt, status: response.status };
 		if (response.status === 204)
 			return { result: null, status: response.status };
 		let body: unknown;
@@ -1189,6 +1236,7 @@ export function createCloudClient(deps: CloudClientDeps) {
 	}
 
 	return {
+		requests: cloudRequestApi(request),
 		capacity: async (
 			options: { signal?: AbortSignal } = {},
 		): Promise<CloudCapacity> => {

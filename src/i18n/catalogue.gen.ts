@@ -201,6 +201,27 @@ export type CatalogueKey =
 	| "mobile.chrome.home.saved_draft"
 	| "mobile.chrome.home.sign_in"
 	| "mobile.chrome.new_chat"
+	| "mobile.cloud_requests.accepted"
+	| "mobile.cloud_requests.approval"
+	| "mobile.cloud_requests.bridge"
+	| "mobile.cloud_requests.cost"
+	| "mobile.cloud_requests.delivered"
+	| "mobile.cloud_requests.denied"
+	| "mobile.cloud_requests.deny"
+	| "mobile.cloud_requests.load"
+	| "mobile.cloud_requests.origin"
+	| "mobile.cloud_requests.partial"
+	| "mobile.cloud_requests.permission"
+	| "mobile.cloud_requests.recorded"
+	| "mobile.cloud_requests.refused"
+	| "mobile.cloud_requests.remote"
+	| "mobile.cloud_requests.revise"
+	| "mobile.cloud_requests.sending"
+	| "mobile.cloud_requests.stale"
+	| "mobile.cloud_requests.title"
+	| "mobile.cloud_requests.unconfirmed"
+	| "mobile.cloud_requests.unsupported"
+	| "mobile.cloud_requests.waiting"
 	| "mobile.cloud_session.allowance.exhausted"
 	| "mobile.cloud_session.allowance.mixed"
 	| "mobile.cloud_session.allowance.model_note"
@@ -2484,6 +2505,25 @@ export type NoParamKey =
 	| "mobile.chrome.home.saved_draft"
 	| "mobile.chrome.home.sign_in"
 	| "mobile.chrome.new_chat"
+	| "mobile.cloud_requests.accepted"
+	| "mobile.cloud_requests.approval"
+	| "mobile.cloud_requests.bridge"
+	| "mobile.cloud_requests.cost"
+	| "mobile.cloud_requests.delivered"
+	| "mobile.cloud_requests.denied"
+	| "mobile.cloud_requests.deny"
+	| "mobile.cloud_requests.load"
+	| "mobile.cloud_requests.partial"
+	| "mobile.cloud_requests.permission"
+	| "mobile.cloud_requests.recorded"
+	| "mobile.cloud_requests.refused"
+	| "mobile.cloud_requests.remote"
+	| "mobile.cloud_requests.revise"
+	| "mobile.cloud_requests.sending"
+	| "mobile.cloud_requests.stale"
+	| "mobile.cloud_requests.title"
+	| "mobile.cloud_requests.unconfirmed"
+	| "mobile.cloud_requests.unsupported"
 	| "mobile.cloud_session.allowance.model_note"
 	| "mobile.cloud_session.allowance.title"
 	| "mobile.cloud_session.compute.default_hint"
@@ -4388,6 +4428,27 @@ export type MessageParams = {
 	"mobile.chrome.home.saved_draft": NoParams;
 	"mobile.chrome.home.sign_in": NoParams;
 	"mobile.chrome.new_chat": NoParams;
+	"mobile.cloud_requests.accepted": NoParams;
+	"mobile.cloud_requests.approval": NoParams;
+	"mobile.cloud_requests.bridge": NoParams;
+	"mobile.cloud_requests.cost": NoParams;
+	"mobile.cloud_requests.delivered": NoParams;
+	"mobile.cloud_requests.denied": NoParams;
+	"mobile.cloud_requests.deny": NoParams;
+	"mobile.cloud_requests.load": NoParams;
+	"mobile.cloud_requests.origin": { origin: string | number };
+	"mobile.cloud_requests.partial": NoParams;
+	"mobile.cloud_requests.permission": NoParams;
+	"mobile.cloud_requests.recorded": NoParams;
+	"mobile.cloud_requests.refused": NoParams;
+	"mobile.cloud_requests.remote": NoParams;
+	"mobile.cloud_requests.revise": NoParams;
+	"mobile.cloud_requests.sending": NoParams;
+	"mobile.cloud_requests.stale": NoParams;
+	"mobile.cloud_requests.title": NoParams;
+	"mobile.cloud_requests.unconfirmed": NoParams;
+	"mobile.cloud_requests.unsupported": NoParams;
+	"mobile.cloud_requests.waiting": { count: string | number };
 	"mobile.cloud_session.allowance.exhausted": { rate: string | number };
 	"mobile.cloud_session.allowance.mixed": { rate: string | number; hours: number };
 	"mobile.cloud_session.allowance.model_note": NoParams;
@@ -6723,6 +6784,27 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.chrome.home.saved_draft": "Your draft is saved on this phone and has not been sent.",
 	"mobile.chrome.home.sign_in": "Sign in to reconnect",
 	"mobile.chrome.new_chat": "New chat",
+	"mobile.cloud_requests.accepted": "Response accepted. Check back for the outcome.",
+	"mobile.cloud_requests.approval": "You can’t approve this action here.",
+	"mobile.cloud_requests.bridge": "Team Bridge activity requires an explicit decision.",
+	"mobile.cloud_requests.cost": "Cloud compute may still cost money while you wait.",
+	"mobile.cloud_requests.delivered": "Reply delivered. It didn’t count as approval.",
+	"mobile.cloud_requests.denied": "Action denied",
+	"mobile.cloud_requests.deny": "Deny this action",
+	"mobile.cloud_requests.load": "Load full request",
+	"mobile.cloud_requests.origin": "From: {origin}",
+	"mobile.cloud_requests.partial": "Some requests may be missing or out of date. Refresh to check.",
+	"mobile.cloud_requests.permission": "Waiting for permission",
+	"mobile.cloud_requests.recorded": "Reply recorded, not approval. Delivery isn’t confirmed yet.",
+	"mobile.cloud_requests.refused": "Response refused. Check the request before trying again.",
+	"mobile.cloud_requests.remote": "The agent can use your reply, but it won’t count as approval.",
+	"mobile.cloud_requests.revise": "Send revised answer",
+	"mobile.cloud_requests.sending": "Sending response…",
+	"mobile.cloud_requests.stale": "This request changed. Review it again.",
+	"mobile.cloud_requests.title": "Cloud requests",
+	"mobile.cloud_requests.unconfirmed": "Response unconfirmed. Refresh before answering again.",
+	"mobile.cloud_requests.unsupported": "You can’t answer here. Check the device that received the request.",
+	"mobile.cloud_requests.waiting": "Requests waiting: {count}",
 	"mobile.cloud_session.allowance.exhausted": "Your free compute hours are used up for this month. Compute now bills at {rate} per hour.",
 	"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# free compute hour left} other {# free compute hours left}} this month, then {rate} per hour.",
 	"mobile.cloud_session.allowance.model_note": "Model usage is billed separately to your Radient balance.",
@@ -9043,6 +9125,27 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.chrome.home.saved_draft": { role: "status", note: "Exclusive home recovery story in build389 polish. Draft remains local and unsent; {host} is the known computer label, not a credential." },
 	"mobile.chrome.home.sign_in": { role: "status", note: "Exclusive home recovery story in build389 polish. Draft remains local and unsent; {host} is the known computer label, not a credential." },
 	"mobile.chrome.new_chat": { role: "button", note: "Accessible name of the square-pen button in the sidebar header that starts a new conversation. No final full stop." },
+	"mobile.cloud_requests.accepted": { role: "status", note: "Accepted by the handler; not yet settled or delivered." },
+	"mobile.cloud_requests.approval": { role: "help", note: "Approval is unavailable here. Do not imply another device can approve." },
+	"mobile.cloud_requests.bridge": { role: "help", note: "Team Bridge latches this action. Do not imply that permission was granted." },
+	"mobile.cloud_requests.cost": { role: "help", note: "Waiting does not pause compute billing." },
+	"mobile.cloud_requests.delivered": { role: "status", note: "The service confirms delivery, but the remote reply did not grant permission." },
+	"mobile.cloud_requests.denied": { role: "status", note: "The service recorded a denial of one specific action." },
+	"mobile.cloud_requests.deny": { role: "button", note: "Reject only this action. Do not stop the session." },
+	"mobile.cloud_requests.load": { role: "button", note: "Fetch read-only details from the current Cloud session." },
+	"mobile.cloud_requests.origin": { role: "status", note: "Opaque child reference, not an address or link." },
+	"mobile.cloud_requests.partial": { role: "help", note: "A partial or stale list is not evidence that a request was resolved." },
+	"mobile.cloud_requests.permission": { role: "status", note: "An ordinary action is waiting for approval, not executing." },
+	"mobile.cloud_requests.recorded": { role: "status", note: "Recording is not confirmed delivery or consent." },
+	"mobile.cloud_requests.refused": { role: "status", note: "The service did not accept the response." },
+	"mobile.cloud_requests.remote": { role: "help", note: "Pre-send warning: an ordinary remote reply is never verified consent." },
+	"mobile.cloud_requests.revise": { role: "button", note: "Explicitly replace a previous text reply before it is consumed." },
+	"mobile.cloud_requests.sending": { role: "status", note: "One-shot reply in progress." },
+	"mobile.cloud_requests.stale": { role: "status", note: "Another viewer or a policy change superseded this request." },
+	"mobile.cloud_requests.title": { role: "heading", note: "Title of the signed-in Cloud conversation’s request sheet." },
+	"mobile.cloud_requests.unconfirmed": { role: "status", note: "The outcome is unclear. Ask the reader to check first; never retry automatically." },
+	"mobile.cloud_requests.unsupported": { role: "help", note: "View-only request. Check the original device; no promise that approval is possible." },
+	"mobile.cloud_requests.waiting": { role: "button", note: "Above-composer button. Count of outstanding questions and blocking gates, not settled rows." },
 	"mobile.cloud_session.allowance.exhausted": { role: "status", note: "Settings → Radient Cloud free compute hours block (spot/Cheaper compute hours only, never Faster on-demand hours). Placeholders {rate} are filled by the app; do not translate placeholder names." },
 	"mobile.cloud_session.allowance.mixed": { role: "status", note: "Settings → Radient Cloud free compute hours block (spot/Cheaper compute hours only, never Faster on-demand hours). Placeholders {hours}, {rate} are filled by the app; do not translate placeholder names." },
 	"mobile.cloud_session.allowance.model_note": { role: "help", note: "Settings → Radient Cloud free compute hours block (spot/Cheaper compute hours only, never Faster on-demand hours)." },
@@ -11377,6 +11480,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "مسودتك محفوظة على هذا الهاتف ولم تُرسل بعد.",
 		"mobile.chrome.home.sign_in": "تسجيل الدخول لإعادة الاتصال",
 		"mobile.chrome.new_chat": "محادثة جديدة",
+		"mobile.cloud_requests.accepted": "قُبل الرد. عُد لاحقًا للاطّلاع على النتيجة.",
+		"mobile.cloud_requests.approval": "لا يمكنك الموافقة على هذا الإجراء هنا.",
+		"mobile.cloud_requests.bridge": "يتطلّب نشاط Team Bridge قرارًا صريحًا.",
+		"mobile.cloud_requests.cost": "قد يستمر احتساب تكاليف الحوسبة السحابية أثناء الانتظار.",
+		"mobile.cloud_requests.delivered": "وصلت الإجابة ولم تُحتسب موافقة.",
+		"mobile.cloud_requests.denied": "رُفض الإجراء",
+		"mobile.cloud_requests.deny": "رفض هذا الإجراء",
+		"mobile.cloud_requests.load": "تحميل الطلب كاملًا",
+		"mobile.cloud_requests.origin": "من: {origin}",
+		"mobile.cloud_requests.partial": "قد تكون بعض الطلبات مفقودة أو قديمة. حدّث القائمة للتحقّق.",
+		"mobile.cloud_requests.permission": "بانتظار الإذن",
+		"mobile.cloud_requests.recorded": "سُجلت الإجابة ولم تُحتسب موافقة. لم يتأكد وصولها بعد.",
+		"mobile.cloud_requests.refused": "رُفض الرد. راجع الطلب قبل المحاولة مجددًا.",
+		"mobile.cloud_requests.remote": "يمكن للوكيل استخدام إجابتك، لكنها لا تُعدّ موافقة.",
+		"mobile.cloud_requests.revise": "إرسال الإجابة المعدّلة",
+		"mobile.cloud_requests.sending": "جارٍ إرسال الرد…",
+		"mobile.cloud_requests.stale": "تغيّر هذا الطلب. راجعه مجددًا.",
+		"mobile.cloud_requests.title": "طلبات Cloud",
+		"mobile.cloud_requests.unconfirmed": "لم يتأكد الرد. حدّث القائمة قبل الإجابة مجددًا.",
+		"mobile.cloud_requests.unsupported": "لا يمكنك الإجابة هنا. تحقّق من الجهاز الذي تلقّى الطلب.",
+		"mobile.cloud_requests.waiting": "طلبات تنتظر الرد: {count}",
 		"mobile.cloud_session.allowance.exhausted": "استنفدت ساعات الحوسبة المجانية لهذا الشهر. تُحتسب الحوسبة الآن بسعر {rate} في الساعة.",
 		"mobile.cloud_session.allowance.mixed": "{hours, plural, zero {لا ساعات حوسبة مجانية متبقية} one {# ساعة حوسبة مجانية متبقية} two {ساعتان حوسبتان مجانيتان متبقيتان} few {# ساعات حوسبة مجانية متبقية} many {# ساعة حوسبة مجانية متبقية} other {# ساعة حوسبة مجانية متبقية}} هذا الشهر، ثم {rate} في الساعة.",
 		"mobile.cloud_session.allowance.model_note": "تُحتسب تكلفة استخدام النموذج بشكل منفصل من رصيدك في Radient.",
@@ -13695,6 +13819,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "Tu borrador está guardado en este teléfono y no se ha enviado.",
 		"mobile.chrome.home.sign_in": "Inicia sesión para reconectar",
 		"mobile.chrome.new_chat": "Nuevo chat",
+		"mobile.cloud_requests.accepted": "Respuesta aceptada. Vuelve más tarde para ver el resultado.",
+		"mobile.cloud_requests.approval": "No puedes autorizar esta acción aquí.",
+		"mobile.cloud_requests.bridge": "La actividad de Team Bridge requiere una decisión explícita.",
+		"mobile.cloud_requests.cost": "El uso de Cloud puede seguir generando costes mientras esperas.",
+		"mobile.cloud_requests.delivered": "Respuesta entregada. No contó como autorización.",
+		"mobile.cloud_requests.denied": "Acción denegada",
+		"mobile.cloud_requests.deny": "Denegar esta acción",
+		"mobile.cloud_requests.load": "Cargar solicitud completa",
+		"mobile.cloud_requests.origin": "Origen: {origin}",
+		"mobile.cloud_requests.partial": "Es posible que falten solicitudes o estén desactualizadas. Actualiza para comprobarlo.",
+		"mobile.cloud_requests.permission": "Esperando permiso",
+		"mobile.cloud_requests.recorded": "Respuesta registrada sin autorizar nada. La entrega aún no se ha confirmado.",
+		"mobile.cloud_requests.refused": "Respuesta rechazada. Revisa la solicitud antes de volver a intentarlo.",
+		"mobile.cloud_requests.remote": "El agente puede usar tu respuesta, pero no cuenta como autorización.",
+		"mobile.cloud_requests.revise": "Enviar respuesta modificada",
+		"mobile.cloud_requests.sending": "Enviando respuesta…",
+		"mobile.cloud_requests.stale": "La solicitud ha cambiado. Revísala de nuevo.",
+		"mobile.cloud_requests.title": "Solicitudes de Cloud",
+		"mobile.cloud_requests.unconfirmed": "Respuesta sin confirmar. Actualiza antes de volver a responder.",
+		"mobile.cloud_requests.unsupported": "No puedes responder aquí. Consulta el dispositivo que recibió la solicitud.",
+		"mobile.cloud_requests.waiting": "Solicitudes pendientes: {count}",
 		"mobile.cloud_session.allowance.exhausted": "Usaste las horas de cómputo gratis de este mes. Ahora el cómputo cuesta {rate} por hora.",
 		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# hora de cómputo gratis restante} other {# horas de cómputo gratis restantes}} este mes, luego {rate} por hora.",
 		"mobile.cloud_session.allowance.model_note": "El uso del modelo se factura aparte a tu saldo de Radient.",
@@ -16013,6 +16158,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "Votre brouillon est enregistré sur ce téléphone et n’a pas été envoyé.",
 		"mobile.chrome.home.sign_in": "Se connecter pour rétablir la connexion",
 		"mobile.chrome.new_chat": "Nouveau chat",
+		"mobile.cloud_requests.accepted": "Réponse acceptée. Revenez voir le résultat plus tard.",
+		"mobile.cloud_requests.approval": "Vous ne pouvez pas autoriser cette action ici.",
+		"mobile.cloud_requests.bridge": "L’activité de Team Bridge nécessite une décision explicite.",
+		"mobile.cloud_requests.cost": "Le calcul dans le Cloud peut rester payant pendant l’attente.",
+		"mobile.cloud_requests.delivered": "Réponse transmise. Elle n’a pas servi d’autorisation.",
+		"mobile.cloud_requests.denied": "Action refusée",
+		"mobile.cloud_requests.deny": "Refuser cette action",
+		"mobile.cloud_requests.load": "Charger la demande complète",
+		"mobile.cloud_requests.origin": "Origine : {origin}",
+		"mobile.cloud_requests.partial": "Des demandes peuvent manquer ou ne plus être à jour. Actualisez pour vérifier.",
+		"mobile.cloud_requests.permission": "En attente d’autorisation",
+		"mobile.cloud_requests.recorded": "Réponse enregistrée. Elle ne vaut pas autorisation. La réception reste à confirmer.",
+		"mobile.cloud_requests.refused": "Réponse refusée. Vérifiez la demande avant de réessayer.",
+		"mobile.cloud_requests.remote": "L’agent peut utiliser votre réponse, mais elle ne vaut pas autorisation.",
+		"mobile.cloud_requests.revise": "Envoyer la réponse modifiée",
+		"mobile.cloud_requests.sending": "Envoi de la réponse…",
+		"mobile.cloud_requests.stale": "Cette demande a changé. Relisez-la.",
+		"mobile.cloud_requests.title": "Demandes Cloud",
+		"mobile.cloud_requests.unconfirmed": "Réponse non confirmée. Actualisez avant de répondre à nouveau.",
+		"mobile.cloud_requests.unsupported": "Impossible de répondre ici. Consultez l’appareil qui a reçu la demande.",
+		"mobile.cloud_requests.waiting": "Demandes en attente : {count}",
 		"mobile.cloud_session.allowance.exhausted": "Vos heures de calcul gratuites sont épuisées pour ce mois-ci. Le calcul est maintenant facturé à {rate} par heure.",
 		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {# heure de calcul gratuite restante} other {# heures de calcul gratuites restantes}} ce mois-ci, puis {rate} par heure.",
 		"mobile.cloud_session.allowance.model_note": "L'utilisation du modèle est facturée séparément sur votre solde Radient.",
@@ -18331,6 +18497,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "आपका ड्राफ़्ट इस फ़ोन पर सुरक्षित है और भेजा नहीं गया है।",
 		"mobile.chrome.home.sign_in": "फिर से कनेक्ट करने के लिए साइन इन करें",
 		"mobile.chrome.new_chat": "नई चैट",
+		"mobile.cloud_requests.accepted": "जवाब स्वीकार हो गया। नतीजा बाद में देखें।",
+		"mobile.cloud_requests.approval": "आप यहाँ इस कार्रवाई को मंज़ूरी नहीं दे सकते।",
+		"mobile.cloud_requests.bridge": "Team Bridge की गतिविधि के कारण स्पष्ट फ़ैसला ज़रूरी है।",
+		"mobile.cloud_requests.cost": "इंतज़ार करते समय भी क्लाउड कंप्यूटिंग का शुल्क लग सकता है।",
+		"mobile.cloud_requests.delivered": "जवाब पहुँच गया। इसे मंज़ूरी नहीं माना गया।",
+		"mobile.cloud_requests.denied": "कार्रवाई की अनुमति नहीं दी गई",
+		"mobile.cloud_requests.deny": "इस कार्रवाई की अनुमति न दें",
+		"mobile.cloud_requests.load": "पूरा अनुरोध लोड करें",
+		"mobile.cloud_requests.origin": "स्रोत: {origin}",
+		"mobile.cloud_requests.partial": "कुछ अनुरोध गायब या पुराने हो सकते हैं। जाँचने के लिए रीफ़्रेश करें।",
+		"mobile.cloud_requests.permission": "अनुमति का इंतज़ार है",
+		"mobile.cloud_requests.recorded": "जवाब दर्ज हुआ, मंज़ूरी नहीं दी गई। जवाब पहुँचने की पुष्टि अभी नहीं हुई है।",
+		"mobile.cloud_requests.refused": "जवाब अस्वीकार हुआ। फिर से कोशिश करने से पहले अनुरोध देखें।",
+		"mobile.cloud_requests.remote": "एजेंट आपके जवाब का इस्तेमाल कर सकता है, लेकिन इसे मंज़ूरी नहीं माना जाएगा।",
+		"mobile.cloud_requests.revise": "बदला हुआ जवाब भेजें",
+		"mobile.cloud_requests.sending": "जवाब भेजा जा रहा है…",
+		"mobile.cloud_requests.stale": "यह अनुरोध बदल गया है। इसे दोबारा देखें।",
+		"mobile.cloud_requests.title": "Cloud अनुरोध",
+		"mobile.cloud_requests.unconfirmed": "जवाब की पुष्टि नहीं हुई। दोबारा जवाब देने से पहले रीफ़्रेश करें।",
+		"mobile.cloud_requests.unsupported": "आप यहाँ जवाब नहीं दे सकते। वह डिवाइस देखें जिस पर अनुरोध आया था।",
+		"mobile.cloud_requests.waiting": "जवाब के इंतज़ार में अनुरोध: {count}",
 		"mobile.cloud_session.allowance.exhausted": "इस महीने के आपके मुफ़्त कंप्यूट घंटे समाप्त हो गए हैं। अब कंप्यूट {rate} प्रति घंटा के हिसाब से बिल होगा।",
 		"mobile.cloud_session.allowance.mixed": "इस महीने बचे मुफ़्त कंप्यूट घंटे: {hours, plural, one {#} other {#}}. इसके बाद {rate} प्रति घंटा।",
 		"mobile.cloud_session.allowance.model_note": "मॉडल इस्तेमाल का बिल आपके Radient बैलेंस से अलग से होता है।",
@@ -20649,6 +20836,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "초안이 이 휴대폰에 저장되어 있고 아직 전송되지 않았어요.",
 		"mobile.chrome.home.sign_in": "다시 연결하려면 로그인하세요",
 		"mobile.chrome.new_chat": "새 채팅",
+		"mobile.cloud_requests.accepted": "응답이 접수되었습니다. 나중에 결과를 확인하세요.",
+		"mobile.cloud_requests.approval": "여기서는 이 작업을 승인할 수 없습니다.",
+		"mobile.cloud_requests.bridge": "Team Bridge 활동으로 인해 직접 결정해야 합니다.",
+		"mobile.cloud_requests.cost": "대기 중에도 클라우드 컴퓨팅 요금이 발생할 수 있습니다.",
+		"mobile.cloud_requests.delivered": "답변이 전달되었습니다. 승인으로 처리되지 않았습니다.",
+		"mobile.cloud_requests.denied": "작업 거부됨",
+		"mobile.cloud_requests.deny": "이 작업 거부",
+		"mobile.cloud_requests.load": "전체 요청 불러오기",
+		"mobile.cloud_requests.origin": "보낸 곳: {origin}",
+		"mobile.cloud_requests.partial": "일부 요청이 누락되었거나 오래되었을 수 있습니다. 새로고침하여 확인하세요.",
+		"mobile.cloud_requests.permission": "허가 대기 중",
+		"mobile.cloud_requests.recorded": "답변이 기록되었지만 승인된 것은 아닙니다. 아직 전달이 확인되지 않았습니다.",
+		"mobile.cloud_requests.refused": "응답이 거부되었습니다. 다시 시도하기 전에 요청을 확인하세요.",
+		"mobile.cloud_requests.remote": "에이전트는 답변을 사용할 수 있지만 승인으로 간주하지 않습니다.",
+		"mobile.cloud_requests.revise": "수정한 답변 보내기",
+		"mobile.cloud_requests.sending": "응답 보내는 중…",
+		"mobile.cloud_requests.stale": "요청이 변경되었습니다. 다시 검토하세요.",
+		"mobile.cloud_requests.title": "Cloud 요청",
+		"mobile.cloud_requests.unconfirmed": "응답이 확인되지 않았습니다. 다시 답하기 전에 새로고침하세요.",
+		"mobile.cloud_requests.unsupported": "여기서는 답할 수 없습니다. 요청을 받은 기기를 확인하세요.",
+		"mobile.cloud_requests.waiting": "대기 중인 요청: {count}개",
 		"mobile.cloud_session.allowance.exhausted": "이번 달 묣료 컴퓨팅 시간을 모두 사용했습니다. 이제 시간당 {rate}가 청구됩니다.",
 		"mobile.cloud_session.allowance.mixed": "이번 달 무료 컴퓨팅 {hours, plural, one {#시간} other {#시간}}이 남아 있습니다. 이후 시간당 {rate}가 청구됩니다.",
 		"mobile.cloud_session.allowance.model_note": "모델 사용량은 Radient 잔액과 별도로 청구됩니다.",
@@ -22967,6 +23175,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "Seu rascunho está salvo neste celular e não foi enviado.",
 		"mobile.chrome.home.sign_in": "Entrar para reconectar",
 		"mobile.chrome.new_chat": "Criar chat",
+		"mobile.cloud_requests.accepted": "Resposta aceita. Volte mais tarde para conferir o resultado.",
+		"mobile.cloud_requests.approval": "Não é possível autorizar esta ação aqui.",
+		"mobile.cloud_requests.bridge": "A atividade no Team Bridge exige uma decisão explícita.",
+		"mobile.cloud_requests.cost": "A computação em nuvem pode continuar gerando custos enquanto você espera.",
+		"mobile.cloud_requests.delivered": "Resposta entregue. Ela não contou como autorização.",
+		"mobile.cloud_requests.denied": "Ação negada",
+		"mobile.cloud_requests.deny": "Negar esta ação",
+		"mobile.cloud_requests.load": "Carregar solicitação completa",
+		"mobile.cloud_requests.origin": "Origem: {origin}",
+		"mobile.cloud_requests.partial": "Algumas solicitações podem estar ausentes ou desatualizadas. Atualize para conferir.",
+		"mobile.cloud_requests.permission": "Aguardando permissão",
+		"mobile.cloud_requests.recorded": "Resposta registrada sem autorizar nada. A entrega ainda não foi confirmada.",
+		"mobile.cloud_requests.refused": "Resposta recusada. Confira a solicitação antes de tentar novamente.",
+		"mobile.cloud_requests.remote": "O agente pode usar sua resposta, mas ela não conta como autorização.",
+		"mobile.cloud_requests.revise": "Enviar resposta revisada",
+		"mobile.cloud_requests.sending": "Enviando resposta…",
+		"mobile.cloud_requests.stale": "A solicitação mudou. Confira de novo.",
+		"mobile.cloud_requests.title": "Solicitações da Cloud",
+		"mobile.cloud_requests.unconfirmed": "Resposta não confirmada. Atualize antes de responder de novo.",
+		"mobile.cloud_requests.unsupported": "Não é possível responder aqui. Confira o dispositivo que recebeu a solicitação.",
+		"mobile.cloud_requests.waiting": "Solicitações pendentes: {count}",
 		"mobile.cloud_session.allowance.exhausted": "Usaste as horas de computação grátis deste mês. A computação passa a ser cobrada a {rate} por hora.",
 		"mobile.cloud_session.allowance.mixed": "Horas de computação grátis restantes este mês: {hours, plural, one {#} other {#}}, depois {rate} por hora.",
 		"mobile.cloud_session.allowance.model_note": "A utilização do modelo é faturada em separado no teu saldo Radient.",
@@ -25285,6 +25514,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "Черновик сохранён на этом телефоне и не отправлен.",
 		"mobile.chrome.home.sign_in": "Войдите для повторного подключения",
 		"mobile.chrome.new_chat": "Новый чат",
+		"mobile.cloud_requests.accepted": "Ответ принят. Проверьте результат позже.",
+		"mobile.cloud_requests.approval": "Здесь нельзя разрешить это действие.",
+		"mobile.cloud_requests.bridge": "Из-за активности в Team Bridge нужно явно принять решение.",
+		"mobile.cloud_requests.cost": "Пока вы ждёте, за облачные вычисления может взиматься плата.",
+		"mobile.cloud_requests.delivered": "Ответ доставлен. Он не засчитан как разрешение.",
+		"mobile.cloud_requests.denied": "Действие запрещено",
+		"mobile.cloud_requests.deny": "Запретить это действие",
+		"mobile.cloud_requests.load": "Загрузить запрос целиком",
+		"mobile.cloud_requests.origin": "Источник: {origin}",
+		"mobile.cloud_requests.partial": "Некоторые запросы могут отсутствовать или устареть. Обновите список.",
+		"mobile.cloud_requests.permission": "Ожидается разрешение",
+		"mobile.cloud_requests.recorded": "Ответ записан и не считается разрешением. Доставка ещё не подтверждена.",
+		"mobile.cloud_requests.refused": "Ответ отклонён. Проверьте запрос перед новой попыткой.",
+		"mobile.cloud_requests.remote": "Агент может использовать ваш ответ, но он не считается разрешением.",
+		"mobile.cloud_requests.revise": "Отправить исправленный ответ",
+		"mobile.cloud_requests.sending": "Отправка ответа…",
+		"mobile.cloud_requests.stale": "Запрос изменился. Проверьте его ещё раз.",
+		"mobile.cloud_requests.title": "Запросы Cloud",
+		"mobile.cloud_requests.unconfirmed": "Ответ не подтверждён. Обновите список, прежде чем отвечать снова.",
+		"mobile.cloud_requests.unsupported": "Здесь нельзя ответить. Проверьте устройство, получившее запрос.",
+		"mobile.cloud_requests.waiting": "Ожидают ответа: {count}",
 		"mobile.cloud_session.allowance.exhausted": "Бесплатные часы вычислений на этот месяц закончились. Сейчас вычисления стоят {rate} в час.",
 		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {Остался # бесплатный час вычислений} few {Осталось # бесплатных часа вычислений} many {Осталось # бесплатных часов вычислений} other {Осталось # бесплатных часов вычислений}} в этом месяце, далее {rate} в час.",
 		"mobile.cloud_session.allowance.model_note": "Использование модели оплачивается отдельно с вашего баланса Radient.",
@@ -27603,6 +27853,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "Чернетку збережено на цьому телефоні, її не надіслано.",
 		"mobile.chrome.home.sign_in": "Увійти, щоб підключитися знову",
 		"mobile.chrome.new_chat": "Новий чат",
+		"mobile.cloud_requests.accepted": "Відповідь прийнято. Перевірте результат згодом.",
+		"mobile.cloud_requests.approval": "Тут не можна дозволити цю дію.",
+		"mobile.cloud_requests.bridge": "Через активність у Team Bridge потрібне явне рішення.",
+		"mobile.cloud_requests.cost": "Поки ви чекаєте, за хмарні обчислення може стягуватися плата.",
+		"mobile.cloud_requests.delivered": "Відповідь доставлено. Її не зараховано як дозвіл.",
+		"mobile.cloud_requests.denied": "Дію заборонено",
+		"mobile.cloud_requests.deny": "Заборонити цю дію",
+		"mobile.cloud_requests.load": "Завантажити весь запит",
+		"mobile.cloud_requests.origin": "Джерело: {origin}",
+		"mobile.cloud_requests.partial": "Деякі запити можуть бути застарілими або відсутніми. Оновіть список.",
+		"mobile.cloud_requests.permission": "Очікується дозвіл",
+		"mobile.cloud_requests.recorded": "Відповідь записано, дозвіл не надано. Доставку ще не підтверджено.",
+		"mobile.cloud_requests.refused": "Відповідь відхилено. Перевірте запит перед наступною спробою.",
+		"mobile.cloud_requests.remote": "Агент може використати вашу відповідь, але вона не вважається дозволом.",
+		"mobile.cloud_requests.revise": "Надіслати виправлену відповідь",
+		"mobile.cloud_requests.sending": "Надсилання відповіді…",
+		"mobile.cloud_requests.stale": "Запит змінився. Перегляньте його ще раз.",
+		"mobile.cloud_requests.title": "Запити Cloud",
+		"mobile.cloud_requests.unconfirmed": "Відповідь не підтверджено. Оновіть список, перш ніж відповідати знову.",
+		"mobile.cloud_requests.unsupported": "Тут відповісти не можна. Перевірте пристрій, на який надійшов запит.",
+		"mobile.cloud_requests.waiting": "Очікують відповіді: {count}",
 		"mobile.cloud_session.allowance.exhausted": "Ваші безкоштовні години обчислень на цей місяць вичерпані. Зараз обчислення коштують {rate} за годину.",
 		"mobile.cloud_session.allowance.mixed": "{hours, plural, one {Залишилася # безкоштовна година обчислень} few {Залишилося # безкоштовні години обчислень} many {Залишилося # безкоштовних годин обчислень} other {Залишилося # безкоштовних годин обчислень}} цього місяця, далі {rate} за годину.",
 		"mobile.cloud_session.allowance.model_note": "Використання моделі оплачується окремо з вашого балансу Radient.",
@@ -29921,6 +30192,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "آپ کا مسودہ اس فون پر محفوظ ہے اور بھیجا نہیں گیا۔",
 		"mobile.chrome.home.sign_in": "دوبارہ رابطے کے لیے سائن ان کریں",
 		"mobile.chrome.new_chat": "نئی چیٹ",
+		"mobile.cloud_requests.accepted": "جواب قبول ہو گیا۔ نتیجہ دیکھنے کے لیے بعد میں واپس آئیں۔",
+		"mobile.cloud_requests.approval": "آپ یہاں اس کارروائی کی منظوری نہیں دے سکتے۔",
+		"mobile.cloud_requests.bridge": "Team Bridge کی سرگرمی کی وجہ سے واضح فیصلہ ضروری ہے۔",
+		"mobile.cloud_requests.cost": "انتظار کے دوران بھی کلاؤڈ کمپیوٹنگ کا خرچ آ سکتا ہے۔",
+		"mobile.cloud_requests.delivered": "جواب پہنچ گیا۔ اسے منظوری نہیں سمجھا گیا۔",
+		"mobile.cloud_requests.denied": "کارروائی کی اجازت نہیں دی گئی",
+		"mobile.cloud_requests.deny": "اس کارروائی سے انکار کریں",
+		"mobile.cloud_requests.load": "پوری درخواست لوڈ کریں",
+		"mobile.cloud_requests.origin": "منجانب: {origin}",
+		"mobile.cloud_requests.partial": "کچھ درخواستیں غائب یا پرانی ہو سکتی ہیں۔ دیکھنے کے لیے تازہ کریں۔",
+		"mobile.cloud_requests.permission": "اجازت کا انتظار ہے",
+		"mobile.cloud_requests.recorded": "جواب ریکارڈ ہو گیا، منظوری نہیں دی گئی۔ جواب پہنچنے کی ابھی تصدیق نہیں ہوئی۔",
+		"mobile.cloud_requests.refused": "جواب مسترد ہو گیا۔ دوبارہ کوشش کرنے سے پہلے درخواست دیکھیں۔",
+		"mobile.cloud_requests.remote": "ایجنٹ آپ کا جواب استعمال کر سکتا ہے، لیکن اسے منظوری نہیں سمجھا جائے گا۔",
+		"mobile.cloud_requests.revise": "ترمیم شدہ جواب بھیجیں",
+		"mobile.cloud_requests.sending": "جواب بھیجا جا رہا ہے…",
+		"mobile.cloud_requests.stale": "یہ درخواست بدل گئی ہے۔ اسے دوبارہ دیکھیں۔",
+		"mobile.cloud_requests.title": "Cloud کی درخواستیں",
+		"mobile.cloud_requests.unconfirmed": "جواب کی تصدیق نہیں ہوئی۔ دوبارہ جواب دینے سے پہلے تازہ کریں۔",
+		"mobile.cloud_requests.unsupported": "آپ یہاں جواب نہیں دے سکتے۔ وہ آلہ دیکھیں جسے درخواست ملی تھی۔",
+		"mobile.cloud_requests.waiting": "جواب کی منتظر درخواستیں: {count}",
 		"mobile.cloud_session.allowance.exhausted": "اس مہینے کے آپ کے مفت کمپیوٹ گھنٹے ختم ہو گئے ہیں۔ اب کمپیوٹنگ {rate} فی گھنٹہ کے حساب سے بل ہوگی۔",
 		"mobile.cloud_session.allowance.mixed": "اس مہینے {hours, plural, one {# مفت کمپیوٹ گھنٹہ} other {# مفت کمپیوٹ گھنٹے}} باقی ہیں، پھر {rate} فی گھنٹہ۔",
 		"mobile.cloud_session.allowance.model_note": "ماڈل کے استعمال کا بل آپ کے Radient بیلنس سے الگ ہوتا ہے۔",
@@ -32239,6 +32531,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "Bản nháp được lưu trên điện thoại này và chưa được gửi.",
 		"mobile.chrome.home.sign_in": "Đăng nhập để kết nối lại",
 		"mobile.chrome.new_chat": "Cuộc trò chuyện mới",
+		"mobile.cloud_requests.accepted": "Đã nhận phản hồi. Hãy quay lại sau để xem kết quả.",
+		"mobile.cloud_requests.approval": "Bạn không thể phê duyệt thao tác này tại đây.",
+		"mobile.cloud_requests.bridge": "Hoạt động trên Team Bridge đòi hỏi bạn phải đưa ra quyết định rõ ràng.",
+		"mobile.cloud_requests.cost": "Tài nguyên điện toán đám mây vẫn có thể phát sinh phí trong khi bạn chờ.",
+		"mobile.cloud_requests.delivered": "Đã chuyển câu trả lời. Câu trả lời không được tính là sự cho phép.",
+		"mobile.cloud_requests.denied": "Đã từ chối thao tác",
+		"mobile.cloud_requests.deny": "Từ chối thao tác này",
+		"mobile.cloud_requests.load": "Tải toàn bộ yêu cầu",
+		"mobile.cloud_requests.origin": "Từ: {origin}",
+		"mobile.cloud_requests.partial": "Một số yêu cầu có thể bị thiếu hoặc đã cũ. Hãy làm mới để kiểm tra.",
+		"mobile.cloud_requests.permission": "Đang chờ cấp phép",
+		"mobile.cloud_requests.recorded": "Đã ghi nhận câu trả lời, không phải sự cho phép. Chưa xác nhận việc chuyển đến tác nhân.",
+		"mobile.cloud_requests.refused": "Phản hồi bị từ chối. Kiểm tra yêu cầu trước khi thử lại.",
+		"mobile.cloud_requests.remote": "Tác nhân có thể dùng câu trả lời của bạn nhưng không xem đó là sự cho phép.",
+		"mobile.cloud_requests.revise": "Gửi câu trả lời đã sửa",
+		"mobile.cloud_requests.sending": "Đang gửi phản hồi…",
+		"mobile.cloud_requests.stale": "Yêu cầu đã thay đổi. Hãy xem lại.",
+		"mobile.cloud_requests.title": "Yêu cầu trên Cloud",
+		"mobile.cloud_requests.unconfirmed": "Chưa xác nhận phản hồi. Hãy làm mới trước khi trả lời lại.",
+		"mobile.cloud_requests.unsupported": "Bạn không thể trả lời tại đây. Hãy kiểm tra thiết bị đã nhận yêu cầu.",
+		"mobile.cloud_requests.waiting": "Yêu cầu đang chờ: {count}",
 		"mobile.cloud_session.allowance.exhausted": "Bạn đã dùng hết giờ điện toán miễn phí trong tháng này. Giờ điện toán bây giờ tính phí {rate} mỗi giờ.",
 		"mobile.cloud_session.allowance.mixed": "Tháng này còn {hours, plural, one {# giờ tính toán miễn phí} other {# giờ tính toán miễn phí}}, sau đó {rate} mỗi giờ.",
 		"mobile.cloud_session.allowance.model_note": "Chi phí dùng mô hình được tính riêng vào số dư Radient của bạn.",
@@ -34557,6 +34870,27 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.home.saved_draft": "草稿已保存在此手机上，尚未发送。",
 		"mobile.chrome.home.sign_in": "登录以重新连接",
 		"mobile.chrome.new_chat": "新聊天",
+		"mobile.cloud_requests.accepted": "已接受回复，请稍后查看结果。",
+		"mobile.cloud_requests.approval": "无法在此批准该操作。",
+		"mobile.cloud_requests.bridge": "由于 Team Bridge 活动，你需要明确做出决定。",
+		"mobile.cloud_requests.cost": "等待期间，云端计算仍可能产生费用。",
+		"mobile.cloud_requests.delivered": "回答已送达，未作为授权。",
+		"mobile.cloud_requests.denied": "已拒绝此操作",
+		"mobile.cloud_requests.deny": "拒绝此操作",
+		"mobile.cloud_requests.load": "加载完整请求",
+		"mobile.cloud_requests.origin": "来自：{origin}",
+		"mobile.cloud_requests.partial": "部分请求可能缺失或已过期，请刷新查看。",
+		"mobile.cloud_requests.permission": "等待授权",
+		"mobile.cloud_requests.recorded": "已记录回答，这不代表授权。尚未确认送达。",
+		"mobile.cloud_requests.refused": "回复被拒绝。请先查看请求再重试。",
+		"mobile.cloud_requests.remote": "智能体可以使用你的回答，但回答不代表授权。",
+		"mobile.cloud_requests.revise": "发送修改后的回答",
+		"mobile.cloud_requests.sending": "正在发送回复…",
+		"mobile.cloud_requests.stale": "此请求已变更，请重新查看。",
+		"mobile.cloud_requests.title": "云端请求",
+		"mobile.cloud_requests.unconfirmed": "尚未确认回复。再次回答前，请先刷新。",
+		"mobile.cloud_requests.unsupported": "无法在此回答。请查看收到请求的设备。",
+		"mobile.cloud_requests.waiting": "待处理请求：{count}",
 		"mobile.cloud_session.allowance.exhausted": "本月免费计算时长已用完。现在计算按每小时 {rate} 计费。",
 		"mobile.cloud_session.allowance.mixed": "本月剩余 {hours, plural, one {# 小时免费计算时长} other {# 小时免费计算时长}}，之后每小时 {rate}。",
 		"mobile.cloud_session.allowance.model_note": "模型使用费另行从你的 Radient 余额中扣除。",

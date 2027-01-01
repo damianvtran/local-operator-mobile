@@ -1,0 +1,23 @@
+{
+	"mobile.cloud_requests.accepted": "Đã nhận phản hồi. Hãy quay lại sau để xem kết quả.",
+	"mobile.cloud_requests.approval": "Bạn không thể phê duyệt thao tác này tại đây.",
+	"mobile.cloud_requests.bridge": "Hoạt động trên Team Bridge đòi hỏi bạn phải đưa ra quyết định rõ ràng.",
+	"mobile.cloud_requests.cost": "Tài nguyên điện toán đám mây vẫn có thể phát sinh phí trong khi bạn chờ.",
+	"mobile.cloud_requests.delivered": "Đã chuyển câu trả lời. Câu trả lời không được tính là sự cho phép.",
+	"mobile.cloud_requests.denied": "Đã từ chối thao tác",
+	"mobile.cloud_requests.deny": "Từ chối thao tác này",
+	"mobile.cloud_requests.load": "Tải toàn bộ yêu cầu",
+	"mobile.cloud_requests.origin": "Từ: {origin}",
+	"mobile.cloud_requests.partial": "Một số yêu cầu có thể bị thiếu hoặc đã cũ. Hãy làm mới để kiểm tra.",
+	"mobile.cloud_requests.permission": "Đang chờ cấp phép",
+	"mobile.cloud_requests.recorded": "Đã ghi nhận câu trả lời, không phải sự cho phép. Chưa xác nhận việc chuyển đến tác nhân.",
+	"mobile.cloud_requests.refused": "Phản hồi bị từ chối. Kiểm tra yêu cầu trước khi thử lại.",
+	"mobile.cloud_requests.remote": "Tác nhân có thể dùng câu trả lời của bạn nhưng không xem đó là sự cho phép.",
+	"mobile.cloud_requests.revise": "Gửi câu trả lời đã sửa",
+	"mobile.cloud_requests.sending": "Đang gửi phản hồi…",
+	"mobile.cloud_requests.stale": "Yêu cầu đã thay đổi. Hãy xem lại.",
+	"mobile.cloud_requests.title": "Yêu cầu trên Cloud",
+	"mobile.cloud_requests.unconfirmed": "Chưa xác nhận phản hồi. Hãy làm mới trước khi trả lời lại.",
+	"mobile.cloud_requests.unsupported": "Bạn không thể trả lời tại đây. Hãy kiểm tra thiết bị đã nhận yêu cầu.",
+	"mobile.cloud_requests.waiting": "Yêu cầu đang chờ: {count}"
+}

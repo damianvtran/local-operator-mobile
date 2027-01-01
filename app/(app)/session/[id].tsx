@@ -30,6 +30,7 @@ import {
 	cloudSlot,
 	deliveryFor,
 } from "@/features/cloud-session/cloud-delivery";
+import { CloudRequestSheet } from "@/features/cloud-session/cloud-request-sheet";
 import {
 	bareCloudSessionId,
 	isCloudListRow,
@@ -2366,7 +2367,16 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 								rate={spotNoticeDismissed ? null : spotSwitchRate}
 								onDismiss={() => setDismissedSpotScope(spotNoticeScope)}
 							/>
-							{cloudWait ? <CloudWaitNotice kind={cloudWait} /> : null}
+							{runtime.cloudRequests ? (
+								<CloudRequestSheet
+									requests={runtime.cloudRequests}
+									fallback={
+										cloudWait ? <CloudWaitNotice kind={cloudWait} /> : null
+									}
+								/>
+							) : cloudWait ? (
+								<CloudWaitNotice kind={cloudWait} />
+							) : null}
 							{cloudStatus}
 						</>
 					) : null}

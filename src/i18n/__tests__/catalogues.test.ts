@@ -20,6 +20,8 @@ import asksContext from "@/i18n/catalogues/en/mobile.asks.context.json";
 import asks from "@/i18n/catalogues/en/mobile.asks.json";
 import chromeContext from "@/i18n/catalogues/en/mobile.chrome.context.json";
 import chrome from "@/i18n/catalogues/en/mobile.chrome.json";
+import cloudRequestsContext from "@/i18n/catalogues/en/mobile.cloud_requests.context.json";
+import cloudRequests from "@/i18n/catalogues/en/mobile.cloud_requests.json";
 import cloudSessionContext from "@/i18n/catalogues/en/mobile.cloud_session.context.json";
 import cloudSession from "@/i18n/catalogues/en/mobile.cloud_session.json";
 import commonContext from "@/i18n/catalogues/en/mobile.common.context.json";
@@ -494,6 +496,12 @@ const NAMESPACES = [
 		// +1 PR #586 review D1/D4: composer.run_settings_switching (the pending word
 		// on the run-settings control's name and the sheet's pending line) = 36.
 		expected: 36,
+	},
+	{
+		name: "mobile.cloud_requests",
+		messages: cloudRequests,
+		context: cloudRequestsContext,
+		expected: 21,
 	},
 	{
 		/* Radient Cloud mobile target, speed sheet, fallback, onboarding, sidebar,

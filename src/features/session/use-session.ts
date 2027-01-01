@@ -30,6 +30,8 @@ import {
 	useConnection,
 	useConnectionState,
 } from "@/features/auth/connection-provider";
+import { CloudRequests } from "@/features/cloud-session/cloud-requests";
+import { bareCloudSessionId } from "@/features/cloud-session/cloud-row-model";
 import type { VisitMode } from "@/features/session/composer";
 import {
 	type ConnectionView,
@@ -306,6 +308,8 @@ function isOwnerRouteLive(
  */
 export interface SessionRuntime {
 	source: SessionRelaySource;
+	/** Ephemeral: unlike the transcript, request bindings must never be warmed. */
+	cloudRequests?: CloudRequests;
 	content: ReturnType<typeof sessionContent>;
 	projection: ReturnType<typeof readEntry>["projection"];
 	entries: TranscriptEntry[];
@@ -516,13 +520,42 @@ export const useSessionRuntime = (
 		cloudGrant.accountId === cloudAccountId
 			? cloudGrant.access
 			: null;
-	const cloudEndpoints = useMemo(
-		() =>
-			cloudMode && access
-				? createCloudEndpoints(createCloudClient({ accessToken: access }))
-				: null,
-		[cloudMode, access],
-	);
+	// access is stable through refresh but unique to a login incarnation.
+	// Read the live grant even between a render and stream cleanup. Reopening
+	// the same account cannot carry an old gesture into a replacement grant.
+	const grantRef = useRef(cloudGrant);
+	// The grant can outlive this screen. Retire dispatch in layout cleanup,
+	// before a retained callback can run or the passive SSE cleanup fires.
+	const liveCloudVisit = useRef(false);
+	grantRef.current = cloudGrant;
+	const cloud = useMemo(() => {
+		if (!cloudMode || !access || !cloudAccountId || !cloudGeneration)
+			return null;
+		const ownsGrant = () => {
+			const held = grantRef.current;
+			return (
+				liveCloudVisit.current &&
+				focusedRef.current &&
+				AppState.currentState !== "background" &&
+				!!held &&
+				held.accountId === cloudAccountId &&
+				held.generation === cloudGeneration &&
+				held.access === access &&
+				held.current()
+			);
+		};
+		const client = createCloudClient({
+			accessToken: access,
+			ownsRequestGrant: ownsGrant,
+		});
+		const requests = new CloudRequests(
+			bareCloudSessionId(sessionId),
+			client.requests,
+			ownsGrant,
+		);
+		return { requests, endpoints: createCloudEndpoints(client, { requests }) };
+	}, [access, cloudAccountId, cloudMode, cloudGeneration, sessionId]);
+	const cloudEndpoints = cloud?.endpoints ?? null;
 	const source = useMemo(
 		() =>
 			cloudMode
@@ -588,10 +621,13 @@ export const useSessionRuntime = (
 	const [acceptedVisit, setAcceptedVisit] = useState<typeof visit | null>(null);
 	useLayoutEffect(() => {
 		currentVisit.current = visit.focused ? visit : null;
+		liveCloudVisit.current = visit.focused;
 		return () => {
+			liveCloudVisit.current = false;
 			currentVisit.current = null;
+			cloud?.requests.disconnect();
 		};
-	}, [visit]);
+	}, [visit, cloud]);
 
 	const [facts, setFacts] = useSessionValue<StreamFacts>(
 		identity,
@@ -969,11 +1005,15 @@ export const useSessionRuntime = (
 			retireStream?.();
 			retireStream = null;
 			terminalError = false;
-			if (options?.bypassLinger) {
+			// Pool adoption swaps the transcript sink only. A Cloud stream also
+			// closes over a visit-bound request controller, and cannot be adopted.
+			if (cloudMode || options?.bypassLinger) {
 				sessionStreamPool.evict(owner);
 			}
 			const adopted =
-				options?.bypassLinger === true ? null : sessionStreamPool.take(owner);
+				cloudMode || options?.bypassLinger === true
+					? null
+					: sessionStreamPool.take(owner);
 			activePoolEpoch = sessionStreamPool.epoch;
 			boundToLiveStore = isBoundToLiveConnectionStore(owner);
 			if (!sameProjectionOwner(ageOwner.current, owner)) {
@@ -1352,6 +1392,7 @@ export const useSessionRuntime = (
 				held.hydrated !== true &&
 				sameProjectionOwner(held.owner ?? null, owner);
 			const canLinger =
+				!cloudMode &&
 				activeHandle !== null &&
 				sawFrameThisVisit &&
 				!activeAwaitingSeed &&
@@ -1430,6 +1471,7 @@ export const useSessionRuntime = (
 		};
 	}, [
 		sessionId,
+		cloudMode,
 		visit,
 		setLoading,
 		setError,
@@ -2075,6 +2117,7 @@ export const useSessionRuntime = (
 
 	return {
 		source,
+		cloudRequests: cloud?.requests,
 		content: sessionContent(
 			source.reason,
 			ownsProjection,

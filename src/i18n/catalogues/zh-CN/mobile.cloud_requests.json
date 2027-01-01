@@ -1,0 +1,23 @@
+{
+	"mobile.cloud_requests.accepted": "已接受回复，请稍后查看结果。",
+	"mobile.cloud_requests.approval": "无法在此批准该操作。",
+	"mobile.cloud_requests.bridge": "由于 Team Bridge 活动，你需要明确做出决定。",
+	"mobile.cloud_requests.cost": "等待期间，云端计算仍可能产生费用。",
+	"mobile.cloud_requests.delivered": "回答已送达，未作为授权。",
+	"mobile.cloud_requests.denied": "已拒绝此操作",
+	"mobile.cloud_requests.deny": "拒绝此操作",
+	"mobile.cloud_requests.load": "加载完整请求",
+	"mobile.cloud_requests.origin": "来自：{origin}",
+	"mobile.cloud_requests.partial": "部分请求可能缺失或已过期，请刷新查看。",
+	"mobile.cloud_requests.permission": "等待授权",
+	"mobile.cloud_requests.recorded": "已记录回答，这不代表授权。尚未确认送达。",
+	"mobile.cloud_requests.refused": "回复被拒绝。请先查看请求再重试。",
+	"mobile.cloud_requests.remote": "智能体可以使用你的回答，但回答不代表授权。",
+	"mobile.cloud_requests.revise": "发送修改后的回答",
+	"mobile.cloud_requests.sending": "正在发送回复…",
+	"mobile.cloud_requests.stale": "此请求已变更，请重新查看。",
+	"mobile.cloud_requests.title": "云端请求",
+	"mobile.cloud_requests.unconfirmed": "尚未确认回复。再次回答前，请先刷新。",
+	"mobile.cloud_requests.unsupported": "无法在此回答。请查看收到请求的设备。",
+	"mobile.cloud_requests.waiting": "待处理请求：{count}"
+}

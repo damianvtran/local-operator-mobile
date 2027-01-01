@@ -270,6 +270,87 @@ describe("P8 R2 mounted runtime & account-scope regressions (S-1, S-3, S-7)", ()
 		}
 	});
 
+	it("reopens Cloud streams for a fresh request controller and retires captured gestures on unmount", async () => {
+		const sid = "remount";
+		const requests_v1 = {
+			schema: "requests_v1",
+			session_id: sid,
+			generation: 1,
+			set_revision: "v1",
+			trust_revision: null,
+			availability: "live",
+			total: 1,
+			pending_count: 1,
+			asks_open: 0,
+			capabilities: ["read", "deny"],
+			complete: true,
+			items: [
+				{
+					id: "gate",
+					kind: "approval",
+					origin: "self",
+					revision: "r",
+					binding: "b",
+					state: "pending",
+					detail_complete: true,
+					actions: [{ action: "deny", proof: "none" }],
+					gate: {
+						request_id: "1111222233334444",
+						kind: "approval",
+						title: "bash",
+						detail: "Run the workspace checks",
+						options: [],
+						secret: false,
+						question_index: 0,
+						question_total: 1,
+						recommended: null,
+						persist: false,
+						approval_mode: "",
+						approval_provenance: "",
+						approval_global_mode: "",
+						taint_raised: false,
+						bridge_latched: false,
+					},
+				},
+			],
+		};
+		const opened = vi.fn(async () => {
+			const stream = new ReadableStream<Uint8Array>({
+				start(c) {
+					c.enqueue(
+						enc.encode(
+							`data: ${JSON.stringify({ type: "projection", epoch: "one", version: 1, session_id: sid, requests_v1 })}\n\n`,
+						),
+					);
+				},
+			});
+			return { reader: stream.getReader(), release: async () => undefined };
+		});
+		h.openStream = opened;
+		h.getSession = async () => ({ session_id: sid, status: "running" });
+		const screen = () =>
+			mountHook(() => useSessionRuntime(sid, true, { cloud: true }));
+		const first = screen();
+		await first.mount();
+		const old = first.read().cloudRequests;
+		const gate = old?.snapshot().set?.items[0];
+		expect(gate).toBeDefined();
+		await first.close();
+		const second = screen();
+		try {
+			await second.mount();
+			expect(opened).toHaveBeenCalledTimes(2);
+			expect(second.read().cloudRequests?.snapshot().set?.items).toHaveLength(
+				1,
+			);
+			if (!old || !gate) throw new Error("Missing previous controller");
+			expect(old.canReview(gate)).toBe(false);
+			await old.submit(gate, { action: "deny" });
+			expect(old.snapshot().set).toBeNull();
+		} finally {
+			await second.close();
+		}
+	});
 	it("S-1: mounted useSessionRuntime(cloud:true) opens live SSE and applies live projection frames to store", async () => {
 		const unhandled: unknown[] = [];
 		const onUnhandled = (e: unknown) => unhandled.push(e);

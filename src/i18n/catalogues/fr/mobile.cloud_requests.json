@@ -1,0 +1,23 @@
+{
+	"mobile.cloud_requests.accepted": "Réponse acceptée. Revenez voir le résultat plus tard.",
+	"mobile.cloud_requests.approval": "Vous ne pouvez pas autoriser cette action ici.",
+	"mobile.cloud_requests.bridge": "L’activité de Team Bridge nécessite une décision explicite.",
+	"mobile.cloud_requests.cost": "Le calcul dans le Cloud peut rester payant pendant l’attente.",
+	"mobile.cloud_requests.delivered": "Réponse transmise. Elle n’a pas servi d’autorisation.",
+	"mobile.cloud_requests.denied": "Action refusée",
+	"mobile.cloud_requests.deny": "Refuser cette action",
+	"mobile.cloud_requests.load": "Charger la demande complète",
+	"mobile.cloud_requests.origin": "Origine : {origin}",
+	"mobile.cloud_requests.partial": "Des demandes peuvent manquer ou ne plus être à jour. Actualisez pour vérifier.",
+	"mobile.cloud_requests.permission": "En attente d’autorisation",
+	"mobile.cloud_requests.recorded": "Réponse enregistrée. Elle ne vaut pas autorisation. La réception reste à confirmer.",
+	"mobile.cloud_requests.refused": "Réponse refusée. Vérifiez la demande avant de réessayer.",
+	"mobile.cloud_requests.remote": "L’agent peut utiliser votre réponse, mais elle ne vaut pas autorisation.",
+	"mobile.cloud_requests.revise": "Envoyer la réponse modifiée",
+	"mobile.cloud_requests.sending": "Envoi de la réponse…",
+	"mobile.cloud_requests.stale": "Cette demande a changé. Relisez-la.",
+	"mobile.cloud_requests.title": "Demandes Cloud",
+	"mobile.cloud_requests.unconfirmed": "Réponse non confirmée. Actualisez avant de répondre à nouveau.",
+	"mobile.cloud_requests.unsupported": "Impossible de répondre ici. Consultez l’appareil qui a reçu la demande.",
+	"mobile.cloud_requests.waiting": "Demandes en attente : {count}"
+}

@@ -1101,6 +1101,17 @@ export const CONTROL = {
 	cloudSessionSwitchFast: "cloud-session-switch-fast",
 	cloudSessionSpotSwitchedDismiss: "cloud-session-spot-switched-dismiss",
 	cloudSessionCheckAgain: "cloud-session-check-again",
+	cloudRequests: "cloud-requests",
+	cloudRefresh: "cloud-refresh",
+	cloudDetail: "cloud-detail",
+	cloudSkip: "cloud-skip",
+	cloudMoot: "cloud-moot",
+	cloudAnsweredInChat: "cloud-answered-in-chat",
+	cloudCancel: "cloud-cancel",
+	cloudSubmit: "cloud-submit",
+	cloudDeny: "cloud-deny",
+	cloudDecline: "cloud-decline",
+	cloudDismiss: "cloud-dismiss",
 	switcherCloudRow: "switcher-cloud-row",
 	settingsCloudComputeGroup: "settings-cloud-compute-group",
 	settingsCloudCheap: "settings-cloud-cheap",
@@ -1769,6 +1780,8 @@ export const SURFACE = {
 	cloudSessionStarting: "cloud-session-starting",
 	cloudSessionSleeping: "cloud-session-sleeping",
 	cloudSessionWaiting: "cloud-session-waiting",
+	cloudRequestSheet: "cloud-request-sheet",
+	cloudRequestResult: "cloud-request-result",
 	settingsCloudSection: "settings-cloud-section",
 	settingsCloudFreeHours: "settings-cloud-free-hours",
 	switcherCloudSection: "switcher-cloud-section",
@@ -1898,6 +1911,7 @@ export const IDENTIFIER_FAMILIES: readonly string[] = [
 	"ask-row-",
 	"asks-badge-",
 	"ask-field-",
+	"cloud-review-",
 	"ask-other-",
 	/* The id a reader can MATCH: one chip per ask id quoted in prose, and the
 	 *  copy affordance at the foot of an ask row or receipt. Keyed by the ask id,
@@ -3022,6 +3036,9 @@ export const timedOutAskRowId = (askId: string): string =>
 /** One session row's outstanding-ask count chip. */
 export const asksBadgeId = (sessionId: string): string =>
 	`asks-badge-${sessionId}`;
+
+/** Public Cloud item id, never a runtime id or binding. */
+export const cloudReviewId = (id: string): string => `cloud-review-${id}`;
 
 /** One question's field inside an ask's answer form, keyed by the QUESTION id so
  *  a flow can reach a question without counting controls. */

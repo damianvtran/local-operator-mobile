@@ -29,6 +29,7 @@ import { parsePayload, safeParsePayload } from "@/contracts/parse";
 import type { Payload } from "@/contracts/schemas";
 import { sessionProjectionSchema } from "@/contracts/schemas";
 import { cloudRefusalCopy } from "@/features/cloud-session/cloud-refusal";
+import type { CloudRequests } from "@/features/cloud-session/cloud-requests";
 import { bareCloudSessionId } from "@/features/cloud-session/cloud-row-model";
 import { cloudSessionListStore } from "@/features/cloud-session/cloud-session-list";
 import { t } from "@/i18n";
@@ -58,6 +59,7 @@ import {
 	RADIENT_CLOUD_PATH,
 	retainCloudSummary,
 } from "./cloud-client";
+import { parseRequestJson } from "./cloud-requests";
 import { CloudWait, cloudWaitKind } from "./cloud-wait";
 
 type StreamOptions = Parameters<RelayEndpoints["sessionStream"]>[1];
@@ -472,7 +474,9 @@ export function cloudProjectionFor(input: {
 /** Parse `sessionStream` options into frames from raw `SseFrame`s. */
 export function createCloudEndpoints(
 	client: CloudClient,
-	_deps?: Pick<CloudClientDeps, "fetchImpl" | "xhrFactory" | "baseUrl">,
+	deps?: Pick<CloudClientDeps, "fetchImpl" | "xhrFactory" | "baseUrl"> & {
+		requests?: CloudRequests;
+	},
 ): RelayEndpoints {
 	// Per-session monotonic projection sequence so `ProjectionFence` accepts our
 	// snapshots/deltas across reconnects within one `CloudEndpoints` lifetime.
@@ -651,6 +655,8 @@ export function createCloudEndpoints(
 		let transcriptHasOlder: boolean | undefined;
 		const owningAccountId = cloudSessionListStore.getState().accountId;
 		const bareSessionKey = bareCloudSessionId(sessionId);
+		const requests =
+			deps?.requests?.sid === bareSessionKey ? deps.requests : undefined;
 		const resyncController = new AbortController();
 		const abortInitial = new AbortController();
 
@@ -717,10 +723,16 @@ export function createCloudEndpoints(
 			return candidate.data;
 		};
 
+		// An earlier empty set cannot cancel a newer legacy-only wait. Preserve
+		// it through sparse frames until an explicit clear or replacement set.
+		let legacySignal = false;
 		const emitProjection = (extras?: Record<string, unknown> | null) => {
 			if (stopped) return;
 			const projection = buildProjection(entries, extras);
-			const counts = wait.counts;
+			const counts =
+				legacySignal && cloudWaitKind(wait.counts)
+					? wait.counts
+					: (requests?.counts ?? wait.counts);
 			const kind = cloudWaitKind(counts);
 			const paused = kind === "approval" || kind === "response";
 			// A sparse clear must not resurrect a pre-decision tool and its clock.
@@ -742,6 +754,24 @@ export function createCloudEndpoints(
 
 		// Summary reads race live frames, including unversioned ones. A sparse
 		// snapshot supersedes runner metadata, not a decision that it omitted.
+		// Set/detail reconciliation can change a blocking wait without another
+		// transcript event. SSE already emits its own projection synchronously.
+		let handlingFrame = false;
+		const unsubscribe = requests?.subscribe(() => {
+			if (stopped) return;
+			if (requests.requiresAuthentication) {
+				// A 401 retires this viewer; even a buffered frame cannot restore
+				// eligibility. Only a newly authenticated owner stream can resume.
+				stop();
+				options.onError?.(
+					cloudErrorToRelayError(
+						new CloudError({ kind: "sign_in", status: 401 }),
+					),
+				);
+				return;
+			}
+			if (!handlingFrame) emitProjection();
+		});
 		let latestRead = 0;
 		const beginSummaryRead = () => {
 			const atFrame = liveFrames;
@@ -756,6 +786,7 @@ export function createCloudEndpoints(
 				const row = result.value;
 				wait.observe(row, order);
 				if (atFrame !== liveFrames || order !== latestRead) return;
+				requests?.observeSummary(row);
 				observeRunner(row);
 				sessionSummary = retainCloudSummary(row);
 				lastSummary.set(sessionId, sessionSummary);
@@ -865,6 +896,78 @@ export function createCloudEndpoints(
 			emitProjection(payload);
 		};
 
+		const observeRequests = (
+			body: Record<string, unknown>,
+			kind: string,
+			gap: boolean,
+		) => {
+			if (!requests) return;
+			const session = asRecord(body.session);
+			const payload = asRecord(body.projection) ?? asRecord(body.data);
+			const meta = asRecord(payload?.meta) ?? asRecord(body.meta);
+			// Turn/billing/status words (notably idle) are not runner lifecycle.
+			const status =
+				session?.status ??
+				(kind === "snapshot" || kind === "session_status"
+					? body.status
+					: undefined);
+			const g =
+				session?.active_generation ??
+				body.active_generation ??
+				payload?.active_generation ??
+				meta?.active_generation;
+			const pid = payload?.pid ?? meta?.pid;
+			const removed = payload?.remove_meta ?? body.remove_meta;
+			const value =
+				kind === "snapshot" || kind === "projection"
+					? body.requests_v1
+					: undefined;
+			const explicitLegacy =
+				value === undefined &&
+				(kind === "approval_request" ||
+					[body, payload, meta, session].some(
+						(row) =>
+							row &&
+							[
+								"pending",
+								"pending_kind",
+								"pending_count",
+								"asks",
+								"asks_open",
+							].some((key) => Object.hasOwn(row, key)),
+					));
+			if (value !== undefined) legacySignal = false;
+			else if (explicitLegacy) legacySignal = true;
+			const badScope =
+				value !== undefined &&
+				(body.session_id !== bareSessionKey ||
+					!Number.isSafeInteger(body.version) ||
+					typeof body.epoch !== "string" ||
+					!body.epoch);
+			requests.observe({
+				requests: value,
+				snapshot: kind === "snapshot",
+				gap:
+					badScope ||
+					(requests.negotiated &&
+						(gap ||
+							explicitLegacy ||
+							(Array.isArray(removed) && removed.includes("requests_v1")) ||
+							(typeof pid === "number" &&
+								facts.pid !== undefined &&
+								pid !== facts.pid))),
+				generation:
+					typeof g === "number" && Number.isSafeInteger(g) && g > 0
+						? g
+						: undefined,
+				running:
+					payload?.ended === true || body.ended === true
+						? false
+						: typeof status === "string"
+							? normalizeCloudStatus(status) === "running"
+							: undefined,
+			});
+		};
 		const handleRawFrame = (raw: SseFrame) => {
 			if (stopped) return;
 			// Ignore ONLY true keepalive/comment frames (empty or whitespace data).
@@ -875,7 +978,10 @@ export function createCloudEndpoints(
 			let body: Record<string, unknown> | null = null;
 			try {
 				body = asRecord(JSON.parse(raw.data));
+				if (requests && body && Object.hasOwn(body, "requests_v1"))
+					body = asRecord(parseRequestJson(raw.data));
 			} catch {
+				if (requests?.negotiated) requests.observe({ gap: true });
 				body = null;
 			}
 			if (
@@ -920,6 +1026,11 @@ export function createCloudEndpoints(
 				)
 					return;
 				liveFrames++;
+				observeRequests(
+					body,
+					kind,
+					currentEpoch !== null && currentEpoch !== body.epoch,
+				);
 				// New stream epochs have no proof of runner continuity until a
 				// fresh projection arrives. Never reuse the previous runner's facts.
 				if (currentEpoch !== null && currentEpoch !== body.epoch) {
@@ -986,6 +1097,14 @@ export function createCloudEndpoints(
 			}
 
 			liveFrames++;
+			if (
+				requests &&
+				kind === "projection" &&
+				body.requests_v1 !== undefined &&
+				currentEpoch === null
+			)
+				currentEpoch = epoch;
+			observeRequests(body, kind, gap);
 			switch (kind) {
 				case "approval_request":
 					// Some stream producers send only this signal, not a full projection.
@@ -1160,10 +1279,22 @@ export function createCloudEndpoints(
 				}
 			},
 			(frame) => {
-				if (!stopped) handleRawFrame(frame);
+				if (!stopped) {
+					handlingFrame = true;
+					try {
+						handleRawFrame(frame);
+					} finally {
+						handlingFrame = false;
+					}
+				}
 			},
 			(status) => {
-				if (!stopped) options.onState?.(status);
+				if (!stopped) {
+					if (status.state === "open") requests?.authenticated();
+					else if (requests?.negotiated)
+						requests.disconnect(status.lastError?.status === 401);
+					options.onState?.(status);
+				}
 			},
 			(error) => {
 				if (!stopped) options.onError?.(error);
@@ -1177,6 +1308,8 @@ export function createCloudEndpoints(
 				clearTimeout(resyncTimer);
 				resyncTimer = null;
 			}
+			unsubscribe?.();
+			requests?.disconnect();
 			resyncController.abort();
 			abortInitial.abort();
 			connectionImpl.stop();
@@ -1193,7 +1326,10 @@ export function createCloudEndpoints(
 			},
 			stop: () => stop(),
 			reconnect: () => {
-				if (!stopped) connectionImpl.reconnect();
+				if (!stopped) {
+					requests?.disconnect();
+					connectionImpl.reconnect();
+				}
 			},
 			get isRunning() {
 				return !stopped && connectionImpl.isRunning;
@@ -1386,9 +1522,15 @@ export function createCloudEndpoints(
 					});
 				}
 				if (body.op === "abort" || body.op === "cancel") {
-					await client.stop(bareSid, "interrupt", {
-						signal: options.signal,
-					});
+					const afterInterrupt =
+						deps?.requests?.sid === bareSid
+							? deps.requests.interrupt()
+							: undefined;
+					try {
+						await client.stop(bareSid, "interrupt", { signal: options.signal });
+					} finally {
+						afterInterrupt?.();
+					}
 					noteCommandSuccess();
 					return parsePayload("commandAck", { ok: true, detail: "" });
 				}
