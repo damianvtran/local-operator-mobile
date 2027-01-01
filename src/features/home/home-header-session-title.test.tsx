@@ -549,6 +549,12 @@ vi.mock("@/ui/text-scale-provider", () => ({
 	useTextScale: () => ({ effectiveScale: host.scale }),
 }));
 
+// Like the composer and transcript, native SVG/Reanimated decoration is
+// a leaf. Header adoption and transcript identity are exercised below.
+vi.mock("@/features/chat-background/background", () => ({
+	ChatBackground: () => null,
+	ArcticCrest: () => null,
+}));
 vi.mock("@/features/session/checklist", async () => {
 	const { createContext } = await import("react");
 	return {

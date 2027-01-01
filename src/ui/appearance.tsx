@@ -232,7 +232,14 @@ export const useTokenColor = (role: ColorRole): string => {
  * can be folded into the same flag rather than consulted separately at every
  * animation (`tokens.json § motion.reducedMotion.detect`).
  */
-export const useReducedMotion = (initial = false): boolean => {
+export const useReducedMotion = (initial = false): boolean =>
+	useReducedMotionReading(initial) ?? initial;
+
+// A resumed transition must distinguish a pending read from an explicit
+// reduced-motion choice. Never flash an animated frame while waiting.
+export const useReducedMotionReading = (
+	initial: boolean | null = null,
+): boolean | null => {
 	const [reduce, setReduce] = useState(initial);
 
 	useEffect(() => {
@@ -242,6 +249,7 @@ export const useReducedMotion = (initial = false): boolean => {
 				if (!cancelled) setReduce(enabled);
 			})
 			.catch(() => {
+				if (!cancelled && initial === null) setReduce(true);
 				// Keep the caller's initial policy if the platform has no reading.
 				// An optional reveal can stay off; control feedback defaults on.
 			});
@@ -253,7 +261,7 @@ export const useReducedMotion = (initial = false): boolean => {
 			cancelled = true;
 			subscription.remove();
 		};
-	}, []);
+	}, [initial]);
 
 	return reduce;
 };

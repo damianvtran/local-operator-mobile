@@ -165,6 +165,35 @@ export type CatalogueKey =
 	| "mobile.asks.truncated"
 	| "mobile.asks.unskip"
 	| "mobile.asks.urgent"
+	| "mobile.backdrops.apply"
+	| "mobile.backdrops.both"
+	| "mobile.backdrops.chat"
+	| "mobile.backdrops.choose"
+	| "mobile.backdrops.contours"
+	| "mobile.backdrops.custom"
+	| "mobile.backdrops.formats"
+	| "mobile.backdrops.hexagons"
+	| "mobile.backdrops.invalid_file"
+	| "mobile.backdrops.invalid_schema"
+	| "mobile.backdrops.leaves"
+	| "mobile.backdrops.less"
+	| "mobile.backdrops.media"
+	| "mobile.backdrops.more"
+	| "mobile.backdrops.new_chat"
+	| "mobile.backdrops.none"
+	| "mobile.backdrops.rain"
+	| "mobile.backdrops.reset"
+	| "mobile.backdrops.save_failed"
+	| "mobile.backdrops.schema"
+	| "mobile.backdrops.schema_hint"
+	| "mobile.backdrops.snow"
+	| "mobile.backdrops.source"
+	| "mobile.backdrops.stars"
+	| "mobile.backdrops.target"
+	| "mobile.backdrops.theme"
+	| "mobile.backdrops.tile"
+	| "mobile.backdrops.title"
+	| "mobile.backdrops.visibility"
 	| "mobile.chrome.clear_search"
 	| "mobile.chrome.close_conversations"
 	| "mobile.chrome.composer.dismiss_keyboard"
@@ -2477,6 +2506,35 @@ export type NoParamKey =
 	| "mobile.asks.truncated"
 	| "mobile.asks.unskip"
 	| "mobile.asks.urgent"
+	| "mobile.backdrops.apply"
+	| "mobile.backdrops.both"
+	| "mobile.backdrops.chat"
+	| "mobile.backdrops.choose"
+	| "mobile.backdrops.contours"
+	| "mobile.backdrops.custom"
+	| "mobile.backdrops.formats"
+	| "mobile.backdrops.hexagons"
+	| "mobile.backdrops.invalid_file"
+	| "mobile.backdrops.invalid_schema"
+	| "mobile.backdrops.leaves"
+	| "mobile.backdrops.less"
+	| "mobile.backdrops.media"
+	| "mobile.backdrops.more"
+	| "mobile.backdrops.new_chat"
+	| "mobile.backdrops.none"
+	| "mobile.backdrops.rain"
+	| "mobile.backdrops.reset"
+	| "mobile.backdrops.save_failed"
+	| "mobile.backdrops.schema"
+	| "mobile.backdrops.schema_hint"
+	| "mobile.backdrops.snow"
+	| "mobile.backdrops.source"
+	| "mobile.backdrops.stars"
+	| "mobile.backdrops.target"
+	| "mobile.backdrops.theme"
+	| "mobile.backdrops.tile"
+	| "mobile.backdrops.title"
+	| "mobile.backdrops.visibility"
 	| "mobile.chrome.clear_search"
 	| "mobile.chrome.close_conversations"
 	| "mobile.chrome.composer.dismiss_keyboard"
@@ -4392,6 +4450,35 @@ export type MessageParams = {
 	"mobile.asks.truncated": NoParams;
 	"mobile.asks.unskip": NoParams;
 	"mobile.asks.urgent": NoParams;
+	"mobile.backdrops.apply": NoParams;
+	"mobile.backdrops.both": NoParams;
+	"mobile.backdrops.chat": NoParams;
+	"mobile.backdrops.choose": NoParams;
+	"mobile.backdrops.contours": NoParams;
+	"mobile.backdrops.custom": NoParams;
+	"mobile.backdrops.formats": NoParams;
+	"mobile.backdrops.hexagons": NoParams;
+	"mobile.backdrops.invalid_file": NoParams;
+	"mobile.backdrops.invalid_schema": NoParams;
+	"mobile.backdrops.leaves": NoParams;
+	"mobile.backdrops.less": NoParams;
+	"mobile.backdrops.media": NoParams;
+	"mobile.backdrops.more": NoParams;
+	"mobile.backdrops.new_chat": NoParams;
+	"mobile.backdrops.none": NoParams;
+	"mobile.backdrops.rain": NoParams;
+	"mobile.backdrops.reset": NoParams;
+	"mobile.backdrops.save_failed": NoParams;
+	"mobile.backdrops.schema": NoParams;
+	"mobile.backdrops.schema_hint": NoParams;
+	"mobile.backdrops.snow": NoParams;
+	"mobile.backdrops.source": NoParams;
+	"mobile.backdrops.stars": NoParams;
+	"mobile.backdrops.target": NoParams;
+	"mobile.backdrops.theme": NoParams;
+	"mobile.backdrops.tile": NoParams;
+	"mobile.backdrops.title": NoParams;
+	"mobile.backdrops.visibility": NoParams;
 	"mobile.chrome.clear_search": NoParams;
 	"mobile.chrome.close_conversations": NoParams;
 	"mobile.chrome.composer.dismiss_keyboard": NoParams;
@@ -6748,6 +6835,35 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.asks.truncated": "Showing the newest questions. Open a conversation to see the rest.",
 	"mobile.asks.unskip": "Answer this question",
 	"mobile.asks.urgent": "· Urgent",
+	"mobile.backdrops.apply": "Apply background",
+	"mobile.backdrops.both": "Use for both new and active chats",
+	"mobile.backdrops.chat": "Active chats",
+	"mobile.backdrops.choose": "Choose photo or video",
+	"mobile.backdrops.contours": "Contours",
+	"mobile.backdrops.custom": "Custom effect",
+	"mobile.backdrops.formats": "Choose a photo, GIF or muted looping video up to 50 MB. A cached copy is used across accounts on this device.",
+	"mobile.backdrops.hexagons": "Hexagons",
+	"mobile.backdrops.invalid_file": "Can’t use this file. Choose a different photo or video.",
+	"mobile.backdrops.invalid_schema": "Check the JSON syntax, field names and ranges.",
+	"mobile.backdrops.leaves": "Autumn leaves",
+	"mobile.backdrops.less": "Decrease visibility",
+	"mobile.backdrops.media": "Photo or video",
+	"mobile.backdrops.more": "Increase visibility",
+	"mobile.backdrops.new_chat": "New chats",
+	"mobile.backdrops.none": "None",
+	"mobile.backdrops.rain": "Matrix rain",
+	"mobile.backdrops.reset": "Reset to theme default",
+	"mobile.backdrops.save_failed": "Couldn’t save this background. Check your available storage and try again.",
+	"mobile.backdrops.schema": "Effect settings (JSON)",
+	"mobile.backdrops.schema_hint": "Set type to rain or stars. Adjust speed (0–3), density (1–100), size (8–32) and color (#RRGGBB). For rain, set characters to any 1–64 characters.",
+	"mobile.backdrops.snow": "Snow",
+	"mobile.backdrops.source": "Background",
+	"mobile.backdrops.stars": "Drifting stars",
+	"mobile.backdrops.target": "Show on",
+	"mobile.backdrops.theme": "Theme default",
+	"mobile.backdrops.tile": "Repeat as a texture",
+	"mobile.backdrops.title": "Chat backgrounds",
+	"mobile.backdrops.visibility": "Visibility",
 	"mobile.chrome.clear_search": "Clear search",
 	"mobile.chrome.close_conversations": "Close conversations",
 	"mobile.chrome.composer.dismiss_keyboard": "Dismiss keyboard",
@@ -9089,6 +9205,35 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.asks.truncated": { role: "status", note: "Line above the list when the relay returned only the newest questions. Two sentences with final full stops." },
 	"mobile.asks.unskip": { role: "button", note: "Link shown after the reader skipped a question: takes the skip back so the question can be answered. No final full stop." },
 	"mobile.asks.urgent": { role: "meta", note: "Suffix after an ask's state line marking it urgent. Keep the leading middle dot. Capitalised after the dot (sentence-case rule); the relay web page's lowercase wording is a follow-up. No final full stop." },
+	"mobile.backdrops.apply": { role: "button", note: "Save the selected background on this device." },
+	"mobile.backdrops.both": { role: "button", note: "Checkbox: apply this choice to both screens together." },
+	"mobile.backdrops.chat": { role: "button", note: "Conversations after the first message, including existing chats." },
+	"mobile.backdrops.choose": { role: "button", note: "Opens the system picker." },
+	"mobile.backdrops.contours": { role: "button", note: "Twisting curves in the default themes." },
+	"mobile.backdrops.custom": { role: "button", note: "Use editable settings for Matrix rain or drifting stars." },
+	"mobile.backdrops.formats": { role: "help", note: "The app mutes and loops videos. The system may clear the cached copy. Preserve the file size limit." },
+	"mobile.backdrops.hexagons": { role: "button", note: "Illuminated hexagon mesh." },
+	"mobile.backdrops.invalid_file": { role: "status", note: "The media is unavailable, unsupported or too large." },
+	"mobile.backdrops.invalid_schema": { role: "status", note: "Invalid custom effect; the reader cannot apply it until corrected." },
+	"mobile.backdrops.leaves": { role: "button", note: "Background option: autumn leaves falling across the screen." },
+	"mobile.backdrops.less": { role: "button", note: "Lower the background’s opacity." },
+	"mobile.backdrops.media": { role: "button", note: "Use an image, GIF or video from this device." },
+	"mobile.backdrops.more": { role: "button", note: "Raise the background’s opacity." },
+	"mobile.backdrops.new_chat": { role: "button", note: "The welcome screen before the first message." },
+	"mobile.backdrops.none": { role: "button", note: "Disable all chat backgrounds for this screen." },
+	"mobile.backdrops.rain": { role: "button", note: "Falling rows of characters. Matrix is a theme name." },
+	"mobile.backdrops.reset": { role: "button", note: "Remove the background and visibility overrides for the chosen screen." },
+	"mobile.backdrops.save_failed": { role: "status", note: "Saving the settings on this device failed." },
+	"mobile.backdrops.schema": { role: "heading", note: "Editable JSON settings for rain or stars." },
+	"mobile.backdrops.schema_hint": { role: "help", note: "Keep JSON keys type, speed, density, size, color and characters, values rain and stars, and #RRGGBB in English. Preserve all numeric ranges." },
+	"mobile.backdrops.snow": { role: "button", note: "Snowflakes falling in the Arctic theme." },
+	"mobile.backdrops.source": { role: "heading", note: "Group of selectable effects or media behind the chat." },
+	"mobile.backdrops.stars": { role: "button", note: "Background option: a drifting field of stars." },
+	"mobile.backdrops.target": { role: "heading", note: "Which type of chat the background is for." },
+	"mobile.backdrops.theme": { role: "button", note: "Inherit the current theme’s own background, if any." },
+	"mobile.backdrops.tile": { role: "button", note: "Checkbox: repeat the selected image in tiles to create a texture instead of scaling it to cover the background." },
+	"mobile.backdrops.title": { role: "heading", note: "Settings row and editor title. Backgrounds are decorative visuals behind the conversation, not background activity." },
+	"mobile.backdrops.visibility": { role: "heading", note: "Background strength expressed as a percentage; higher is stronger." },
 	"mobile.chrome.clear_search": { role: "button", note: "Empties the search text. Used in three places: the accessible name of the small × inside the sidebar's search field (shown only while the field has text), and the visible button label under 'Nothing matches that.' in the sidebar's no-match empty state and on the Past sessions screen. Short imperative, no final full stop." },
 	"mobile.chrome.close_conversations": { role: "button", note: "Accessible name (screen readers only, never shown) of two controls that both dismiss the conversations sidebar: the ✕ in the sidebar header and the dimmed page strip beside the open sidebar. 'Conversations' is the sidebar's list of chat sessions, not one conversation. Imperative, no final full stop." },
 	"mobile.chrome.composer.dismiss_keyboard": { role: "button", note: "Build389 shared composer context strip / exclusive home presentation. Preserve {count} plural and {host} parameters where present." },
@@ -11444,6 +11589,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "تُعرض أحدث الأسئلة فقط. افتح محادثة لعرض الباقي.",
 		"mobile.asks.unskip": "الإجابة عن هذا السؤال",
 		"mobile.asks.urgent": "· عاجل",
+		"mobile.backdrops.apply": "تطبيق الخلفية",
+		"mobile.backdrops.both": "استخدام الخلفية للمحادثات الجديدة والجارية معًا",
+		"mobile.backdrops.chat": "المحادثات الجارية",
+		"mobile.backdrops.choose": "اختيار صورة أو فيديو",
+		"mobile.backdrops.contours": "منحنيات",
+		"mobile.backdrops.custom": "تأثير مخصّص",
+		"mobile.backdrops.formats": "اختر صورة أو ملف GIF أو فيديو بحجم لا يتجاوز 50 MB. يتكرر تشغيل الفيديو بلا صوت. تستخدم كل الحسابات على هذا الجهاز النسخة نفسها من ذاكرة التخزين المؤقت.",
+		"mobile.backdrops.hexagons": "أشكال سداسية",
+		"mobile.backdrops.invalid_file": "لا يمكن استخدام هذا الملف. اختر صورة أخرى أو فيديو آخر.",
+		"mobile.backdrops.invalid_schema": "تحقّق من صياغة JSON وأسماء الحقول ونطاقات القيم.",
+		"mobile.backdrops.leaves": "أوراق الخريف",
+		"mobile.backdrops.less": "تقليل وضوح الخلفية",
+		"mobile.backdrops.media": "صورة أو فيديو",
+		"mobile.backdrops.more": "زيادة وضوح الخلفية",
+		"mobile.backdrops.new_chat": "المحادثات الجديدة",
+		"mobile.backdrops.none": "بلا خلفية",
+		"mobile.backdrops.rain": "مطر Matrix",
+		"mobile.backdrops.reset": "استعادة إعدادات السمة الافتراضية",
+		"mobile.backdrops.save_failed": "تعذّر حفظ هذه الخلفية. تحقّق من مساحة التخزين المتاحة وحاول مرة أخرى.",
+		"mobile.backdrops.schema": "إعدادات التأثير (JSON)",
+		"mobile.backdrops.schema_hint": "أدخل في حقل type القيمة rain أو stars. اضبط قيمة speed (0–3)، وقيمة density (1–100)، وقيمة size (8–32)، وقيمة color (#RRGGBB). مع rain، أدخل في حقل characters من 1 إلى 64 رمزًا من اختيارك.",
+		"mobile.backdrops.snow": "ثلج",
+		"mobile.backdrops.source": "الخلفية",
+		"mobile.backdrops.stars": "نجوم متحركة",
+		"mobile.backdrops.target": "مكان العرض",
+		"mobile.backdrops.theme": "خلفية السمة",
+		"mobile.backdrops.tile": "تكرار الصورة كنقش",
+		"mobile.backdrops.title": "خلفيات المحادثات",
+		"mobile.backdrops.visibility": "وضوح الخلفية",
 		"mobile.chrome.clear_search": "مسح البحث",
 		"mobile.chrome.close_conversations": "إغلاق المحادثات",
 		"mobile.chrome.composer.dismiss_keyboard": "إخفاء لوحة المفاتيح",
@@ -13783,6 +13957,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "Se muestran las preguntas más recientes. Abre una conversación para ver el resto.",
 		"mobile.asks.unskip": "Responder esta pregunta",
 		"mobile.asks.urgent": "· Urgente",
+		"mobile.backdrops.apply": "Aplicar fondo",
+		"mobile.backdrops.both": "Usar en chats nuevos y activos",
+		"mobile.backdrops.chat": "Chats activos",
+		"mobile.backdrops.choose": "Elegir foto o vídeo",
+		"mobile.backdrops.contours": "Contornos",
+		"mobile.backdrops.custom": "Efecto personalizado",
+		"mobile.backdrops.formats": "Elige una foto, un GIF o un vídeo de hasta 50 MB. Los vídeos se repiten sin sonido. Todas las cuentas de este dispositivo usan la misma copia en caché.",
+		"mobile.backdrops.hexagons": "Hexágonos",
+		"mobile.backdrops.invalid_file": "No se puede usar este archivo. Elige otra foto u otro vídeo.",
+		"mobile.backdrops.invalid_schema": "Revisa la sintaxis JSON, los nombres de los campos y los intervalos de valores.",
+		"mobile.backdrops.leaves": "Hojas de otoño",
+		"mobile.backdrops.less": "Reducir la opacidad",
+		"mobile.backdrops.media": "Foto o vídeo",
+		"mobile.backdrops.more": "Aumentar la opacidad",
+		"mobile.backdrops.new_chat": "Chats nuevos",
+		"mobile.backdrops.none": "Ninguno",
+		"mobile.backdrops.rain": "Lluvia de Matrix",
+		"mobile.backdrops.reset": "Restablecer los valores del tema",
+		"mobile.backdrops.save_failed": "No se pudo guardar el fondo. Comprueba el espacio disponible y vuelve a intentarlo.",
+		"mobile.backdrops.schema": "Ajustes del efecto (JSON)",
+		"mobile.backdrops.schema_hint": "Asigna a type el valor rain o stars. Ajusta speed (0–3), density (1–100), size (8–32) y color (#RRGGBB). Para rain, escribe en characters los caracteres que quieras (1–64).",
+		"mobile.backdrops.snow": "Nieve",
+		"mobile.backdrops.source": "Fondo",
+		"mobile.backdrops.stars": "Estrellas en movimiento",
+		"mobile.backdrops.target": "Mostrar en",
+		"mobile.backdrops.theme": "Fondo del tema",
+		"mobile.backdrops.tile": "Repetir la imagen en mosaico",
+		"mobile.backdrops.title": "Fondos de chat",
+		"mobile.backdrops.visibility": "Opacidad",
 		"mobile.chrome.clear_search": "Borrar búsqueda",
 		"mobile.chrome.close_conversations": "Cerrar conversaciones",
 		"mobile.chrome.composer.dismiss_keyboard": "Ocultar teclado",
@@ -16122,6 +16325,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "Affichage des questions les plus récentes. Ouvrez une conversation pour voir le reste.",
 		"mobile.asks.unskip": "Répondre à cette question",
 		"mobile.asks.urgent": "· Urgent",
+		"mobile.backdrops.apply": "Appliquer l’arrière-plan",
+		"mobile.backdrops.both": "Utiliser pour les nouveaux chats et les chats en cours",
+		"mobile.backdrops.chat": "Chats en cours",
+		"mobile.backdrops.choose": "Choisir une photo ou une vidéo",
+		"mobile.backdrops.contours": "Courbes",
+		"mobile.backdrops.custom": "Effet personnalisé",
+		"mobile.backdrops.formats": "Choisissez une photo, un GIF ou une vidéo de 50 Mo maximum. Les vidéos tournent en boucle sans son. Tous les comptes de cet appareil utilisent la même copie en cache.",
+		"mobile.backdrops.hexagons": "Hexagones",
+		"mobile.backdrops.invalid_file": "Impossible d’utiliser ce fichier. Choisissez une autre photo ou vidéo.",
+		"mobile.backdrops.invalid_schema": "Vérifiez la syntaxe JSON, les noms des champs et les plages de valeurs.",
+		"mobile.backdrops.leaves": "Feuilles d’automne",
+		"mobile.backdrops.less": "Réduire l’opacité",
+		"mobile.backdrops.media": "Photo ou vidéo",
+		"mobile.backdrops.more": "Augmenter l’opacité",
+		"mobile.backdrops.new_chat": "Nouveaux chats",
+		"mobile.backdrops.none": "Aucun",
+		"mobile.backdrops.rain": "Pluie Matrix",
+		"mobile.backdrops.reset": "Rétablir les réglages du thème",
+		"mobile.backdrops.save_failed": "Impossible d’enregistrer cet arrière-plan. Vérifiez l’espace disponible et réessayez.",
+		"mobile.backdrops.schema": "Réglages de l’effet (JSON)",
+		"mobile.backdrops.schema_hint": "Définissez type sur rain ou stars. Ajustez speed (0–3), density (1–100), size (8–32) et color (#RRGGBB). Pour rain, saisissez 1–64 caractères au choix dans characters.",
+		"mobile.backdrops.snow": "Neige",
+		"mobile.backdrops.source": "Arrière-plan",
+		"mobile.backdrops.stars": "Étoiles à la dérive",
+		"mobile.backdrops.target": "Afficher dans",
+		"mobile.backdrops.theme": "Arrière-plan du thème",
+		"mobile.backdrops.tile": "Répéter l’image en mosaïque",
+		"mobile.backdrops.title": "Arrière-plans des chats",
+		"mobile.backdrops.visibility": "Opacité",
 		"mobile.chrome.clear_search": "Effacer la recherche",
 		"mobile.chrome.close_conversations": "Fermer les conversations",
 		"mobile.chrome.composer.dismiss_keyboard": "Masquer le clavier",
@@ -18461,6 +18693,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "सबसे नए सवाल दिखाए जा रहे हैं। बाकी देखने के लिए कोई बातचीत खोलें।",
 		"mobile.asks.unskip": "इस सवाल का उत्तर दें",
 		"mobile.asks.urgent": "· अत्यावश्यक",
+		"mobile.backdrops.apply": "बैकग्राउंड लागू करें",
+		"mobile.backdrops.both": "नई और चल रही दोनों तरह की चैट में इस्तेमाल करें",
+		"mobile.backdrops.chat": "चल रही चैट",
+		"mobile.backdrops.choose": "फ़ोटो या वीडियो चुनें",
+		"mobile.backdrops.contours": "घुमावदार रेखाएँ",
+		"mobile.backdrops.custom": "कस्टम इफ़ेक्ट",
+		"mobile.backdrops.formats": "50 MB तक की फ़ोटो, GIF या वीडियो चुनें। वीडियो बिना आवाज़ के बार-बार चलेगा। इस डिवाइस के सभी खाते कैश में रखी एक ही कॉपी इस्तेमाल करते हैं।",
+		"mobile.backdrops.hexagons": "षट्कोण",
+		"mobile.backdrops.invalid_file": "इस फ़ाइल का इस्तेमाल नहीं हो सकता। कोई दूसरी फ़ोटो या वीडियो चुनें।",
+		"mobile.backdrops.invalid_schema": "JSON का सिंटैक्स, फ़ील्ड के नाम और मानों की सीमाएँ जाँचें।",
+		"mobile.backdrops.leaves": "पतझड़ के पत्ते",
+		"mobile.backdrops.less": "बैकग्राउंड कम दिखाएँ",
+		"mobile.backdrops.media": "फ़ोटो या वीडियो",
+		"mobile.backdrops.more": "बैकग्राउंड ज़्यादा दिखाएँ",
+		"mobile.backdrops.new_chat": "नई चैट",
+		"mobile.backdrops.none": "कोई नहीं",
+		"mobile.backdrops.rain": "Matrix की बारिश",
+		"mobile.backdrops.reset": "थीम की डिफ़ॉल्ट सेटिंग्स बहाल करें",
+		"mobile.backdrops.save_failed": "बैकग्राउंड सहेजा नहीं जा सका। डिवाइस में खाली जगह जाँचें और फिर से कोशिश करें।",
+		"mobile.backdrops.schema": "इफ़ेक्ट की सेटिंग्स (JSON)",
+		"mobile.backdrops.schema_hint": "type में rain या stars लिखें। speed (0–3), density (1–100), size (8–32) और color (#RRGGBB) सेट करें। rain के लिए characters में अपनी पसंद के 1–64 अक्षर डालें।",
+		"mobile.backdrops.snow": "बर्फ़बारी",
+		"mobile.backdrops.source": "बैकग्राउंड",
+		"mobile.backdrops.stars": "तैरते तारे",
+		"mobile.backdrops.target": "कहाँ दिखाएँ",
+		"mobile.backdrops.theme": "थीम का डिफ़ॉल्ट",
+		"mobile.backdrops.tile": "पैटर्न बनाने के लिए तस्वीर दोहराएँ",
+		"mobile.backdrops.title": "चैट के बैकग्राउंड",
+		"mobile.backdrops.visibility": "बैकग्राउंड कितना दिखे",
 		"mobile.chrome.clear_search": "खोज साफ़ करें",
 		"mobile.chrome.close_conversations": "बातचीत बंद करें",
 		"mobile.chrome.composer.dismiss_keyboard": "कीबोर्ड छिपाएँ",
@@ -20800,6 +21061,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "최신 질문만 표시해요. 나머지는 대화를 열어 확인하세요.",
 		"mobile.asks.unskip": "이 질문에 답하기",
 		"mobile.asks.urgent": "· 긴급",
+		"mobile.backdrops.apply": "배경 적용",
+		"mobile.backdrops.both": "새 채팅과 진행 중인 채팅에 모두 적용",
+		"mobile.backdrops.chat": "진행 중인 채팅",
+		"mobile.backdrops.choose": "사진 또는 동영상 선택",
+		"mobile.backdrops.contours": "곡선",
+		"mobile.backdrops.custom": "사용자 지정 효과",
+		"mobile.backdrops.formats": "50MB 이하의 사진, GIF 또는 동영상을 선택하세요. 동영상은 소리 없이 반복 재생돼요. 이 기기의 모든 계정에서 캐시에 저장된 사본 하나를 함께 사용해요.",
+		"mobile.backdrops.hexagons": "육각형",
+		"mobile.backdrops.invalid_file": "이 파일은 사용할 수 없어요. 다른 사진이나 동영상을 선택하세요.",
+		"mobile.backdrops.invalid_schema": "JSON 문법, 필드 이름, 값의 범위를 확인하세요.",
+		"mobile.backdrops.leaves": "낙엽",
+		"mobile.backdrops.less": "불투명도 낮추기",
+		"mobile.backdrops.media": "사진 또는 동영상",
+		"mobile.backdrops.more": "불투명도 높이기",
+		"mobile.backdrops.new_chat": "새 채팅",
+		"mobile.backdrops.none": "없음",
+		"mobile.backdrops.rain": "Matrix 문자 비",
+		"mobile.backdrops.reset": "테마 기본값으로 재설정",
+		"mobile.backdrops.save_failed": "배경을 저장하지 못했어요. 남은 저장 공간을 확인하고 다시 시도하세요.",
+		"mobile.backdrops.schema": "효과 설정(JSON)",
+		"mobile.backdrops.schema_hint": "type 항목에 rain 또는 stars 중 하나를 입력하세요. speed(0–3), density(1–100), size(8–32), color(#RRGGBB) 값을 조절하세요. rain 효과를 쓸 때는 characters 항목에 원하는 문자를 1–64자 입력하세요.",
+		"mobile.backdrops.snow": "눈",
+		"mobile.backdrops.source": "배경",
+		"mobile.backdrops.stars": "흐르는 별",
+		"mobile.backdrops.target": "표시할 채팅",
+		"mobile.backdrops.theme": "테마 기본값",
+		"mobile.backdrops.tile": "이미지를 패턴으로 반복",
+		"mobile.backdrops.title": "채팅 배경",
+		"mobile.backdrops.visibility": "불투명도",
 		"mobile.chrome.clear_search": "검색어 지우기",
 		"mobile.chrome.close_conversations": "대화 목록 닫기",
 		"mobile.chrome.composer.dismiss_keyboard": "키보드 닫기",
@@ -23139,6 +23429,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "Mostrando as perguntas mais recentes. Abra uma conversa para ver o restante.",
 		"mobile.asks.unskip": "Responder esta pergunta",
 		"mobile.asks.urgent": "· Urgente",
+		"mobile.backdrops.apply": "Aplicar plano de fundo",
+		"mobile.backdrops.both": "Usar em chats novos e ativos",
+		"mobile.backdrops.chat": "Chats ativos",
+		"mobile.backdrops.choose": "Escolher foto ou vídeo",
+		"mobile.backdrops.contours": "Contornos",
+		"mobile.backdrops.custom": "Efeito personalizado",
+		"mobile.backdrops.formats": "Escolha uma foto, um GIF ou um vídeo de até 50 MB. O vídeo se repete sem som. Todas as contas neste dispositivo usam a mesma cópia em cache.",
+		"mobile.backdrops.hexagons": "Hexágonos",
+		"mobile.backdrops.invalid_file": "Não é possível usar este arquivo. Escolha outra foto ou outro vídeo.",
+		"mobile.backdrops.invalid_schema": "Confira a sintaxe JSON, os nomes dos campos e os intervalos de valores.",
+		"mobile.backdrops.leaves": "Folhas de outono",
+		"mobile.backdrops.less": "Diminuir a opacidade",
+		"mobile.backdrops.media": "Foto ou vídeo",
+		"mobile.backdrops.more": "Aumentar a opacidade",
+		"mobile.backdrops.new_chat": "Novos chats",
+		"mobile.backdrops.none": "Nenhum",
+		"mobile.backdrops.rain": "Chuva de Matrix",
+		"mobile.backdrops.reset": "Restaurar o padrão do tema",
+		"mobile.backdrops.save_failed": "Não foi possível salvar o plano de fundo. Confira o espaço disponível e tente novamente.",
+		"mobile.backdrops.schema": "Configurações do efeito (JSON)",
+		"mobile.backdrops.schema_hint": "Defina type como rain ou stars. Ajuste speed (0–3), density (1–100), size (8–32) e color (#RRGGBB). Para rain, insira em characters os caracteres que quiser (1–64).",
+		"mobile.backdrops.snow": "Neve",
+		"mobile.backdrops.source": "Plano de fundo",
+		"mobile.backdrops.stars": "Estrelas em movimento",
+		"mobile.backdrops.target": "Mostrar em",
+		"mobile.backdrops.theme": "Padrão do tema",
+		"mobile.backdrops.tile": "Repetir a imagem em mosaico",
+		"mobile.backdrops.title": "Planos de fundo dos chats",
+		"mobile.backdrops.visibility": "Opacidade",
 		"mobile.chrome.clear_search": "Limpar busca",
 		"mobile.chrome.close_conversations": "Fechar conversas",
 		"mobile.chrome.composer.dismiss_keyboard": "Ocultar teclado",
@@ -25478,6 +25797,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "Показаны самые новые вопросы. Откройте беседу, чтобы увидеть остальные.",
 		"mobile.asks.unskip": "Ответить на этот вопрос",
 		"mobile.asks.urgent": "· Срочно",
+		"mobile.backdrops.apply": "Применить фон",
+		"mobile.backdrops.both": "Использовать в новых и активных чатах",
+		"mobile.backdrops.chat": "Активные чаты",
+		"mobile.backdrops.choose": "Выбрать фото или видео",
+		"mobile.backdrops.contours": "Контуры",
+		"mobile.backdrops.custom": "Свой эффект",
+		"mobile.backdrops.formats": "Выберите фото, GIF или видео размером до 50 МБ. Видео повторяется без звука. Все аккаунты на этом устройстве используют одну и ту же копию из кэша.",
+		"mobile.backdrops.hexagons": "Шестиугольники",
+		"mobile.backdrops.invalid_file": "Не удаётся использовать этот файл. Выберите другое фото или видео.",
+		"mobile.backdrops.invalid_schema": "Проверьте синтаксис JSON, имена полей и диапазоны значений.",
+		"mobile.backdrops.leaves": "Осенние листья",
+		"mobile.backdrops.less": "Уменьшить непрозрачность",
+		"mobile.backdrops.media": "Фото или видео",
+		"mobile.backdrops.more": "Увеличить непрозрачность",
+		"mobile.backdrops.new_chat": "Новые чаты",
+		"mobile.backdrops.none": "Нет",
+		"mobile.backdrops.rain": "Дождь Matrix",
+		"mobile.backdrops.reset": "Вернуть настройки темы",
+		"mobile.backdrops.save_failed": "Не удалось сохранить фон. Проверьте, сколько места осталось на устройстве, и повторите попытку.",
+		"mobile.backdrops.schema": "Настройки эффекта (JSON)",
+		"mobile.backdrops.schema_hint": "Укажите rain или stars в поле type. Настройте speed (0–3), density (1–100), size (8–32) и color (#RRGGBB). Для rain введите в поле characters любые символы (1–64).",
+		"mobile.backdrops.snow": "Снег",
+		"mobile.backdrops.source": "Фон",
+		"mobile.backdrops.stars": "Плывущие звёзды",
+		"mobile.backdrops.target": "Где показывать",
+		"mobile.backdrops.theme": "Фон темы",
+		"mobile.backdrops.tile": "Замостить фон изображением",
+		"mobile.backdrops.title": "Фоны чатов",
+		"mobile.backdrops.visibility": "Непрозрачность",
 		"mobile.chrome.clear_search": "Очистить поиск",
 		"mobile.chrome.close_conversations": "Закрыть список бесед",
 		"mobile.chrome.composer.dismiss_keyboard": "Скрыть клавиатуру",
@@ -27817,6 +28165,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "Показано найновіші питання. Відкрийте розмову, щоб побачити решту.",
 		"mobile.asks.unskip": "Відповісти на це питання",
 		"mobile.asks.urgent": "· Терміново",
+		"mobile.backdrops.apply": "Застосувати тло",
+		"mobile.backdrops.both": "Використовувати в нових і активних чатах",
+		"mobile.backdrops.chat": "Активні чати",
+		"mobile.backdrops.choose": "Вибрати фото або відео",
+		"mobile.backdrops.contours": "Контури",
+		"mobile.backdrops.custom": "Власний ефект",
+		"mobile.backdrops.formats": "Виберіть фото, GIF або відео розміром до 50 МБ. Відео повторюватиметься без звуку. Усі облікові записи на цьому пристрої використовують ту саму копію з кешу.",
+		"mobile.backdrops.hexagons": "Шестикутники",
+		"mobile.backdrops.invalid_file": "Цей файл не можна використати. Виберіть інше фото або відео.",
+		"mobile.backdrops.invalid_schema": "Перевірте синтаксис JSON, назви полів і діапазони значень.",
+		"mobile.backdrops.leaves": "Осіннє листя",
+		"mobile.backdrops.less": "Зменшити непрозорість",
+		"mobile.backdrops.media": "Фото або відео",
+		"mobile.backdrops.more": "Збільшити непрозорість",
+		"mobile.backdrops.new_chat": "Нові чати",
+		"mobile.backdrops.none": "Без тла",
+		"mobile.backdrops.rain": "Дощ Matrix",
+		"mobile.backdrops.reset": "Відновити типові налаштування теми",
+		"mobile.backdrops.save_failed": "Не вдалося зберегти тло. Перевірте, скільки вільного місця на пристрої, і спробуйте ще раз.",
+		"mobile.backdrops.schema": "Налаштування ефекту (JSON)",
+		"mobile.backdrops.schema_hint": "У полі type вкажіть rain або stars. Налаштуйте speed (0–3), density (1–100), size (8–32) і color (#RRGGBB). Для rain введіть у полі characters будь-які символи (1–64).",
+		"mobile.backdrops.snow": "Сніг",
+		"mobile.backdrops.source": "Тло",
+		"mobile.backdrops.stars": "Рухомі зорі",
+		"mobile.backdrops.target": "Де показувати",
+		"mobile.backdrops.theme": "Типове тло теми",
+		"mobile.backdrops.tile": "Повторювати зображення як візерунок",
+		"mobile.backdrops.title": "Тло чатів",
+		"mobile.backdrops.visibility": "Непрозорість",
 		"mobile.chrome.clear_search": "Очистити пошук",
 		"mobile.chrome.close_conversations": "Закрити розмови",
 		"mobile.chrome.composer.dismiss_keyboard": "Сховати клавіатуру",
@@ -30156,6 +30533,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "تازہ ترین سوالات دکھائے جا رہے ہیں۔ باقی دیکھنے کے لیے کوئی گفتگو کھولیں۔",
 		"mobile.asks.unskip": "اس سوال کا جواب دیں",
 		"mobile.asks.urgent": "· فوری",
+		"mobile.backdrops.apply": "پس منظر لگائیں",
+		"mobile.backdrops.both": "نئی اور جاری دونوں طرح کی چیٹس میں استعمال کریں",
+		"mobile.backdrops.chat": "جاری چیٹس",
+		"mobile.backdrops.choose": "تصویر یا ویڈیو منتخب کریں",
+		"mobile.backdrops.contours": "خم دار لکیریں",
+		"mobile.backdrops.custom": "حسب ضرورت ایفیکٹ",
+		"mobile.backdrops.formats": "50 MB تک کی تصویر، GIF یا ویڈیو منتخب کریں۔ ویڈیو بغیر آواز کے بار بار چلے گی۔ اس ڈیوائس پر سبھی اکاؤنٹس کیش میں موجود ایک ہی کاپی استعمال کرتے ہیں۔",
+		"mobile.backdrops.hexagons": "مسدس",
+		"mobile.backdrops.invalid_file": "یہ فائل استعمال نہیں ہو سکتی۔ کوئی اور تصویر یا ویڈیو منتخب کریں۔",
+		"mobile.backdrops.invalid_schema": "JSON کی ساخت، فیلڈز کے نام اور اقدار کی حدود چیک کریں۔",
+		"mobile.backdrops.leaves": "خزاں کے پتے",
+		"mobile.backdrops.less": "پس منظر کم نمایاں کریں",
+		"mobile.backdrops.media": "تصویر یا ویڈیو",
+		"mobile.backdrops.more": "پس منظر زیادہ نمایاں کریں",
+		"mobile.backdrops.new_chat": "نئی چیٹس",
+		"mobile.backdrops.none": "کوئی نہیں",
+		"mobile.backdrops.rain": "Matrix کی بارش",
+		"mobile.backdrops.reset": "تھیم کی ڈیفالٹ ترتیبات بحال کریں",
+		"mobile.backdrops.save_failed": "پس منظر محفوظ نہیں ہو سکا۔ ڈیوائس پر خالی جگہ چیک کریں اور دوبارہ کوشش کریں۔",
+		"mobile.backdrops.schema": "ایفیکٹ کی ترتیبات (JSON)",
+		"mobile.backdrops.schema_hint": "فیلڈ type میں rain یا stars لکھیں۔ speed (0–3)، density (1–100)، size (8–32) اور color (#RRGGBB) سیٹ کریں۔ rain کے لیے characters میں اپنی پسند کے 1–64 حروف لکھیں۔",
+		"mobile.backdrops.snow": "برف باری",
+		"mobile.backdrops.source": "پس منظر",
+		"mobile.backdrops.stars": "تیرتے ستارے",
+		"mobile.backdrops.target": "کہاں دکھائیں",
+		"mobile.backdrops.theme": "تھیم کا ڈیفالٹ",
+		"mobile.backdrops.tile": "پیٹرن بنانے کے لیے تصویر دہرائیں",
+		"mobile.backdrops.title": "چیٹ کے پس منظر",
+		"mobile.backdrops.visibility": "پس منظر کتنا نمایاں ہو",
 		"mobile.chrome.clear_search": "تلاش صاف کریں",
 		"mobile.chrome.close_conversations": "گفتگوئیں بند کریں",
 		"mobile.chrome.composer.dismiss_keyboard": "کی بورڈ بند کریں",
@@ -32495,6 +32901,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "Đang hiển thị các câu hỏi mới nhất. Mở một cuộc trò chuyện để xem phần còn lại.",
 		"mobile.asks.unskip": "Trả lời câu hỏi này",
 		"mobile.asks.urgent": "· Khẩn cấp",
+		"mobile.backdrops.apply": "Áp dụng hình nền",
+		"mobile.backdrops.both": "Dùng cho cả cuộc trò chuyện mới và cuộc trò chuyện đang diễn ra",
+		"mobile.backdrops.chat": "Cuộc trò chuyện đang diễn ra",
+		"mobile.backdrops.choose": "Chọn ảnh hoặc video",
+		"mobile.backdrops.contours": "Đường cong",
+		"mobile.backdrops.custom": "Hiệu ứng tùy chỉnh",
+		"mobile.backdrops.formats": "Chọn ảnh, ảnh GIF hoặc video có dung lượng tối đa 50 MB. Video sẽ phát lặp lại không có âm thanh. Các tài khoản trên thiết bị này dùng chung một bản sao trong cache.",
+		"mobile.backdrops.hexagons": "Lục giác",
+		"mobile.backdrops.invalid_file": "Không thể dùng tệp này. Hãy chọn ảnh hoặc video khác.",
+		"mobile.backdrops.invalid_schema": "Kiểm tra cú pháp JSON, tên trường và phạm vi giá trị.",
+		"mobile.backdrops.leaves": "Lá thu",
+		"mobile.backdrops.less": "Giảm độ đậm",
+		"mobile.backdrops.media": "Ảnh hoặc video",
+		"mobile.backdrops.more": "Tăng độ đậm",
+		"mobile.backdrops.new_chat": "Cuộc trò chuyện mới",
+		"mobile.backdrops.none": "Không có",
+		"mobile.backdrops.rain": "Mưa Matrix",
+		"mobile.backdrops.reset": "Khôi phục mặc định của giao diện",
+		"mobile.backdrops.save_failed": "Không thể lưu hình nền này. Kiểm tra dung lượng trống rồi thử lại.",
+		"mobile.backdrops.schema": "Cài đặt hiệu ứng (JSON)",
+		"mobile.backdrops.schema_hint": "Đặt type thành rain hoặc stars. Điều chỉnh speed (0–3), density (1–100), size (8–32) và color (#RRGGBB). Với rain, nhập các ký tự tùy ý (1–64 ký tự) vào characters.",
+		"mobile.backdrops.snow": "Tuyết rơi",
+		"mobile.backdrops.source": "Hình nền",
+		"mobile.backdrops.stars": "Sao trôi",
+		"mobile.backdrops.target": "Áp dụng cho",
+		"mobile.backdrops.theme": "Mặc định của giao diện",
+		"mobile.backdrops.tile": "Lặp ảnh thành họa tiết",
+		"mobile.backdrops.title": "Hình nền trò chuyện",
+		"mobile.backdrops.visibility": "Độ đậm",
 		"mobile.chrome.clear_search": "Xóa tìm kiếm",
 		"mobile.chrome.close_conversations": "Đóng danh sách cuộc trò chuyện",
 		"mobile.chrome.composer.dismiss_keyboard": "Ẩn bàn phím",
@@ -34834,6 +35269,35 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.truncated": "正在显示最新的问题。打开一个对话可查看其余问题。",
 		"mobile.asks.unskip": "回答这个问题",
 		"mobile.asks.urgent": "· 紧急",
+		"mobile.backdrops.apply": "应用背景",
+		"mobile.backdrops.both": "同时用于新聊天和进行中的聊天",
+		"mobile.backdrops.chat": "进行中的聊天",
+		"mobile.backdrops.choose": "选择照片或视频",
+		"mobile.backdrops.contours": "曲线",
+		"mobile.backdrops.custom": "自定义效果",
+		"mobile.backdrops.formats": "选择不超过50 MB的照片、GIF或视频。视频会静音循环播放。此设备上的所有账户共用同一份缓存副本。",
+		"mobile.backdrops.hexagons": "六边形",
+		"mobile.backdrops.invalid_file": "无法使用此文件。请选择其他照片或视频。",
+		"mobile.backdrops.invalid_schema": "请检查JSON语法、字段名和取值范围。",
+		"mobile.backdrops.leaves": "秋叶",
+		"mobile.backdrops.less": "降低不透明度",
+		"mobile.backdrops.media": "照片或视频",
+		"mobile.backdrops.more": "提高不透明度",
+		"mobile.backdrops.new_chat": "新聊天",
+		"mobile.backdrops.none": "无",
+		"mobile.backdrops.rain": "Matrix字符雨",
+		"mobile.backdrops.reset": "恢复主题默认设置",
+		"mobile.backdrops.save_failed": "无法保存此背景。请检查可用存储空间后重试。",
+		"mobile.backdrops.schema": "效果设置（JSON）",
+		"mobile.backdrops.schema_hint": "将type设为rain或stars。可调整speed（0–3）、density（1–100）、size（8–32）和color（#RRGGBB）。使用rain时，可在characters中填入任意1–64个字符。",
+		"mobile.backdrops.snow": "飘雪",
+		"mobile.backdrops.source": "背景",
+		"mobile.backdrops.stars": "星辰流转",
+		"mobile.backdrops.target": "显示位置",
+		"mobile.backdrops.theme": "主题默认背景",
+		"mobile.backdrops.tile": "平铺图片",
+		"mobile.backdrops.title": "聊天背景",
+		"mobile.backdrops.visibility": "不透明度",
 		"mobile.chrome.clear_search": "清除搜索",
 		"mobile.chrome.close_conversations": "关闭对话列表",
 		"mobile.chrome.composer.dismiss_keyboard": "收起键盘",

@@ -42,6 +42,14 @@ import {
 } from "@/features/auth/refusal";
 import { SignInPanel } from "@/features/auth/sign-in-panel";
 import { TransientNotice } from "@/features/auth/transient-notice";
+import {
+	ArcticCrest,
+	ChatBackground,
+} from "@/features/chat-background/background";
+import {
+	offerScene,
+	type SceneClock,
+} from "@/features/chat-background/handoff";
 import { cloudSlot } from "@/features/cloud-session/cloud-delivery";
 import { cloudRefusalCopy } from "@/features/cloud-session/cloud-refusal";
 import {
@@ -810,6 +818,13 @@ export default function Home({
 		!startup.snapshot.saving?.length;
 	const cloudDraftKey = "home-new-draft";
 	const [cloudStarting, setCloudStarting] = useState(false);
+	// router.push enqueues a navigation; the send can settle before the
+	// destination takes focus. Don't flash the bright welcome in that gap.
+	const [cloudHandoff, setCloudHandoff] = useState(false);
+	const sceneClock = useRef<SceneClock | null>(null);
+	useEffect(() => {
+		if (!focused) setCloudHandoff(false);
+	}, [focused]);
 	const cloudTarget = useHomeCloudTarget(
 		cloudDraftKey,
 		hasPairedComputer || awaitingDevice,
@@ -1621,6 +1636,11 @@ export default function Home({
 						useCloudCapacitySlice.getState().capacity ?? cloudCapacity,
 						"fast",
 					)?.rate;
+					setCloudHandoff(true);
+					offerScene(
+						cloudSlot(created.sessionId, cloudGrant.generation),
+						sceneClock.current,
+					);
 					router.push({
 						pathname: "/session/[id]",
 						params: {
@@ -1884,6 +1904,22 @@ export default function Home({
 		/>
 	);
 
+	// Echoes include the optimistic saving frame. Do not wait for the
+	// server ID, or briefly brighten again when that ID replaces the echo.
+	const backdrop = {
+		target:
+			adopted || echoes.length > 0 || cloudStarting || cloudHandoff
+				? ("chat" as const)
+				: ("newChat" as const),
+		focused:
+			focused &&
+			homeRecovery === null &&
+			(startup.snapshot.loaded ||
+				cloudTargetIsCloud ||
+				(!hasPairedComputer && !awaitingDevice)),
+		paused: workspaceDrawer.visible,
+	};
+	const crest = <ArcticCrest {...backdrop} />;
 	const composerColumn = (
 		<ReadableColumn
 			/* The readable measure: on a phone the SCREEN's cap already owns it (a
@@ -1893,6 +1929,7 @@ export default function Home({
 			 *  home). `null` leaves it off, `undefined` takes `layout.measure`. */
 			measure={split ? undefined : null}
 		>
+			<ChatBackground {...backdrop} clock={sceneClock} />
 			{/* One exclusive recovery story; a cached transcript is not an empty home.
 			 * Restoring is not evidence of expiry. No token/provider decisions here. */}
 			<View className="flex-1">
@@ -2401,6 +2438,7 @@ export default function Home({
 			) : null}
 			<DrawerSwipeClaim>
 				<Composer
+					crest={crest}
 					testID={SURFACE.homeComposer}
 					glass={chromeGlass}
 					onEditingChange={setEditing}

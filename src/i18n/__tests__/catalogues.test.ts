@@ -18,6 +18,8 @@ import agentAvatarContext from "@/i18n/catalogues/en/mobile.agent_avatar.context
 import agentAvatar from "@/i18n/catalogues/en/mobile.agent_avatar.json";
 import asksContext from "@/i18n/catalogues/en/mobile.asks.context.json";
 import asks from "@/i18n/catalogues/en/mobile.asks.json";
+import backdropsContext from "@/i18n/catalogues/en/mobile.backdrops.context.json";
+import backdrops from "@/i18n/catalogues/en/mobile.backdrops.json";
 import chromeContext from "@/i18n/catalogues/en/mobile.chrome.context.json";
 import chrome from "@/i18n/catalogues/en/mobile.chrome.json";
 import cloudRequestsContext from "@/i18n/catalogues/en/mobile.cloud_requests.context.json";
@@ -154,6 +156,12 @@ const NAMESPACES = [
 		messages: signin,
 		context: signinContext,
 		expected: 56, // fix/tunnel-mint-mfa-stepup round-1 remediation +1: stepup.recovery_warning (55 + 1 = 56). fix/tunnel-mint-mfa-stepup +16: the tunnel mint's two-step confirmation sheet, stepup.{title,body,recovery_body,code_label,recovery_label,use_recovery,use_code,submit,wrong_code,wrong_code_left,code_used,locked_minutes,locked,network,unavailable,rejected} (39 + 16 = 55). Org MFA S4c +7: panel.browser_cancelled + mfa.{enrollment_title,enrollment_body,enrollment_body_generic,reauth_title,reauth_body,reauth_body_generic} (32 + 7 = 39). M3 S4 −1: the dead mobile.signin.diagnostics (no call site; the panel uses show_/hide_diagnostics) removed (33 − 1 = 32). M3 S2a +1: the loopback-unavailable detail (32 + 1 = 33); 18 + 14: S1 sign-in panel, sign-in/welcome screens (M3 slice S1)
+	},
+	{
+		name: "mobile.backdrops",
+		messages: backdrops,
+		context: backdropsContext,
+		expected: 29,
 	},
 	{
 		name: "mobile.asks",
