@@ -768,9 +768,10 @@ jobs:
     if: needs.changes.outputs.sound_native == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # Run API legs in parallel: each leg executes on an isolated ubuntu-latest
+    # VM with no shared state, removing ~2m 20s of serial wait after the APK build.
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         api: [29, 36]
     steps:
@@ -837,9 +838,10 @@ jobs:
     if: needs.changes.outputs.team_bridge_native == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # Run API legs in parallel: each leg executes on an isolated ubuntu-latest
+    # VM with no shared state, removing ~2m 20s of serial wait after the APK build.
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         api: [29, 36]
     steps:
