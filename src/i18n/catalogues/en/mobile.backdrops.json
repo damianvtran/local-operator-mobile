@@ -16,6 +16,7 @@
 	"mobile.backdrops.custom": "Custom effect",
 	"mobile.backdrops.media": "Photo or video",
 	"mobile.backdrops.choose": "Choose photo or video",
+	"mobile.backdrops.tile": "Repeat as a texture",
 	"mobile.backdrops.formats": "Choose a photo, GIF or muted looping video up to 50 MB. A cached copy is used across accounts on this device.",
 	"mobile.backdrops.invalid_file": "Can’t use this file. Choose a different photo or video.",
 	"mobile.backdrops.visibility": "Visibility",

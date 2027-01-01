@@ -161,7 +161,7 @@ const NAMESPACES = [
 		name: "mobile.backdrops",
 		messages: backdrops,
 		context: backdropsContext,
-		expected: 28,
+		expected: 29,
 	},
 	{
 		name: "mobile.asks",

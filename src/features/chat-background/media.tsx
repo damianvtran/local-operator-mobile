@@ -3,13 +3,14 @@ import { Directory, File, FileMode, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useEffect, useRef } from "react";
-import { Platform, StyleSheet } from "react-native";
+import { Image as NativeImage, Platform, StyleSheet } from "react-native";
 import {
 	isOwnedPickerCacheFile,
 	pickerPrivacy,
 } from "@/features/session/picker-privacy";
 import {
 	type Backgrounds,
+	imageSuffix,
 	isMediaFile,
 	type Media,
 	supportedHeader,
@@ -57,16 +58,21 @@ export const pickMedia = (saved: Backgrounds) =>
 				throw Error("Unavailable media");
 			const video = asset.type === "video";
 			const handle = source.open(FileMode.ReadOnly);
+			let extension: string;
 			try {
-				if (!supportedHeader(handle.readBytes(12), video))
+				const header = handle.readBytes(
+					Math.min(source.size, video ? 12 : 4096),
+				);
+				if (!supportedHeader(header.subarray(0, 12), video))
 					throw Error("Unsupported format");
+				extension = video ? ".mp4" : imageSuffix(header);
 			} finally {
 				handle.close();
 			}
 			const dir = directory();
 			dir.create({ idempotent: true });
 			sweep(saved);
-			const file = randomUUID() + (video ? ".mp4" : ".img");
+			const file = randomUUID() + extension;
 			const target = new File(dir, file);
 			await source.move(target);
 			if (!current()) {
@@ -123,6 +129,17 @@ export default function MediaLayer({ media, playing, onError }: Props) {
 		if (playing) void image.current?.startAnimating();
 		else void image.current?.stopAnimating();
 	}, [playing]);
+	// expo-image does not implement repeat. Use the native bitmap tiler
+	// rather than allocating a view (or an animation) for every copy.
+	if (media.tile)
+		return (
+			<NativeImage
+				style={StyleSheet.absoluteFill}
+				source={{ uri }}
+				resizeMode="repeat"
+				onError={onError}
+			/>
+		);
 	return media.video ? (
 		<Movie uri={uri} playing={playing} onError={onError} />
 	) : (

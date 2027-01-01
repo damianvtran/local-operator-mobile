@@ -10,6 +10,9 @@ import Editor from "./editor";
 type Control = {
 	testID: string;
 	disabled: boolean;
+	"aria-checked"?: boolean;
+	"aria-valuenow"?: number;
+	"aria-valuetext"?: string;
 	onPress: () => void;
 	onChangeText: (s: string) => void;
 	onChange: (s: string) => void;
@@ -39,7 +42,11 @@ vi.mock("react-native", () => ({
 	Platform: { OS: "android" },
 	View: ({ children }: { children: ReactNode }) => children,
 	Pressable: host.record,
-	Text: () => null,
+	Text: (props: Control) => {
+		if (props["aria-valuenow"] !== undefined)
+			host.fields.set("background-percent", props);
+		return null;
+	},
 }));
 vi.mock("lucide-react-native", () => ({ Check: () => null }));
 vi.mock("./background", () => ({ Surface: () => null }));
@@ -68,6 +75,8 @@ it("edits independently, refuses malformed JSON and retries a failed write witho
 		await act(async () => root.render(<Editor onClose={() => {}} />));
 		await act(async () => field("target").onChange("chat"));
 		await press("custom");
+		expect(field("custom")["aria-checked"]).toBe(true);
+		expect(field("theme")["aria-checked"]).toBe(false);
 		await act(async () =>
 			field("schema").onChangeText('{"type":"stars","script":"x"}'),
 		);
@@ -77,6 +86,10 @@ it("edits independently, refuses malformed JSON and retries a failed write witho
 			field("schema").onChangeText('{"type":"stars","speed":0}'),
 		);
 		await press("more");
+		expect(field("percent")).toMatchObject({
+			"aria-valuenow": 17,
+			"aria-valuetext": "17%",
+		});
 		host.save.mockRejectedValueOnce(new Error("disk"));
 		await press("apply");
 		expect(field("apply").disabled).toBe(false);
@@ -89,6 +102,7 @@ it("edits independently, refuses malformed JSON and retries a failed write witho
 			chat: expected,
 		});
 		await press("both");
+		expect(field("both")["aria-checked"]).toBe(true);
 		await press("apply");
 		expect(JSON.parse(host.save.mock.calls[1]?.[1] ?? "{}")).toEqual({
 			chat: expected,

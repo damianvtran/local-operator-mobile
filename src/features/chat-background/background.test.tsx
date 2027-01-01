@@ -4,12 +4,15 @@ import { describe, expect, it, vi } from "vitest";
 import { installDomShim } from "@/testing/dom-shim";
 import { themeEntry } from "@/ui/tokens.gen";
 import { Surface } from "./background";
+import { offerScene, type SceneClock, sceneFor } from "./handoff";
 import { type Background, DEFAULT, type Target } from "./model";
 
 // A real React mount. Record only the layout, opacity and compositor host
 // boundaries: a React remount would lose both the original value and phase.
 const host = vi.hoisted(() => ({
-	reduced: false,
+	reduced: false as boolean | null,
+	notify: () => {},
+	delays: [] as number[],
 	opacity: [] as number[],
 	layout: (_e: unknown) => {},
 	layers: new Map<string, object>(),
@@ -18,10 +21,20 @@ const host = vi.hoisted(() => ({
 }));
 vi.mock("@/state/ui-store", () => ({}));
 vi.mock("./preferences", () => ({}));
-vi.mock("@/ui/appearance", () => ({
-	useTheme: () => ({ active: themeEntry("outrun", "dark") }),
-	useReducedMotion: () => host.reduced,
-}));
+vi.mock("@/ui/appearance", async () => {
+	const { useSyncExternalStore } = await import("react");
+	const subscribe = (fn: () => void) => {
+		host.notify = fn;
+		return () => {
+			host.notify = () => {};
+		};
+	};
+	return {
+		useTheme: () => ({ active: themeEntry("outrun", "dark") }),
+		useReducedMotionReading: () =>
+			useSyncExternalStore(subscribe, () => host.reduced),
+	};
+});
 vi.mock("@/ui/modal-stack", () => ({
 	subscribeToModalStack: () => () => {},
 	modalStackDepth: () => 0,
@@ -43,8 +56,13 @@ vi.mock("./particles", async () => {
 });
 vi.mock("react-native-reanimated", () => ({
 	default: {
-		View: ({ style }: { style: { animationPlayState: string }[] }) => {
+		View: ({
+			style,
+		}: {
+			style: { animationPlayState: string; animationDelay: number }[];
+		}) => {
 			host.motion.push(style[2]?.animationPlayState ?? "");
+			host.delays.push(style[2]?.animationDelay ?? 0);
 			return null;
 		},
 	},
@@ -60,7 +78,7 @@ vi.mock("react-native", async () => {
 			isHighTextContrastEnabled: async () => false,
 			addEventListener: subscribe,
 		},
-		Easing: { bezier: () => null },
+		Easing: { bezier: () => (t: number) => t * t },
 		View: ({
 			children,
 			onLayout,
@@ -108,7 +126,7 @@ vi.mock("react-native", async () => {
 	};
 });
 describe("first-send composition", () => {
-	it("dims the existing plane, cross-fades different sources, removes Off immediately and stops motion", async () => {
+	it("dims the existing plane, cross-fades different sources, fades to Off only on send and stops motion", async () => {
 		const dom = installDomShim();
 		const root = createRoot(dom.container as Element);
 		const paint = (
@@ -141,6 +159,19 @@ describe("first-send composition", () => {
 			await paint("chat", { source: "stars" }, true);
 			expect(host.motion.at(-1)).toBe("paused");
 			await paint("newChat");
+			for (const off of [
+				{ source: "none" },
+				{ source: "theme", opacity: 0 },
+			] as const) {
+				await paint("newChat");
+				const beforeOff = host.layers.get("chat-background-outrun");
+				await paint("chat", off);
+				expect(host.layers.get("chat-background-outrun")).toBe(beforeOff);
+				expect(host.fades.at(-1)).toMatchObject({ duration: 1000, toValue: 0 });
+				await act(async () => host.fades.at(-1)?.finish());
+				expect(host.layers.size).toBe(0);
+			}
+			await paint("chat");
 			await paint("chat", { source: "none" });
 			expect(host.layers.size).toBe(0);
 			await paint("newChat", {
@@ -158,4 +189,68 @@ describe("first-send composition", () => {
 			dom.dispose();
 		}
 	});
+});
+
+it("transfers a live Cloud phase and only the remaining fade, once and only to the new slot", async () => {
+	const dom = installDomShim();
+	const root = createRoot(dom.container as Element);
+	const timer = vi.spyOn(performance, "now").mockReturnValue(100);
+	const clock = { current: null as SceneClock | null };
+	const value = { source: "stars" } as const;
+	const layout = () =>
+		act(async () =>
+			host.layout({ nativeEvent: { layout: { width: 390, height: 750 } } }),
+		);
+	const paint = (key: string, target: Target, slot?: string) =>
+		act(async () =>
+			root.render(
+				<Surface
+					key={key}
+					target={target}
+					clock={key === "home" ? clock : undefined}
+					slot={slot}
+					value={value}
+					welcome={value}
+				/>,
+			),
+		);
+	host.reduced = false;
+	try {
+		await paint("home", "newChat");
+		await layout();
+		const bright = host.opacity.at(-1) ?? 0;
+		timer.mockReturnValue(1210);
+		await paint("home", "chat");
+		expect(clock.current).toEqual({ started: 100, sent: 1210 });
+		timer.mockReturnValue(1420);
+		offerScene("new#grant", clock.current);
+		expect(sceneFor("new#other")).toBeUndefined();
+		host.reduced = null;
+		const before = host.fades.length;
+		await paint("new", "chat", "new#grant");
+		await layout();
+		expect(host.layers.size).toBe(0);
+		timer.mockReturnValue(1460);
+		await act(async () => {
+			host.reduced = false;
+			host.notify();
+		});
+		expect(host.fades).toHaveLength(before + 1);
+		expect(host.fades.at(-1)?.duration).toBe(750);
+		const dim = host.fades.at(-1)?.toValue ?? 0;
+		expect(host.opacity.at(-1)).toBeCloseTo(
+			bright + (dim - bright) * 0.25 ** 2,
+			6,
+		);
+		expect(host.delays.at(-1)).toBe(-360);
+		await paint("again", "chat", "new#grant");
+		await layout();
+		expect(host.fades).toHaveLength(before + 1);
+		expect(host.opacity.at(-1)).toBe(dim);
+		expect(host.delays.at(-1)).toBe(0);
+	} finally {
+		timer.mockRestore();
+		await act(async () => root.unmount());
+		dom.dispose();
+	}
 });

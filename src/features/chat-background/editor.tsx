@@ -2,7 +2,7 @@ import { Check, Minus, Plus } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { activeLocale, t } from "@/i18n";
-import { ROLE } from "@/ui/a11y";
+import { backgroundChoiceId, CONTROL, ROLE, SURFACE } from "@/ui/a11y";
 import { useTheme } from "@/ui/appearance";
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
@@ -16,6 +16,7 @@ import {
 	type Background,
 	type Backgrounds,
 	type Choice,
+	canTile,
 	DEFAULT,
 	type Media,
 	parseBackdropEffect,
@@ -97,6 +98,9 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 		setRaw(initialRecipe(value));
 	};
 	const { visual, opacity } = resolveBackground(draft, target, active.id);
+	const percent = new Intl.NumberFormat(activeLocale(), {
+		style: "percent",
+	}).format(opacity / 100);
 	const custom = draft.source === "custom";
 	const media = draft.source === "media";
 	const pick = async () => {
@@ -149,12 +153,12 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 			onClose={() => setVisible(false)}
 			onHidden={onClose}
 			closeDisabled={busy}
-			returnFocusTestID="settings-chat-backgrounds"
+			returnFocusTestID={CONTROL.settingsChatBackgrounds}
 			detent="full"
-			testID="background-editor"
+			testID={SURFACE.backgroundEditor}
 			footer={
 				<Button
-					testID="background-apply"
+					testID={CONTROL.backgroundApply}
 					label={t("mobile.backdrops.apply")}
 					onPress={() => void apply()}
 					disabled={
@@ -168,17 +172,17 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 			<View className="gap-3">
 				<Segmented<Target>
 					label={t("mobile.backdrops.target")}
-					testID="background-target"
+					testID={CONTROL.backgroundTarget}
 					options={[
 						{
 							value: "newChat",
 							label: t("mobile.backdrops.new_chat"),
-							testID: "background-new",
+							testID: CONTROL.backgroundNew,
 						},
 						{
 							value: "chat",
 							label: t("mobile.backdrops.chat"),
-							testID: "background-active",
+							testID: CONTROL.backgroundActive,
 						},
 					]}
 					value={target}
@@ -209,7 +213,7 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 						</Text>
 						<View className="flex-row items-center gap-2">
 							<IconButton
-								testID="background-less"
+								testID={CONTROL.backgroundLess}
 								outlined
 								accessibilityLabel={t("mobile.backdrops.less")}
 								disabled={busy || opacity === 0}
@@ -219,7 +223,16 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 							<Text
 								accessibilityRole={ROLE.adjustable}
 								accessibilityLabel={t("mobile.backdrops.visibility")}
-								accessibilityValue={{ min: 0, now: opacity, max: 100 }}
+								aria-valuemin={0}
+								aria-valuenow={opacity}
+								aria-valuemax={100}
+								aria-valuetext={percent}
+								accessibilityValue={{
+									min: 0,
+									now: opacity,
+									max: 100,
+									text: percent,
+								}}
 								accessibilityActions={[
 									{ name: "increment" },
 									{ name: "decrement" },
@@ -229,12 +242,10 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 								}
 								className="text-label text-ink"
 							>
-								{new Intl.NumberFormat(activeLocale(), {
-									style: "percent",
-								}).format(opacity / 100)}
+								{percent}
 							</Text>
 							<IconButton
-								testID="background-more"
+								testID={CONTROL.backgroundMore}
 								outlined
 								accessibilityLabel={t("mobile.backdrops.more")}
 								disabled={busy || opacity === 100}
@@ -246,9 +257,10 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 				)}
 				<Pressable
 					accessibilityRole={ROLE.checkbox}
+					aria-checked={both}
 					accessibilityState={{ checked: both, disabled: busy }}
 					disabled={busy}
-					testID="background-both"
+					testID={CONTROL.backgroundBoth}
 					className="flex-row items-center gap-2"
 					style={{ minHeight: TOUCH_FLOOR }}
 					onPress={() => setBoth(!both)}
@@ -273,8 +285,9 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 						return (
 							<Pressable
 								key={source}
-								testID={`background-${source}`}
+								testID={backgroundChoiceId(source)}
 								accessibilityRole={ROLE.radio}
+								aria-checked={selected}
 								accessibilityState={{ checked: selected, disabled: busy }}
 								disabled={busy}
 								style={{ minHeight: TOUCH_FLOOR, maxWidth: "100%" }}
@@ -306,7 +319,7 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 				{custom && (
 					<>
 						<Input
-							testID="background-schema"
+							testID={CONTROL.backgroundSchema}
 							maxLength={2048}
 							mono
 							direction="ltr"
@@ -337,7 +350,7 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 				{media && (
 					<>
 						<Button
-							testID="background-pick"
+							testID={CONTROL.backgroundPick}
 							variant="outline"
 							disabled={busy}
 							label={t("mobile.backdrops.choose")}
@@ -346,6 +359,36 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 						<Text className="text-body-sm text-ink-muted">
 							{t("mobile.backdrops.formats")}
 						</Text>
+						{draft.media && canTile(draft.media) && (
+							<Pressable
+								accessibilityRole={ROLE.checkbox}
+								aria-checked={!!draft.media.tile}
+								accessibilityState={{
+									checked: !!draft.media.tile,
+									disabled: busy,
+								}}
+								disabled={busy}
+								testID={CONTROL.backgroundTile}
+								className="flex-row items-center gap-2"
+								style={{ minHeight: TOUCH_FLOOR }}
+								onPress={() => {
+									if (draft.media)
+										setDraft({
+											...draft,
+											media: { ...draft.media, tile: !draft.media.tile },
+										});
+								}}
+							>
+								<View className="h-6 w-6 items-center justify-center rounded-sm border border-border-control">
+									{draft.media.tile && (
+										<Check size={18} color={active.colors.accent} />
+									)}
+								</View>
+								<Text className="shrink text-body-sm text-ink">
+									{t("mobile.backdrops.tile")}
+								</Text>
+							</Pressable>
+						)}
 						{invalid && (
 							<Text
 								accessibilityRole={ROLE.alert}
@@ -357,7 +400,7 @@ function Form({ saved, onClose }: { saved: Backgrounds; onClose: () => void }) {
 					</>
 				)}
 				<Button
-					testID="background-reset"
+					testID={CONTROL.backgroundReset}
 					label={t("mobile.backdrops.reset")}
 					onPress={() => select(DEFAULT)}
 					disabled={busy}

@@ -14,6 +14,8 @@ import { rasterScale } from "./raster";
 export type Palette = ThemeEntry["colors"];
 export type Frame = { w: number; h: number; colors: Palette; id: string };
 export const Playing = createContext(false);
+// Negative CSS delay resumes an existing loop without a frame callback.
+export const Phase = createContext(0);
 
 // Android SvgView owns an ARGB bitmap at *physical* view dimensions.
 // Cap it before drawing, then enlarge the texture, not the coordinate system.
@@ -76,6 +78,7 @@ export function Plane({
 	linear?: boolean;
 }) {
 	const playing = useContext(Playing);
+	const elapsed = useContext(Phase);
 	return (
 		<Animated.View
 			style={[
@@ -84,7 +87,7 @@ export function Plane({
 				{
 					animationName: frames,
 					animationDuration: duration,
-					animationDelay: delay,
+					animationDelay: delay - (elapsed % duration),
 					animationPlayState: playing ? "running" : "paused",
 					animationIterationCount: "infinite",
 					animationTimingFunction: linear ? "linear" : "ease-in-out",

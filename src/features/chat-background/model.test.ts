@@ -4,6 +4,7 @@ import { THEMES as palettes } from "@/ui/tokens.gen";
 import { readableOpacity, visibilityLimit } from "./contrast";
 import {
 	DEFAULT,
+	imageSuffix,
 	parseBackdropEffect,
 	parseBackgrounds,
 	resolveBackground,
@@ -70,10 +71,7 @@ describe("desktop chat defaults", () => {
 						})
 						.join("");
 				expect(
-					contrastRatio(
-						sample,
-						target === "chat" ? colors["ink-muted"] : colors.ink,
-					),
+					contrastRatio(sample, colors["ink-muted"]),
 					palette.id,
 				).toBeGreaterThanOrEqual(4.5);
 				expect(readableOpacity(0, limit)).toBe(0);
@@ -145,8 +143,53 @@ describe("desktop chat defaults", () => {
 			expect(parse(invalid)).toEqual({});
 		}
 		expect(parse(file, false)).toEqual({});
+		// Only static formats verified by the picker may bypass GIF autoplay controls.
+		for (const extension of ["jpg", "png", "img", "mp4"]) {
+			const data = media(file.replace("mp4", extension), extension === "mp4");
+			const raw = JSON.stringify({
+				chat: { ...data.chat, media: { ...data.chat.media, tile: true } },
+			});
+			expect(parseBackgrounds(raw).chat?.media?.tile ?? false).toBe(
+				extension === "jpg" || extension === "png",
+			);
+		}
 		const bytes = (v: string) => new TextEncoder().encode(v);
 		expect(supportedHeader(bytes("GIF89a..."), false)).toBe(true);
+		const png = [
+			137,
+			80,
+			78,
+			71,
+			13,
+			10,
+			26,
+			10,
+			0,
+			0,
+			0,
+			13,
+			...bytes("IHDR"),
+			...new Uint8Array(17),
+			0,
+			0,
+			0,
+			8,
+		];
+		expect(imageSuffix(new Uint8Array([...png, ...bytes("IDAT")]))).toBe(
+			".png",
+		);
+		expect(
+			imageSuffix(
+				new Uint8Array([
+					...png,
+					...bytes("acTL"),
+					...new Uint8Array(16),
+					...bytes("IDAT"),
+				]),
+			),
+		).toBe(".img");
+		expect(imageSuffix(new Uint8Array(png))).toBe(".img");
+		expect(imageSuffix(bytes("GIF89a..."))).toBe(".img");
 		expect(supportedHeader(bytes("....ftypisom"), true)).toBe(true);
 		expect(supportedHeader(bytes("#EXTM3U"), true)).toBe(false);
 		expect(supportedHeader(bytes("<svg/>"), false)).toBe(false);

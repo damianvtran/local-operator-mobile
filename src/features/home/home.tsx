@@ -46,6 +46,10 @@ import {
 	ArcticCrest,
 	ChatBackground,
 } from "@/features/chat-background/background";
+import {
+	offerScene,
+	type SceneClock,
+} from "@/features/chat-background/handoff";
 import { cloudSlot } from "@/features/cloud-session/cloud-delivery";
 import { cloudRefusalCopy } from "@/features/cloud-session/cloud-refusal";
 import {
@@ -817,6 +821,7 @@ export default function Home({
 	// router.push enqueues a navigation; the send can settle before the
 	// destination takes focus. Don't flash the bright welcome in that gap.
 	const [cloudHandoff, setCloudHandoff] = useState(false);
+	const sceneClock = useRef<SceneClock | null>(null);
 	useEffect(() => {
 		if (!focused) setCloudHandoff(false);
 	}, [focused]);
@@ -1632,6 +1637,10 @@ export default function Home({
 						"fast",
 					)?.rate;
 					setCloudHandoff(true);
+					offerScene(
+						cloudSlot(created.sessionId, cloudGrant.generation),
+						sceneClock.current,
+					);
 					router.push({
 						pathname: "/session/[id]",
 						params: {
@@ -1910,6 +1919,7 @@ export default function Home({
 				(!hasPairedComputer && !awaitingDevice)),
 		paused: workspaceDrawer.visible,
 	};
+	const crest = <ArcticCrest {...backdrop} />;
 	const composerColumn = (
 		<ReadableColumn
 			/* The readable measure: on a phone the SCREEN's cap already owns it (a
@@ -1919,7 +1929,7 @@ export default function Home({
 			 *  home). `null` leaves it off, `undefined` takes `layout.measure`. */
 			measure={split ? undefined : null}
 		>
-			<ChatBackground {...backdrop} />
+			<ChatBackground {...backdrop} clock={sceneClock} />
 			{/* One exclusive recovery story; a cached transcript is not an empty home.
 			 * Restoring is not evidence of expiry. No token/provider decisions here. */}
 			<View className="flex-1">
@@ -2428,7 +2438,7 @@ export default function Home({
 			) : null}
 			<DrawerSwipeClaim>
 				<Composer
-					crest={<ArcticCrest {...backdrop} />}
+					crest={crest}
 					testID={SURFACE.homeComposer}
 					glass={chromeGlass}
 					onEditingChange={setEditing}

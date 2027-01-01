@@ -92,7 +92,14 @@ export const THEMES: Partial<
 	palenight: ["stars", 35, 8],
 };
 
-export type Media = { file: string; video: boolean };
+export type Media = { file: string; video: boolean; tile?: boolean };
+// Native Image repeat uses a static bitmap. Files from an animated-capable
+// codec must stay on the motion-aware player, even after a preference edit.
+export function canTile(media: Media) {
+	return (
+		!media.video && (media.file.endsWith(".jpg") || media.file.endsWith(".png"))
+	);
+}
 export type Choice = "theme" | "none" | Scene | "custom" | "media";
 export type Background = {
 	source: Choice;
@@ -117,7 +124,7 @@ export const SCENES = [
 
 // Never persist or resolve a picker URI. A private cache slot is the only
 // resource that can be named, even by a damaged or hand-edited preference.
-const MEDIA_FILE = /^[0-9a-f-]{36}\.(img|mp4)$/;
+const MEDIA_FILE = /^[0-9a-f-]{36}\.(img|jpg|png|mp4)$/;
 export const isMediaFile = (name: string) => MEDIA_FILE.test(name);
 function parseBackground(value: unknown): Background | undefined {
 	if (!record(value, ["source", "effect", "media", "opacity"])) return;
@@ -129,13 +136,16 @@ function parseBackground(value: unknown): Background | undefined {
 	}
 	if (source === "media") {
 		if (
-			!record(media, ["file", "video"]) ||
+			!record(media, ["file", "video", "tile"]) ||
+			(media.tile !== undefined && typeof media.tile !== "boolean") ||
 			typeof media.file !== "string" ||
 			!isMediaFile(media.file) ||
 			media.video !== media.file.endsWith(".mp4")
 		)
 			return;
-		return { source, media: { file: media.file, video: media.video }, opacity };
+		const asset: Media = { file: media.file, video: media.video };
+		if (media.tile && canTile(asset)) asset.tile = true;
+		return { source, media: asset, opacity };
 	}
 	if (source === "theme" || source === "none") return { source, opacity };
 	const scene = SCENES.find((s) => s === source);
@@ -181,6 +191,25 @@ export function resolveBackground(
 const MOVIE_BRAND = /^(isom|iso[2-6]|mp4[12]|avc1|qt {2}|M4V )$/;
 const GIF = /^GIF8[79]a/;
 const PHOTO_BRAND = /^(heic|heix|mif1|avif)$/;
+// APNG requires acTL before the first image data chunk. Inspect only a
+// bounded prefix; long metadata or an unknown layout stays motion-aware.
+export function imageSuffix(prefix: Uint8Array) {
+	if (prefix[0] === 0xff && prefix[1] === 0xd8 && prefix[2] === 0xff)
+		return ".jpg";
+	if (String.fromCharCode(...prefix.subarray(0, 8)) === "\x89PNG\r\n\x1a\n") {
+		const view = new DataView(
+			prefix.buffer,
+			prefix.byteOffset,
+			prefix.byteLength,
+		);
+		for (let i = 8; i + 8 <= prefix.length; i += 12 + view.getUint32(i)) {
+			const chunk = String.fromCharCode(...prefix.subarray(i + 4, i + 8));
+			if (chunk === "acTL") break;
+			if (chunk === "IDAT") return ".png";
+		}
+	}
+	return ".img";
+}
 export function supportedHeader(bytes: Uint8Array, video: boolean): boolean {
 	const tag = String.fromCharCode(...bytes);
 	const iso = tag.slice(4, 8) === "ftyp";

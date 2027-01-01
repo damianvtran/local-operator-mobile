@@ -5,9 +5,9 @@ import type { Target } from "./model";
 // A phone has no safe margins for desktop art: even the brightest neon
 // edge (or an all-white video) can pass directly under a glyph. Bound the
 // *composited* layer, not individual strokes; crossings can be opaque. The
-// welcome uses primary ink, a transcript has smaller, muted text too.
+// welcome lists and the transcript both contain smaller, muted labels.
 export function visibilityLimit(theme: ThemeEntry, target: Target) {
-	const { canvas, ink, "ink-muted": muted } = theme.colors;
+	const { canvas, "ink-muted": muted } = theme.colors;
 	const rgb = [1, 3, 5].map((i) => Number.parseInt(canvas.slice(i, i + 2), 16));
 	const extreme = theme.mode === "dark" ? 255 : 0;
 	let lo = 0,
@@ -23,11 +23,12 @@ export function visibilityLimit(theme: ThemeEntry, target: Target) {
 						.padStart(2, "0"),
 				)
 				.join("");
-		if (contrastRatio(sample, target === "chat" ? muted : ink) >= 4.5)
-			lo = alpha;
+		if (contrastRatio(sample, muted) >= 4.5) lo = alpha;
 		else hi = alpha - 1;
 	}
-	return lo / 255;
+	// Preserve a distinct welcome / reading contrast even for identical
+	// user percentages. Floor the budget before native alpha quantization.
+	return (target === "newChat" ? lo : Math.floor(lo * 0.75)) / 255;
 }
 
 // Keep low visibility values literal and smoothly compress the upper

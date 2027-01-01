@@ -418,6 +418,18 @@ export const CONTROL = {
 	/** The Appearance row that opens the Theme picker; its value names the
 	 *  active theme. */
 	settingsThemeRow: "settings-theme-row",
+	backgroundApply: "background-apply",
+	backgroundTarget: "background-target",
+	backgroundNew: "background-new",
+	backgroundActive: "background-active",
+	backgroundLess: "background-less",
+	backgroundMore: "background-more",
+	backgroundBoth: "background-both",
+	backgroundTile: "background-tile",
+	backgroundSchema: "background-schema",
+	backgroundPick: "background-pick",
+	backgroundReset: "background-reset",
+	settingsChatBackgrounds: "settings-chat-backgrounds",
 	themePickerBack: "theme-picker-back",
 	/** The picker's own mode control. Distinct from `settingsTheme*`, which the
 	 *  Settings screen keeps: both screens are mounted during the push, and an
@@ -1137,6 +1149,7 @@ export const CONTROL = {
  * a state ("the certificate was rejected") without inventing a control for it.
  */
 export const SURFACE = {
+	backgroundEditor: "background-editor",
 	// Offline workspace. These never identify a relay route or a real account.
 	sampleAgentResult: "sample-agent-result",
 	sampleStream: "sample-stream",
@@ -2620,6 +2633,8 @@ export const accountRoutingChoiceId = (value: string): string =>
 	`${CONTROL.settingsAccountRoutingGroup}:${value}`;
 
 /** A Theme picker card's identifier, keyed by the generated theme id. */
+export const backgroundChoiceId = (source: string) => `background-${source}`;
+export const chatBackgroundId = (source: string) => `chat-background-${source}`;
 export const themeCardId = (themeId: string): string => `theme-card-${themeId}`;
 
 /** A row's identifier, derived from the id it carries so a flow can address one

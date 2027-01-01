@@ -1,6 +1,7 @@
 import {
 	lazy,
 	memo,
+	type RefObject,
 	Suspense,
 	useCallback,
 	useEffect,
@@ -22,11 +23,13 @@ import {
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { useUiStore } from "@/state/ui-store";
-import { useReducedMotion, useTheme } from "@/ui/appearance";
+import { chatBackgroundId } from "@/ui/a11y";
+import { useReducedMotionReading, useTheme } from "@/ui/appearance";
 import { modalStackDepth, subscribeToModalStack } from "@/ui/modal-stack";
 import { Arcade } from "./arcade";
 import { Contours, Hexagons } from "./brand";
 import { readableOpacity, visibilityLimit } from "./contrast";
+import { consumeScene, FADE_MS, type SceneClock, sceneFor } from "./handoff";
 import {
 	type Background,
 	DEFAULT,
@@ -36,13 +39,13 @@ import {
 } from "./model";
 import { Sunlight } from "./nature";
 import { Particles } from "./particles";
-import { Plane, Playing } from "./plane";
+import { Phase, Plane, Playing } from "./plane";
 import { useBackgrounds } from "./preferences";
 
 const MediaLayer = lazy(() => import("./media"));
 
 function useContrast() {
-	const [solid, setSolid] = useState(true);
+	const [solid, setSolid] = useState<boolean | null>(null);
 	useEffect(() => {
 		if (Platform.OS === "web") {
 			const forced = window.matchMedia(
@@ -91,14 +94,16 @@ const subscribeActive = (change: () => void) => {
 };
 const isActive = () => AppState.currentState === "active";
 function useMotion(preview: boolean) {
-	const reduced = useReducedMotion(true);
+	const reduced = useReducedMotionReading();
 	const active = useSyncExternalStore(subscribeActive, isActive, isActive);
 	const depth = useSyncExternalStore(
 		subscribeToModalStack,
 		modalStackDepth,
 		modalStackDepth,
 	);
-	return !reduced && active && depth <= (preview ? 1 : 0);
+	return reduced === null
+		? null
+		: !reduced && active && depth <= (preview ? 1 : 0);
 }
 
 const Artwork = memo(function Artwork({
@@ -140,37 +145,60 @@ const Artwork = memo(function Artwork({
 	}
 });
 
+function remainingEase(elapsed: number) {
+	const ease = Easing.bezier(0.25, 0.1, 0.25, 1);
+	const start = elapsed / FADE_MS,
+		base = ease(start);
+	return base >= 1
+		? (t: number) => t
+		: (t: number) => (ease(start + (1 - start) * t) - base) / (1 - base);
+}
 type LayerState = { key: string; visual: Visual; opacity: number };
 function Layer({
 	layer,
 	playing,
 	transition,
 	exit,
-	enter,
+	from,
+	phase,
 	onError,
 	w,
 	h,
 }: {
 	layer: LayerState;
 	playing: boolean;
-	transition: boolean;
+	transition: number | null;
 	exit?: () => void;
-	enter: boolean;
+	from: number;
+	phase: number;
 	onError?: () => void;
 	w: number;
 	h: number;
 }) {
 	const value = exit ? 0 : layer.opacity;
-	const [opacity] = useState(() => new Animated.Value(enter ? 0 : value));
+	// Freeze the plane offset at mount. Removing an outgoing sibling or
+	// toggling motion must not retime the incoming compositor loop.
+	const [offset] = useState(phase);
+	const [opacity] = useState(
+		() =>
+			new Animated.Value(
+				transition === null
+					? value
+					: from +
+							(value - from) *
+								Easing.bezier(0.25, 0.1, 0.25, 1)(transition / FADE_MS),
+			),
+	);
 	useLayoutEffect(() => {
-		if (!transition) {
+		if (transition === null) {
 			opacity.setValue(value);
 			return;
 		}
 		const tween = Animated.timing(opacity, {
 			toValue: value,
-			duration: 1000,
-			easing: Easing.bezier(0.25, 0.1, 0.25, 1),
+			duration: FADE_MS - transition,
+			// Use the unplayed suffix, not a second ease-in at the route boundary.
+			easing: remainingEase(transition),
 			useNativeDriver: true,
 			isInteraction: false,
 		});
@@ -187,84 +215,44 @@ function Layer({
 		<Animated.View
 			needsOffscreenAlphaCompositing
 			style={[StyleSheet.absoluteFill, { opacity }]}
-			testID={`chat-background-${"effect" in visual ? visual.effect.type : "media"}`}
+			testID={chatBackgroundId(
+				"effect" in visual ? visual.effect.type : "media",
+			)}
 		>
-			<Playing.Provider value={animate}>
-				<Artwork
-					visual={visual}
-					w={w}
-					h={h}
-					playing={animate}
-					onError={onError}
-				/>
-			</Playing.Provider>
+			<Phase.Provider value={offset}>
+				<Playing.Provider value={animate}>
+					<Artwork
+						visual={visual}
+						w={w}
+						h={h}
+						playing={animate}
+						onError={onError}
+					/>
+				</Playing.Provider>
+			</Phase.Provider>
 		</Animated.View>
 	);
 }
 
-type SurfaceProps = {
+type HandoffProps = {
+	clock?: RefObject<SceneClock | null>;
+	slot?: string;
+	welcome?: Background;
+};
+type SurfaceProps = HandoffProps & {
 	target: Target;
 	value: Background;
 	preview?: boolean;
 	onError?: () => void;
 	paused?: boolean;
 };
-export const Surface = memo(function Surface({
-	target,
-	value,
-	preview = false,
-	onError,
-	paused = false,
-}: SurfaceProps) {
-	const { active } = useTheme();
+export const Surface = memo(function Surface(props: SurfaceProps) {
+	const motion = useMotion(!!props.preview);
+	const playing = motion === true && !props.paused;
 	const solid = useContrast();
-	const playing = useMotion(preview) && !paused;
 	const [size, setSize] = useState({ w: 0, h: 0 });
-	const limit = useMemo(
-		() => visibilityLimit(active, target),
-		[active, target],
-	);
-	const current = useMemo(() => {
-		const { visual, opacity } = resolveBackground(value, target, active.id);
-		if (!visual || !opacity || solid || active.id === "highContrastLight")
-			return null;
-		return {
-			key: JSON.stringify(visual),
-			visual,
-			opacity: readableOpacity(opacity, limit),
-		};
-	}, [value, target, active.id, solid, limit]);
-	const [state, setState] = useState<{
-		target: Target;
-		current: LayerState | null;
-		outgoing: LayerState | null;
-		transition: boolean;
-		enter: boolean;
-	}>({ target, current, outgoing: null, transition: false, enter: false });
-	if (state.target !== target || state.current !== current) {
-		const transition =
-			playing && !preview && state.target === "newChat" && target === "chat";
-		const enter =
-			transition && current !== null && current.key !== state.current?.key;
-		setState({
-			target,
-			current,
-			outgoing: enter ? state.current : null,
-			transition,
-			enter,
-		});
-	}
-	const finish = useCallback(
-		() => setState((s) => ({ ...s, outgoing: null })),
-		[],
-	);
-	useEffect(() => {
-		if (!playing && state.outgoing) finish();
-	}, [playing, state.outgoing, finish]);
-	const transition = state.transition && playing;
-	const outgoing = transition ? state.outgoing : null;
-	// Keep the measuring host while disabled, not its textures. This also
-	// lets an initially solid welcome fade in an active-only effect on send.
+	// Keep the measuring host for Off, not its textures. First paint happens
+	// only after layout and contrast are known, including a fast route change.
 	return (
 		<View
 			pointerEvents="none"
@@ -278,47 +266,153 @@ export const Surface = memo(function Surface({
 				setSize((old) => (old.w === w && old.h === h ? old : { w, h }));
 			}}
 		>
-			{size.w > 0 && size.h > 0 && (
-				<>
-					{outgoing && (
-						<Layer
-							key={outgoing.key}
-							layer={outgoing}
-							{...size}
-							playing={playing}
-							transition={transition}
-							enter={false}
-							exit={finish}
-						/>
-					)}
-					{current && (
-						<Layer
-							key={current.key}
-							layer={current}
-							{...size}
-							playing={playing}
-							transition={transition}
-							enter={state.enter}
-							onError={onError}
-						/>
-					)}
-				</>
+			{size.w > 0 && size.h > 0 && solid === false && motion !== null && (
+				<Composition {...props} {...size} playing={playing} />
 			)}
 		</View>
 	);
 });
+
+type CompositionState = {
+	target: Target;
+	current: LayerState | null;
+	previous: LayerState | null;
+	elapsed: number | null;
+	phase: number;
+	started: number;
+};
+function Composition({
+	target,
+	value,
+	preview,
+	playing,
+	onError,
+	w,
+	h,
+	clock,
+	slot,
+	welcome,
+}: SurfaceProps & { playing: boolean; w: number; h: number }) {
+	const { active } = useTheme();
+	const layerFor = useCallback(
+		(background: Background, surface: Target): LayerState | null => {
+			const { visual, opacity } = resolveBackground(
+				background,
+				surface,
+				active.id,
+			);
+			if (!visual || !opacity || active.id === "highContrastLight") return null;
+			return {
+				key: JSON.stringify(visual),
+				visual,
+				opacity: readableOpacity(opacity, visibilityLimit(active, surface)),
+			};
+		},
+		[active],
+	);
+	const current = useMemo(
+		() => layerFor(value, target),
+		[value, target, layerFor],
+	);
+	const [resume] = useState(() => sceneFor(slot));
+	useLayoutEffect(() => consumeScene(resume), [resume]);
+	const [state, setState] = useState<CompositionState>(() => {
+		const now = performance.now();
+		const elapsed =
+			playing && resume?.sent !== undefined ? now - resume.sent : FADE_MS;
+		const continuing = elapsed < FADE_MS;
+		return {
+			target,
+			current,
+			previous: continuing ? layerFor(welcome ?? DEFAULT, "newChat") : null,
+			elapsed: continuing ? elapsed : null,
+			phase: playing && resume ? now - resume.started : 0,
+			started: now,
+		};
+	});
+	if (state.target !== target || state.current !== current) {
+		// A send to no art still owns a full fade-out. A settings change on the
+		// same target is an immediate replacement, including None and zero.
+		const send =
+			playing && !preview && state.target === "newChat" && target === "chat";
+		setState({
+			...state,
+			target,
+			current,
+			previous: send ? state.current : null,
+			elapsed: send ? 0 : null,
+			started: performance.now(),
+		});
+	}
+	useLayoutEffect(() => {
+		if (!clock) return;
+		if (target === "newChat") clock.current = { started: state.started };
+		else if (clock.current && clock.current.sent === undefined)
+			clock.current.sent = state.started;
+	}, [clock, target, state.started]);
+	useLayoutEffect(
+		() => () => {
+			if (clock) clock.current = null;
+		},
+		[clock],
+	);
+	const finish = useCallback(
+		() => setState((s) => ({ ...s, previous: null, elapsed: null })),
+		[],
+	);
+	useEffect(() => {
+		if (!playing && state.elapsed !== null) finish();
+	}, [playing, state.elapsed, finish]);
+	const transition = playing ? state.elapsed : null;
+	const previous = state.previous;
+	const same = previous?.key === current?.key;
+	const shared = { playing, transition, w, h };
+	return (
+		<>
+			{transition !== null && previous && !same && (
+				<Layer
+					key={previous.key}
+					layer={previous}
+					{...shared}
+					phase={state.phase}
+					from={previous.opacity}
+					exit={finish}
+				/>
+			)}
+			{current && (
+				<Layer
+					key={current.key}
+					layer={current}
+					{...shared}
+					phase={same ? state.phase : (state.elapsed ?? state.phase)}
+					from={same && previous ? previous.opacity : 0}
+					onError={onError}
+				/>
+			)}
+		</>
+	);
+}
 
 type ChatProps = { target: Target; focused: boolean; paused: boolean };
 export const ChatBackground = memo(function ChatBackground({
 	target,
 	focused,
 	paused,
-}: ChatProps) {
+	clock,
+	slot,
+}: ChatProps & HandoffProps) {
 	const saved = useBackgrounds();
 	const hydrated = useUiStore((s) => s.themeHydrated);
 	if (!focused || !saved || !hydrated) return null;
 	return (
-		<Surface target={target} value={saved[target] ?? DEFAULT} paused={paused} />
+		<Surface
+			target={target}
+			value={saved[target] ?? DEFAULT}
+			paused={paused}
+			slot={slot}
+			clock={clock}
+			welcome={saved.newChat}
+		/>
 	);
 });
 
@@ -353,7 +447,7 @@ export const ArcticCrest = memo(function ArcticCrest({
 function Frost({ paused, ink }: { paused: boolean; ink: string }) {
 	const solid = useContrast();
 	const motion = useMotion(false);
-	if (solid) return null;
+	if (solid !== false) return null;
 	return (
 		<View
 			pointerEvents="none"
@@ -362,14 +456,14 @@ function Frost({ paused, ink }: { paused: boolean; ink: string }) {
 			accessibilityElementsHidden
 			style={{
 				position: "absolute",
-				left: 15,
-				right: 15,
+				start: 15,
+				end: 15,
 				top: -6,
 				height: 14,
 				zIndex: 1,
 			}}
 		>
-			<Playing.Provider value={!paused && motion}>
+			<Playing.Provider value={!paused && motion === true}>
 				<Plane
 					duration={18000}
 					frames={{

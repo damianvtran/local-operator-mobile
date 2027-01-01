@@ -16,6 +16,7 @@
 	"mobile.backdrops.custom": "Власний ефект",
 	"mobile.backdrops.media": "Фото або відео",
 	"mobile.backdrops.choose": "Вибрати фото або відео",
+	"mobile.backdrops.tile": "Повторювати зображення як візерунок",
 	"mobile.backdrops.formats": "Виберіть фото, GIF або відео розміром до 50 МБ. Відео повторюватиметься без звуку. Усі облікові записи на цьому пристрої використовують ту саму копію з кешу.",
 	"mobile.backdrops.invalid_file": "Цей файл не можна використати. Виберіть інше фото або відео.",
 	"mobile.backdrops.visibility": "Непрозорість",

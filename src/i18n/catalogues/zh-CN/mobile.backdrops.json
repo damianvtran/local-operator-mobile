@@ -16,6 +16,7 @@
 	"mobile.backdrops.custom": "自定义效果",
 	"mobile.backdrops.media": "照片或视频",
 	"mobile.backdrops.choose": "选择照片或视频",
+	"mobile.backdrops.tile": "平铺图片",
 	"mobile.backdrops.formats": "选择不超过50 MB的照片、GIF或视频。视频会静音循环播放。此设备上的所有账户共用同一份缓存副本。",
 	"mobile.backdrops.invalid_file": "无法使用此文件。请选择其他照片或视频。",
 	"mobile.backdrops.visibility": "不透明度",

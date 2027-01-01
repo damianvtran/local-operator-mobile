@@ -16,6 +16,7 @@
 	"mobile.backdrops.custom": "Hiệu ứng tùy chỉnh",
 	"mobile.backdrops.media": "Ảnh hoặc video",
 	"mobile.backdrops.choose": "Chọn ảnh hoặc video",
+	"mobile.backdrops.tile": "Lặp ảnh thành họa tiết",
 	"mobile.backdrops.formats": "Chọn ảnh, ảnh GIF hoặc video có dung lượng tối đa 50 MB. Video sẽ phát lặp lại không có âm thanh. Các tài khoản trên thiết bị này dùng chung một bản sao trong cache.",
 	"mobile.backdrops.invalid_file": "Không thể dùng tệp này. Hãy chọn ảnh hoặc video khác.",
 	"mobile.backdrops.visibility": "Độ đậm",

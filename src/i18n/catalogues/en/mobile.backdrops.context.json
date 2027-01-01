@@ -67,6 +67,10 @@
 		"role": "button",
 		"note": "Opens the system picker."
 	},
+	"mobile.backdrops.tile": {
+		"role": "button",
+		"note": "Checkbox: repeat the selected image in tiles to create a texture instead of scaling it to cover the background."
+	},
 	"mobile.backdrops.formats": {
 		"role": "help",
 		"note": "The app mutes and loops videos. The system may clear the cached copy. Preserve the file size limit."

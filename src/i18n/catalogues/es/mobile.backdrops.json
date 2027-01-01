@@ -16,6 +16,7 @@
 	"mobile.backdrops.custom": "Efecto personalizado",
 	"mobile.backdrops.media": "Foto o vídeo",
 	"mobile.backdrops.choose": "Elegir foto o vídeo",
+	"mobile.backdrops.tile": "Repetir la imagen en mosaico",
 	"mobile.backdrops.formats": "Elige una foto, un GIF o un vídeo de hasta 50 MB. Los vídeos se repiten sin sonido. Todas las cuentas de este dispositivo usan la misma copia en caché.",
 	"mobile.backdrops.invalid_file": "No se puede usar este archivo. Elige otra foto u otro vídeo.",
 	"mobile.backdrops.visibility": "Opacidad",

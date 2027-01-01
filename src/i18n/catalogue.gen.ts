@@ -191,6 +191,7 @@ export type CatalogueKey =
 	| "mobile.backdrops.stars"
 	| "mobile.backdrops.target"
 	| "mobile.backdrops.theme"
+	| "mobile.backdrops.tile"
 	| "mobile.backdrops.title"
 	| "mobile.backdrops.visibility"
 	| "mobile.chrome.clear_search"
@@ -2531,6 +2532,7 @@ export type NoParamKey =
 	| "mobile.backdrops.stars"
 	| "mobile.backdrops.target"
 	| "mobile.backdrops.theme"
+	| "mobile.backdrops.tile"
 	| "mobile.backdrops.title"
 	| "mobile.backdrops.visibility"
 	| "mobile.chrome.clear_search"
@@ -4474,6 +4476,7 @@ export type MessageParams = {
 	"mobile.backdrops.stars": NoParams;
 	"mobile.backdrops.target": NoParams;
 	"mobile.backdrops.theme": NoParams;
+	"mobile.backdrops.tile": NoParams;
 	"mobile.backdrops.title": NoParams;
 	"mobile.backdrops.visibility": NoParams;
 	"mobile.chrome.clear_search": NoParams;
@@ -6858,6 +6861,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.backdrops.stars": "Drifting stars",
 	"mobile.backdrops.target": "Show on",
 	"mobile.backdrops.theme": "Theme default",
+	"mobile.backdrops.tile": "Repeat as a texture",
 	"mobile.backdrops.title": "Chat backgrounds",
 	"mobile.backdrops.visibility": "Visibility",
 	"mobile.chrome.clear_search": "Clear search",
@@ -9227,6 +9231,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.backdrops.stars": { role: "button", note: "Background option: a drifting field of stars." },
 	"mobile.backdrops.target": { role: "heading", note: "Which type of chat the background is for." },
 	"mobile.backdrops.theme": { role: "button", note: "Inherit the current theme’s own background, if any." },
+	"mobile.backdrops.tile": { role: "button", note: "Checkbox: repeat the selected image in tiles to create a texture instead of scaling it to cover the background." },
 	"mobile.backdrops.title": { role: "heading", note: "Settings row and editor title. Backgrounds are decorative visuals behind the conversation, not background activity." },
 	"mobile.backdrops.visibility": { role: "heading", note: "Background strength expressed as a percentage; higher is stronger." },
 	"mobile.chrome.clear_search": { role: "button", note: "Empties the search text. Used in three places: the accessible name of the small × inside the sidebar's search field (shown only while the field has text), and the visible button label under 'Nothing matches that.' in the sidebar's no-match empty state and on the Past sessions screen. Short imperative, no final full stop." },
@@ -11604,12 +11609,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.reset": "استعادة إعدادات السمة الافتراضية",
 		"mobile.backdrops.save_failed": "تعذّر حفظ هذه الخلفية. تحقّق من مساحة التخزين المتاحة وحاول مرة أخرى.",
 		"mobile.backdrops.schema": "إعدادات التأثير (JSON)",
-		"mobile.backdrops.schema_hint": "أدخل في حقل type القيمة rain أو stars. اضبط قيم speed (0–3) وdensity (1–100) وsize (8–32) وcolor (#RRGGBB). مع rain، أدخل في حقل characters أي رموز تختارها (1–64).",
+		"mobile.backdrops.schema_hint": "أدخل في حقل type القيمة rain أو stars. اضبط قيمة speed (0–3)، وقيمة density (1–100)، وقيمة size (8–32)، وقيمة color (#RRGGBB). مع rain، أدخل في حقل characters من 1 إلى 64 رمزًا من اختيارك.",
 		"mobile.backdrops.snow": "ثلج",
 		"mobile.backdrops.source": "الخلفية",
 		"mobile.backdrops.stars": "نجوم متحركة",
 		"mobile.backdrops.target": "مكان العرض",
 		"mobile.backdrops.theme": "خلفية السمة",
+		"mobile.backdrops.tile": "تكرار الصورة كنقش",
 		"mobile.backdrops.title": "خلفيات المحادثات",
 		"mobile.backdrops.visibility": "وضوح الخلفية",
 		"mobile.chrome.clear_search": "مسح البحث",
@@ -13977,6 +13983,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.stars": "Estrellas en movimiento",
 		"mobile.backdrops.target": "Mostrar en",
 		"mobile.backdrops.theme": "Fondo del tema",
+		"mobile.backdrops.tile": "Repetir la imagen en mosaico",
 		"mobile.backdrops.title": "Fondos de chat",
 		"mobile.backdrops.visibility": "Opacidad",
 		"mobile.chrome.clear_search": "Borrar búsqueda",
@@ -16344,6 +16351,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.stars": "Étoiles à la dérive",
 		"mobile.backdrops.target": "Afficher dans",
 		"mobile.backdrops.theme": "Arrière-plan du thème",
+		"mobile.backdrops.tile": "Répéter l’image en mosaïque",
 		"mobile.backdrops.title": "Arrière-plans des chats",
 		"mobile.backdrops.visibility": "Opacité",
 		"mobile.chrome.clear_search": "Effacer la recherche",
@@ -18711,6 +18719,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.stars": "तैरते तारे",
 		"mobile.backdrops.target": "कहाँ दिखाएँ",
 		"mobile.backdrops.theme": "थीम का डिफ़ॉल्ट",
+		"mobile.backdrops.tile": "पैटर्न बनाने के लिए तस्वीर दोहराएँ",
 		"mobile.backdrops.title": "चैट के बैकग्राउंड",
 		"mobile.backdrops.visibility": "बैकग्राउंड कितना दिखे",
 		"mobile.chrome.clear_search": "खोज साफ़ करें",
@@ -21078,6 +21087,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.stars": "흐르는 별",
 		"mobile.backdrops.target": "표시할 채팅",
 		"mobile.backdrops.theme": "테마 기본값",
+		"mobile.backdrops.tile": "이미지를 패턴으로 반복",
 		"mobile.backdrops.title": "채팅 배경",
 		"mobile.backdrops.visibility": "불투명도",
 		"mobile.chrome.clear_search": "검색어 지우기",
@@ -23445,6 +23455,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.stars": "Estrelas em movimento",
 		"mobile.backdrops.target": "Mostrar em",
 		"mobile.backdrops.theme": "Padrão do tema",
+		"mobile.backdrops.tile": "Repetir a imagem em mosaico",
 		"mobile.backdrops.title": "Planos de fundo dos chats",
 		"mobile.backdrops.visibility": "Opacidade",
 		"mobile.chrome.clear_search": "Limpar busca",
@@ -25812,6 +25823,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.stars": "Плывущие звёзды",
 		"mobile.backdrops.target": "Где показывать",
 		"mobile.backdrops.theme": "Фон темы",
+		"mobile.backdrops.tile": "Замостить фон изображением",
 		"mobile.backdrops.title": "Фоны чатов",
 		"mobile.backdrops.visibility": "Непрозрачность",
 		"mobile.chrome.clear_search": "Очистить поиск",
@@ -28179,6 +28191,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.stars": "Рухомі зорі",
 		"mobile.backdrops.target": "Де показувати",
 		"mobile.backdrops.theme": "Типове тло теми",
+		"mobile.backdrops.tile": "Повторювати зображення як візерунок",
 		"mobile.backdrops.title": "Тло чатів",
 		"mobile.backdrops.visibility": "Непрозорість",
 		"mobile.chrome.clear_search": "Очистити пошук",
@@ -30546,6 +30559,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.stars": "تیرتے ستارے",
 		"mobile.backdrops.target": "کہاں دکھائیں",
 		"mobile.backdrops.theme": "تھیم کا ڈیفالٹ",
+		"mobile.backdrops.tile": "پیٹرن بنانے کے لیے تصویر دہرائیں",
 		"mobile.backdrops.title": "چیٹ کے پس منظر",
 		"mobile.backdrops.visibility": "پس منظر کتنا نمایاں ہو",
 		"mobile.chrome.clear_search": "تلاش صاف کریں",
@@ -32913,6 +32927,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.stars": "Sao trôi",
 		"mobile.backdrops.target": "Áp dụng cho",
 		"mobile.backdrops.theme": "Mặc định của giao diện",
+		"mobile.backdrops.tile": "Lặp ảnh thành họa tiết",
 		"mobile.backdrops.title": "Hình nền trò chuyện",
 		"mobile.backdrops.visibility": "Độ đậm",
 		"mobile.chrome.clear_search": "Xóa tìm kiếm",
@@ -35280,6 +35295,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.backdrops.stars": "星辰流转",
 		"mobile.backdrops.target": "显示位置",
 		"mobile.backdrops.theme": "主题默认背景",
+		"mobile.backdrops.tile": "平铺图片",
 		"mobile.backdrops.title": "聊天背景",
 		"mobile.backdrops.visibility": "不透明度",
 		"mobile.chrome.clear_search": "清除搜索",

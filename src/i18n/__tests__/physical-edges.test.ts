@@ -195,6 +195,28 @@ const ALLOWLIST: {
 	count: number;
 	reason: string;
 }[] = [
+	// Scene geometry is painted in the same physical axis as the SVG viewBox.
+	{
+		file: "src/features/chat-background/plane.tsx",
+		token: "left",
+		count: 1,
+		reason:
+			"The backing bitmap scales about its physical top-left origin; right anchoring would move the scaled texture off screen.",
+	},
+	{
+		file: "src/features/chat-background/plane.tsx",
+		token: "translateX",
+		count: 1,
+		reason:
+			"The projected grid and drifting particle tiles use SVG x coordinates, not reading order.",
+	},
+	{
+		file: "src/features/chat-background/brand.tsx",
+		token: "translateX",
+		count: 1,
+		reason:
+			"The contour paths move about the physical x axis of their SVG folds.",
+	},
 	/* Safe-area insets, on every surface that pads for one. `insets.left` and
 	 * `insets.right` are PHYSICAL: they describe a notch or a rounded corner on a
 	 * specific side of the device. Converting them to start/end would ask the notch

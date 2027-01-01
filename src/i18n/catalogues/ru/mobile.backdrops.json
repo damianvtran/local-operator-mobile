@@ -16,6 +16,7 @@
 	"mobile.backdrops.custom": "Свой эффект",
 	"mobile.backdrops.media": "Фото или видео",
 	"mobile.backdrops.choose": "Выбрать фото или видео",
+	"mobile.backdrops.tile": "Замостить фон изображением",
 	"mobile.backdrops.formats": "Выберите фото, GIF или видео размером до 50 МБ. Видео повторяется без звука. Все аккаунты на этом устройстве используют одну и ту же копию из кэша.",
 	"mobile.backdrops.invalid_file": "Не удаётся использовать этот файл. Выберите другое фото или видео.",
 	"mobile.backdrops.visibility": "Непрозрачность",

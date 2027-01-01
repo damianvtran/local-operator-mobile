@@ -2090,6 +2090,9 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	 *  it in the tree, which remounts the column's VIEWS; the state that matters
 	 *  (the composer's draft and in-flight send, the runtime's reader) lives in
 	 *  this component's hooks, which keep their identity across that move. */
+	const crest = (
+		<ArcticCrest target="chat" focused={focused} paused={drawer.visible} />
+	);
 	const parentColumn = (
 		<View className="flex-1 min-h-0">
 			<View
@@ -2419,13 +2422,7 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 
 				<DrawerSwipeClaim>
 					<Composer
-						crest={
-							<ArcticCrest
-								target="chat"
-								focused={focused}
-								paused={drawer.visible}
-							/>
-						}
+						crest={crest}
 						compaction={composerCompaction}
 						glass={chromeGlass}
 						onLayout={(event) =>
@@ -2705,7 +2702,12 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 			 *  are a row in the ⋮ menu now (`onTags` above), and stay on the
 			 *  sidebar rows; no `headerDetail` is passed. */
 		>
-			<ChatBackground target="chat" focused={focused} paused={drawer.visible} />
+			<ChatBackground
+				target="chat"
+				focused={focused}
+				paused={drawer.visible}
+				slot={isCloudRoute ? slot : undefined}
+			/>
 			<SessionStateMarkers facts={stateFacts} />
 			<HealthAnnouncer health={health} />
 			{/* The find states, asserted by the capture cells that declare them
