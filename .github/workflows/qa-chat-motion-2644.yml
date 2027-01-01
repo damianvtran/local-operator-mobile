@@ -1,0 +1,166 @@
+# Disposable proof only on qa/chat-motion-2644. Never merge or use as an E2E gate.
+name: Chat motion QA (2644)
+on:
+  push:
+    branches: [qa/chat-motion-2644]
+permissions: {}
+concurrency:
+  group: qa-chat-motion-2644
+  cancel-in-progress: false
+jobs:
+  qa-motion-ios:
+    name: Chat motion · unmodified iOS Release simulator (0.0.0 / 2644)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/chat-motion-2644' && github.repository == 'damianvtran/local-operator-mobile'
+    runs-on: macos-26
+    # Same ceiling as theme-ios-proof, including dependency setup and teardown.
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch only the pinned release-tree simulator build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          sha=72451d487eb4419544fa460ece8846f950e2ee94
+          digest=e67c9acfd04685853e3df32ce5a9e3be40103a7b76f2c3e89382c28b6a1eabf3
+          gh api "$repo/commits/v0.3.20" | jq -e --arg sha "$sha" '.sha == $sha'
+          gh api "$repo/actions/runs/53212896058" | jq -e --arg sha "$sha" '
+            .id == 53212896058 and .repository.id == 1396732902 and .head_repository.id == 1396732902 and
+            .workflow_id == 370742023 and .head_sha == $sha and .path == ".github/workflows/ios.yml" and .event == "push" and
+            .head_branch == "main" and .run_attempt == 1 and .conclusion == "success"'
+          gh api "$repo/actions/artifacts/18430678574" | jq -e --arg sha "$sha" --arg digest "sha256:$digest" '
+            .workflow_run.repository_id == 1396732902 and .workflow_run.head_repository_id == 1396732902 and
+            .workflow_run.head_branch == "main" and .workflow_run.id == 53212896058 and .workflow_run.head_sha == $sha and .id == 18430678574 and
+            .name == "ios-simulator" and .expired == false and .digest == $digest'
+          cd "$RUNNER_TEMP"
+          gh api "$repo/actions/artifacts/18430678574/zip" > motion-ios.zip
+          echo "$digest  motion-ios.zip" | shasum -a 256 -c -
+      - name: Install pinned Maestro without cache actions
+        env:
+          MAESTRO_VERSION: '2.11.0'
+          MAESTRO_ZIP_CACHE: ${{ runner.temp }}/maestro-dist
+        run: scripts/ci/install-maestro.sh
+      - name: Exercise real chat against a synthetic loopback relay
+        run: python3 -u tools/qa-motion-ios.py
+      - name: Decode native display recordings offline (not app-render FPS)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          clips=("$RUNNER_TEMP"/motion-ios-evidence/*.mp4)
+          test "${#clips[@]}" -gt 0
+          xcrun swiftc -O tools/qa-motion-ios.swift -o "$RUNNER_TEMP/measure-motion"
+          "$RUNNER_TEMP/measure-motion" "${clips[@]}"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: motion-ios-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/motion-ios-evidence/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  qa-motion-android:
+    name: Chat motion · signed Android APK (0.3.20 / 2644)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/chat-motion-2644' && github.repository == 'damianvtran/local-operator-mobile'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # Existing e2e.yml Android emulator budget.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Authenticate build origin and signed APK (no build, no resign)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: 72451d487eb4419544fa460ece8846f950e2ee94
+          ARCHIVE: 140fad4e525c71dc14c0a5701ee2d05e11852ddc36af5e4a4ef8ddcc8b11ccfd
+          APK: 6fbae5c06be3b3560e02eb6adf208e669f088472b8e78cd2d7d385fc5dd42cce
+          CERT: e540dd25475da0a0c0892e199a5377db3556367acf5ec59c4d74481ec9a16413
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/motion-android"
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "repos/$GITHUB_REPOSITORY/commits/v0.3.20" | jq -e '.sha == env.SOURCE'
+          gh api "$api/runs/53212908509" | jq -e '
+            .id == 53212908509 and .repository.id == 1396732902 and .head_repository.id == 1396732902 and
+            .event == "workflow_dispatch" and .head_branch == "main" and .head_sha == env.SOURCE and
+            .workflow_id == 449440443 and .path == ".github/workflows/android-play-candidate.yml" and
+            .run_attempt == 1 and .conclusion == "success"'
+          gh api "$api/artifacts/18431571940" | jq -e '
+            .id == 18431571940 and .expired == false and .digest == ("sha256:" + env.ARCHIVE) and
+            .name == ("android-play-candidate-v0.3.20-" + env.SOURCE + "-attempt-1") and
+            (.workflow_run | .id == 53212908509 and .head_sha == env.SOURCE and
+             .head_branch == "main" and .repository_id == 1396732902 and .head_repository_id == 1396732902)'
+          gh api "$api/artifacts/18431571940/zip" > "$RUNNER_TEMP/candidate.zip"
+          echo "$ARCHIVE  $RUNNER_TEMP/candidate.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/candidate.zip" app-release.apk > "$RUNNER_TEMP/app.apk"
+          echo "$APK  $RUNNER_TEMP/app.apk" | sha256sum -c -
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          export BT
+          node --input-type=module -e '
+            import {verifyApkSigner} from "./scripts/ci/android-play-apk-signer.ts";
+            verifyApkSigner(process.env.BT+"/apksigner", process.env.RUNNER_TEMP+"/app.apk", process.env.CERT)'
+          "$BT/aapt2" dump badging "$RUNNER_TEMP/app.apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.localoperator.mobile' versionCode='2644' versionName='0.3.20'" "$RUNNER_TEMP/badging"
+          grep '^native-code:' "$RUNNER_TEMP/badging" | grep -F "'x86_64'"
+          jq -n '{run:53212908509,artifact:18431571940,sha:env.SOURCE,harness:env.GITHUB_SHA,zip:env.ARCHIVE,apk:env.APK,signer:env.CERT}' > "$RUNNER_TEMP/motion-android/source.json"
+      - name: Prepare KVM and the existing pinned Maestro CLI without shared caches
+        env:
+          MAESTRO_VERSION: '2.11.0'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm
+          test -w /dev/kvm
+          scripts/ci/install-maestro.sh
+      - uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          avd-name: qa-motion-android-2644
+          force-avd-creation: true
+          emulator-options: -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          disable-animations: false
+          disable-spellchecker: true
+          script: |
+            sh scripts/ci/await-emulator-ready.sh
+            python3 -u tools/qa-motion-android.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: qa-motion-android-2644-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/motion-android/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
