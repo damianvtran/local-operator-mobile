@@ -324,7 +324,6 @@ jobs:
         # has no signing step, and the signed path is the `internal` job.
         # `ONLY_ACTIVE_ARCH=YES` stops compiling x86_64 on Apple Silicon runners,
         # `DEBUG_INFORMATION_FORMAT=dwarf` skips unused simulator dsymutil,
-        # `COMPILER_INDEX_STORE_ENABLE=NO` drops unused IDE index writes,
         # `GCC_OPTIMIZATION_LEVEL=0 SWIFT_OPTIMIZATION_LEVEL=-Onone
         # SWIFT_COMPILATION_MODE=singlefile` skips expensive simulator -O/WMO
         # passes, and `HERMES_CLI_PATH="$RUNNER_TEMP/hermesc-sim"` swaps `-O` to
@@ -377,7 +376,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             ONLY_ACTIVE_ARCH=YES \
             DEBUG_INFORMATION_FORMAT=dwarf \
-            COMPILER_INDEX_STORE_ENABLE=NO \
             GCC_OPTIMIZATION_LEVEL=0 \
             SWIFT_OPTIMIZATION_LEVEL=-Onone \
             SWIFT_COMPILATION_MODE=singlefile \
