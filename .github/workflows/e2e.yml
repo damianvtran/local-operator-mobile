@@ -1037,13 +1037,19 @@ jobs:
           cache-read-only: true
 
       - name: Configure ccache for Android NDK/CMake
+        id: ccache-config
+        env:
+          CACHE_KEY_HASH: ${{ hashFiles('pnpm-lock.yaml', 'modules/**', '!modules/**/build/**', '!modules/**/.cxx/**', '!modules/**/.gradle/**', 'plugins/**') }}
         run: |
           set -euo pipefail
+          echo "cache_key_hash=$CACHE_KEY_HASH" >> "$GITHUB_OUTPUT"
           command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
           {
             echo "CCACHE_DIR=$HOME/.cache/ccache"
             echo "CCACHE_MAXSIZE=512M"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_NOHASHDIR=true"
             echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
             echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
             echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
@@ -1073,13 +1079,14 @@ jobs:
           }
           EOF
 
-      - name: Restore Android C++ ccache (read-only)
+      - name: Restore Android C++ ccache
+        id: android-ccache
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
-          key: android-ccache-x86_64-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: android-ccache-v2-x86_64-${{ steps.ccache-config.outputs.cache_key_hash }}
           restore-keys: |
-            android-ccache-x86_64-
+            android-ccache-v2-x86_64-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -1111,6 +1118,7 @@ jobs:
             -storepass lo-e2e-ci -keypass lo-e2e-ci \
             -dname "CN=lo-e2e, OU=ci, O=local-operator, C=US"
           cd android
+          ccache -z || true
           LO_RELEASE_STORE_FILE="$keystore" \
           LO_RELEASE_STORE_PASSWORD=lo-e2e-ci \
           LO_RELEASE_KEY_ALIAS=lo-e2e \
@@ -1118,6 +1126,13 @@ jobs:
             ./gradlew assembleRelease --init-script "$RUNNER_TEMP/ccache.init.gradle" --build-cache -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=2 \
               '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=512m'
           ccache -s || true
+
+      - name: Save Android C++ ccache (main only)
+        if: github.ref == 'refs/heads/main' && steps.android-ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ccache
+          key: android-ccache-v2-x86_64-${{ steps.ccache-config.outputs.cache_key_hash }}
 
       - name: Read the app's identity from the APK it just built
         id: app_id

@@ -106,6 +106,8 @@ env:
   # fastlane reports anonymous usage from every invocation; the signed-archive job
   # here runs lanes through it. Inert for the simulator-only jobs.
   FASTLANE_OPT_OUT_USAGE: "1"
+  COCOAPODS_DISABLE_STATS: "true"
+  EXPO_NO_TELEMETRY: "1"
 
 jobs:
   signin-app-proof:
@@ -206,8 +208,11 @@ jobs:
         id: toolchain
         # Capture actual image inputs rather than treating macos-26 as a fixed
         # Xcode patch version. This secret-free job cannot prove signing identity.
+        env:
+          CACHE_KEY_HASH: ${{ hashFiles('pnpm-lock.yaml', 'modules/**', '!modules/**/build/**', '!modules/**/.cxx/**', '!modules/**/.gradle/**', 'plugins/**') }}
         run: |
           set -euo pipefail
+          echo "cache_key_hash=$CACHE_KEY_HASH" >> "$GITHUB_OUTPUT"
           xcodebuild -version
           xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-//;s/-$//')
           echo "xcode_version=$xcode_ver" >> "$GITHUB_OUTPUT"
@@ -227,9 +232,18 @@ jobs:
             ${{ runner.temp }}/DerivedData/CompilationCache.noindex
             ~/Library/Caches/ReactNative
             ~/Library/Caches/CocoaPods
-          key: ios-sim-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: ios-sim-build-${{ steps.toolchain.outputs.xcode_version }}-${{ steps.toolchain.outputs.cache_key_hash }}
           restore-keys: |
             ios-sim-build-${{ steps.toolchain.outputs.xcode_version }}-
+
+      - name: Restore ExpoModulesJSI cache (simulator)
+        id: jsi-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/expo-modules-jsi-cache
+          key: ios-expo-jsi-sim-${{ steps.toolchain.outputs.xcode_version }}-${{ steps.toolchain.outputs.cache_key_hash }}
+          restore-keys: |
+            ios-expo-jsi-sim-${{ steps.toolchain.outputs.xcode_version }}-
 
       - name: Generate the native project
         run: pnpm exec expo prebuild --platform ios --clean --no-install
@@ -247,18 +261,53 @@ jobs:
         # the claim is that the CONFIG reproduces the project, and nothing else.
         run: cp -R ios "$RUNNER_TEMP/ios-built"
 
-      - name: Install the pods
+      - name: Install the pods and resolve the simulator
+        id: simulator
         # Separate from prebuild so each step has one job: prebuild generates,
         # and this resolves the native dependencies. CocoaPods 1.17.0 is on the
         # image; `pod install` is idempotent, so it costs nothing when a
-        # Podfile.lock did not change.
-        run: cd ios && pod install
-
-      - name: Resolve the simulator
-        id: simulator
+        # Podfile.lock did not change. `ios-simulator.ts` only runs a read-only
+        # `xcrun simctl list devices available --json` query (never boots a
+        # simulator), so overlapping it with `pod install` hides its latency
+        # without competing with `xcodebuild`.
         env:
           DEVICE: ${{ env.IOS_SIMULATOR_DEVICE }}
-        run: node scripts/ci/ios-simulator.ts --prefer "$DEVICE"
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/ios-simulator.out" "$RUNNER_TEMP/ios-simulator.log"
+          GITHUB_OUTPUT="$RUNNER_TEMP/ios-simulator.out" \
+            node scripts/ci/ios-simulator.ts --prefer "$DEVICE" \
+            > "$RUNNER_TEMP/ios-simulator.log" 2>&1 &
+          sim_pid=$!
+          pod_rc=0
+          (cd ios && pod install) || pod_rc=$?
+          sim_rc=0
+          wait "$sim_pid" || sim_rc=$?
+          cat "$RUNNER_TEMP/ios-simulator.log"
+          if [ "$pod_rc" -ne 0 ]; then exit "$pod_rc"; fi
+          if [ "$sim_rc" -ne 0 ]; then exit "$sim_rc"; fi
+          cat "$RUNNER_TEMP/ios-simulator.out" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached ExpoModulesJSI.xcframework
+        # `pod install` stamps stub slices via create-stub-xcframework.sh; restoring
+        # the cached xcframework afterwards lets build-xcframework.sh verify its own
+        # SHA-256 `.build-hash` and skip the ~55 s nested SwiftPM build when current.
+        run: |
+          set -euo pipefail
+          if [ -d "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework" ]; then
+            jsi_dir=$(node -e '
+              const path = require("path");
+              const { createRequire } = require("module");
+              const rootReq = createRequire(path.resolve("package.json"));
+              const expoReq = createRequire(rootReq.resolve("expo/package.json"));
+              const coreReq = createRequire(expoReq.resolve("expo-modules-core/package.json"));
+              process.stdout.write(path.dirname(coreReq.resolve("expo-modules-jsi/package.json")));
+            ')
+            rm -rf "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework"
+            mkdir -p "$jsi_dir/apple/Products"
+            cp -a "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework" "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework"
+            echo "Restored cached ExpoModulesJSI.xcframework into $jsi_dir/apple/Products"
+          fi
 
       - name: Resolve the workspace and scheme
         id: project
@@ -274,25 +323,63 @@ jobs:
         # is not a way of ignoring a signing problem: a simulator build genuinely
         # has no signing step, and the signed path is the `internal` job.
         # `ONLY_ACTIVE_ARCH=YES` stops compiling x86_64 on Apple Silicon runners,
-        # `DEBUG_INFORMATION_FORMAT=dwarf` skips unused simulator dsymutil, and
+        # `DEBUG_INFORMATION_FORMAT=dwarf` skips unused simulator dsymutil,
         # `GCC_OPTIMIZATION_LEVEL=0 SWIFT_OPTIMIZATION_LEVEL=-Onone
         # SWIFT_COMPILATION_MODE=singlefile` skips expensive simulator -O/WMO
-        # passes while keeping the embedded Release JS bundle and standalone launch
-        # intact (never used on signed IPA / release builds).
+        # passes, and `HERMES_CLI_PATH="$RUNNER_TEMP/hermesc-sim"` swaps `-O` to
+        # `-O0` for ~4x faster Hermes bytecode emission while keeping real Hermes
+        # bytecode execution, the embedded Release JS bundle, and standalone launch
+        # intact (never used on signed IPA / release builds). Simulator boot stays
+        # strictly post-build so CoreSimulator never contends for the 3-vCPU runner.
         run: |
           set -euo pipefail
+          real_hermesc=$(node -e '
+            try {
+              const path = require("path");
+              const { createRequire } = require("module");
+              const rootReq = createRequire(path.resolve("package.json"));
+              const rnReq = createRequire(rootReq.resolve("react-native/package.json"));
+              process.stdout.write(path.join(path.dirname(rnReq.resolve("hermes-compiler/package.json")), "hermesc/osx-bin/hermesc"));
+            } catch {}
+          ')
+          if [ ! -x "$real_hermesc" ] && [ -x "$PWD/ios/Pods/hermes-engine/destroot/bin/hermesc" ]; then
+            real_hermesc="$PWD/ios/Pods/hermes-engine/destroot/bin/hermesc"
+          fi
+          if [ ! -x "$real_hermesc" ]; then
+            echo "::error::Could not locate real hermesc binary (checked $real_hermesc)"
+            exit 1
+          fi
+          {
+            echo '#!/bin/bash'
+            echo 'set -euo pipefail'
+            printf 'real_hermesc=%q\n' "$real_hermesc"
+            cat <<'EOF'
+          args=()
+          for arg in "$@"; do
+            if [ "$arg" = "-O" ]; then
+              args+=("-O0")
+            else
+              args+=("$arg")
+            fi
+          done
+          exec "$real_hermesc" ${args[@]+"${args[@]}"}
+          EOF
+          } > "$RUNNER_TEMP/hermesc-sim"
+          chmod +x "$RUNNER_TEMP/hermesc-sim"
           xcodebuild \
             -workspace "${{ steps.project.outputs.workspace }}" \
             -scheme "${{ steps.project.outputs.scheme }}" \
             -configuration Release \
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -quiet \
             CODE_SIGNING_ALLOWED=NO \
             ONLY_ACTIVE_ARCH=YES \
             DEBUG_INFORMATION_FORMAT=dwarf \
             GCC_OPTIMIZATION_LEVEL=0 \
             SWIFT_OPTIMIZATION_LEVEL=-Onone \
             SWIFT_COMPILATION_MODE=singlefile \
+            HERMES_CLI_PATH="$RUNNER_TEMP/hermesc-sim" \
             COMPILATION_CACHE_ENABLE_CACHING=YES \
             COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/DerivedData/CompilationCache.noindex" \
             SWIFT_ENABLE_EXPLICIT_MODULES=YES \
@@ -322,7 +409,33 @@ jobs:
             ${{ runner.temp }}/DerivedData/CompilationCache.noindex
             ~/Library/Caches/ReactNative
             ~/Library/Caches/CocoaPods
-          key: ios-sim-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: ios-sim-build-${{ steps.toolchain.outputs.xcode_version }}-${{ steps.toolchain.outputs.cache_key_hash }}
+
+      - name: Stage ExpoModulesJSI.xcframework for cache save (main only)
+        if: github.ref == 'refs/heads/main' && steps.jsi-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          jsi_dir=$(node -e '
+            const path = require("path");
+            const { createRequire } = require("module");
+            const rootReq = createRequire(path.resolve("package.json"));
+            const expoReq = createRequire(rootReq.resolve("expo/package.json"));
+            const coreReq = createRequire(expoReq.resolve("expo-modules-core/package.json"));
+            process.stdout.write(path.dirname(coreReq.resolve("expo-modules-jsi/package.json")));
+          ')
+          if [ -d "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework" ]; then
+            rm -rf "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework"
+            mkdir -p "$RUNNER_TEMP/expo-modules-jsi-cache"
+            cp -a "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework" "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework"
+            echo "Staged ExpoModulesJSI.xcframework for cache save"
+          fi
+
+      - name: Save ExpoModulesJSI cache (simulator, main only)
+        if: github.ref == 'refs/heads/main' && steps.jsi-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/expo-modules-jsi-cache
+          key: ios-expo-jsi-sim-${{ steps.toolchain.outputs.xcode_version }}-${{ steps.toolchain.outputs.cache_key_hash }}
 
       - name: Assert the built Info.plist carries the local-network configuration
         # THE BUILT PRODUCT, NOT THE SOURCE PLIST. `plutil` reads the plist INSIDE
@@ -742,6 +855,7 @@ jobs:
             ${{ runner.temp }}/launch/*
             ${{ runner.temp }}/xcodebuild-help.txt
             ${{ runner.temp }}/DerivedData/Build/Products/Release-iphonesimulator/*.app
+          compression-level: 1
           retention-days: 14
 
       - name: Assert the native project regenerates identically
@@ -813,8 +927,11 @@ jobs:
 
       - name: Record the hosted native toolchain
         id: toolchain
+        env:
+          CACHE_KEY_HASH: ${{ hashFiles('pnpm-lock.yaml', 'modules/**', '!modules/**/build/**', '!modules/**/.cxx/**', '!modules/**/.gradle/**', 'plugins/**') }}
         run: |
           set -euo pipefail
+          echo "cache_key_hash=$CACHE_KEY_HASH" >> "$GITHUB_OUTPUT"
           xcodebuild -version
           xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-//;s/-$//')
           echo "xcode_version=$xcode_ver" >> "$GITHUB_OUTPUT"
@@ -827,9 +944,18 @@ jobs:
             ${{ runner.temp }}/DerivedData/CompilationCache.noindex
             ~/Library/Caches/ReactNative
             ~/Library/Caches/CocoaPods
-          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ steps.toolchain.outputs.cache_key_hash }}
           restore-keys: |
             ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-
+
+      - name: Restore ExpoModulesJSI cache (signed IPA)
+        id: jsi-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/expo-modules-jsi-cache
+          key: ios-expo-jsi-ipa-${{ steps.toolchain.outputs.xcode_version }}-${{ steps.toolchain.outputs.cache_key_hash }}
+          restore-keys: |
+            ios-expo-jsi-ipa-${{ steps.toolchain.outputs.xcode_version }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -850,6 +976,27 @@ jobs:
 
       - name: Install the pods
         run: cd ios && pod install
+
+      - name: Restore cached ExpoModulesJSI.xcframework
+        # `pod install` stamps stub slices via create-stub-xcframework.sh; restoring
+        # the cached xcframework afterwards lets build-xcframework.sh verify its own
+        # SHA-256 `.build-hash` and skip the ~55 s nested SwiftPM build when current.
+        run: |
+          set -euo pipefail
+          if [ -d "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework" ]; then
+            jsi_dir=$(node -e '
+              const path = require("path");
+              const { createRequire } = require("module");
+              const rootReq = createRequire(path.resolve("package.json"));
+              const expoReq = createRequire(rootReq.resolve("expo/package.json"));
+              const coreReq = createRequire(expoReq.resolve("expo-modules-core/package.json"));
+              process.stdout.write(path.dirname(coreReq.resolve("expo-modules-jsi/package.json")));
+            ')
+            rm -rf "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework"
+            mkdir -p "$jsi_dir/apple/Products"
+            cp -a "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework" "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework"
+            echo "Restored cached ExpoModulesJSI.xcframework into $jsi_dir/apple/Products"
+          fi
 
       - name: Resolve the workspace and scheme
         id: project
@@ -896,7 +1043,33 @@ jobs:
             ${{ runner.temp }}/DerivedData/CompilationCache.noindex
             ~/Library/Caches/ReactNative
             ~/Library/Caches/CocoaPods
-          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('pnpm-lock.yaml', 'modules/**', 'plugins/**') }}
+          key: ios-ipa-build-${{ steps.toolchain.outputs.xcode_version }}-${{ steps.toolchain.outputs.cache_key_hash }}
+
+      - name: Stage ExpoModulesJSI.xcframework for cache save (main only)
+        if: github.ref == 'refs/heads/main' && steps.jsi-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          jsi_dir=$(node -e '
+            const path = require("path");
+            const { createRequire } = require("module");
+            const rootReq = createRequire(path.resolve("package.json"));
+            const expoReq = createRequire(rootReq.resolve("expo/package.json"));
+            const coreReq = createRequire(expoReq.resolve("expo-modules-core/package.json"));
+            process.stdout.write(path.dirname(coreReq.resolve("expo-modules-jsi/package.json")));
+          ')
+          if [ -d "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework" ]; then
+            rm -rf "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework"
+            mkdir -p "$RUNNER_TEMP/expo-modules-jsi-cache"
+            cp -a "$jsi_dir/apple/Products/ExpoModulesJSI.xcframework" "$RUNNER_TEMP/expo-modules-jsi-cache/ExpoModulesJSI.xcframework"
+            echo "Staged ExpoModulesJSI.xcframework for cache save"
+          fi
+
+      - name: Save ExpoModulesJSI cache (signed IPA, main only)
+        if: github.ref == 'refs/heads/main' && steps.jsi-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/expo-modules-jsi-cache
+          key: ios-expo-jsi-ipa-${{ steps.toolchain.outputs.xcode_version }}-${{ steps.toolchain.outputs.cache_key_hash }}
 
       - name: Upload the IPA
         uses: actions/upload-artifact@v7
