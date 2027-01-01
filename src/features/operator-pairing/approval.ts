@@ -1,10 +1,17 @@
 import type { NoParamKey } from "@/i18n";
 import { type CommandBody, isRelayError, type RelayEndpoints } from "@/relay";
-import { type AuthorityReason, evaluateAuthority } from "./authority";
+import {
+	type AuthorityReason,
+	applyPairingStatus,
+	evaluateAuthority,
+	type PairingRecord,
+} from "./authority";
 import {
 	bytesToHex,
 	CHALLENGE_HEX_CHARS,
 	DEVICE_KEY_ALIAS,
+	deviceIdFor,
+	encodePoint,
 	rawSignatureToDer,
 	signedMessageBytes,
 	type uncompressedPoint,
@@ -191,9 +198,15 @@ interface DeviceSignerSession {
 	certificate: string;
 }
 
+interface CertificateRecovery {
+	status: RelayEndpoints["pairingStatus"];
+	persist?: () => Promise<void>;
+}
+
 /** Shared readiness + certificate checks so `approve` and `location` proofs use
  *  the exact same hardware key, certificate and DER signature encoding. */
 async function prepareDeviceSigner(input: {
+	recovery?: CertificateRecovery;
 	sessionId: string;
 	requestId: string;
 	challenge: string;
@@ -212,20 +225,62 @@ async function prepareDeviceSigner(input: {
 		);
 	const storage = input.storage ?? (await defaultPairingStorage());
 	const hardware = input.hardware ?? (await nativeHardwareKey());
-	const record = await storage.read();
-	if (record === null) throw new AuthorityNotReadyError("incomplete");
-
+	const saved = await storage.read();
+	if (!saved && !input.recovery) throw new AuthorityNotReadyError("incomplete");
 	let point: DeviceBytes;
 	try {
 		point = await existingDevicePoint(hardware);
 	} catch (cause) {
-		throw new AuthorityNotReadyError("key-unavailable", { cause });
+		throw new AuthorityNotReadyError(saved ? "key-unavailable" : "incomplete", {
+			cause,
+		});
 	}
-	const evaluation = evaluateAuthority(
-		record,
-		point,
-		(input.now ?? Date.now)(),
-	);
+	const now = input.now ?? Date.now;
+	let record = saved;
+	let evaluation = record ? evaluateAuthority(record, point, now()) : null;
+	// A phone can miss certificate delivery or lose its public metadata while
+	// the same hardware key remains admitted. Do not claim, replace a key,
+	// or override pending, wrong-key, expired, or out-of-scope decisions.
+	if (
+		input.recovery &&
+		(!record ||
+			evaluation?.reason === "incomplete" ||
+			evaluation?.reason === "certificate")
+	) {
+		const deviceId = deviceIdFor(point);
+		const status = await input.recovery.status(deviceId);
+		if (!status.paired) throw new AuthorityNotReadyError("incomplete");
+		if (!status.scope?.includes("approve"))
+			throw new AuthorityNotReadyError("scope");
+		if (status.authority_ready !== true)
+			throw new AuthorityNotReadyError("authority");
+		if (saved?.operatorKeyId && saved.operatorKeyId !== status.operator_key_id)
+			throw new AuthorityNotReadyError("certificate");
+		const base =
+			saved ??
+			({
+				version: 1,
+				deviceId,
+				spki: encodePoint(point),
+				pending: true,
+				deadline: 0,
+			} satisfies PairingRecord);
+		let restored: PairingRecord;
+		try {
+			restored = applyPairingStatus(base, status, point);
+		} catch (cause) {
+			throw new AuthorityNotReadyError("certificate", { cause });
+		}
+		record = restored;
+		evaluation = evaluateAuthority(restored, point, now());
+		// Status is public metadata, not proof of admission. Cache only after
+		// signed acceptance and leave any newer local pairing untouched.
+		input.recovery.persist = async () => {
+			if (JSON.stringify(await storage.read()) === JSON.stringify(saved))
+				await storage.write(restored);
+		};
+	}
+	if (!record || !evaluation) throw new AuthorityNotReadyError("incomplete");
 	if (evaluation.kind !== "ready")
 		throw new AuthorityNotReadyError(
 			evaluation.reason ??
@@ -262,6 +317,7 @@ async function signPreparedBytes(
 }
 
 export async function signApprovalProof(input: {
+	recovery?: CertificateRecovery;
 	sessionId: string;
 	requestId: string;
 	challenge: string;
@@ -309,7 +365,8 @@ export async function signLocationProof(input: {
 export type ApprovalEndpoints = Pick<
 	RelayEndpoints,
 	"command" | "operatorChallenge"
->;
+> &
+	Partial<Pick<RelayEndpoints, "pairingStatus">>;
 
 export interface LocalApprovalAuthoritySnapshot {
 	/** Whether `evaluateAuthority` reports `ready` for this phone's current key. */
@@ -391,6 +448,10 @@ export async function submitApprovalAnswer(input: {
 		throw new Error("operator challenge response names a different binding");
 
 	const signProof = input.signProof ?? signApprovalProof;
+	const recovery: CertificateRecovery | undefined = input.endpoints
+		.pairingStatus
+		? { status: input.endpoints.pairingStatus.bind(input.endpoints) }
+		: undefined;
 	const proof = await signProof({
 		sessionId: input.sessionId,
 		requestId: input.requestId,
@@ -398,10 +459,19 @@ export async function submitApprovalAnswer(input: {
 		storage: input.storage,
 		hardware: input.hardware,
 		now: input.now,
+		recovery,
 	});
 	const body: CommandBody & OperatorProofFields = { ...plain, ...proof };
 	try {
-		return await input.endpoints.command(input.sessionId, body);
+		const ack = await input.endpoints.command(input.sessionId, body);
+		if (recovery?.persist && ack.ok && !ack.refused) {
+			try {
+				await recovery.persist();
+			} catch {
+				/* Never retry an accepted decision for a cache failure. */
+			}
+		}
+		return ack;
 	} catch (failure) {
 		if (isOperatorDeviceRevoked(failure)) {
 			// The relay's `_device_refusal` says the anchor or local list removed

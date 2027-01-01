@@ -471,13 +471,39 @@ async function pairScreenCompletePairing() {
 		pending,
 	});
 	expect(done.evaluation.kind).toBe("ready");
-	return { cert, storage, adapter };
+	return { cert, storage, adapter, pairEndpoints };
 }
 
 async function renderFocused(client: RelayEndpoints, focused: boolean) {
 	await act(async () => root!.render(createElement(Host, { client, focused })));
 	await settle();
 }
+
+it("approves on the first tap with an existing phone key after local certificate loss", async () => {
+	const { cert, storage, pairEndpoints } = await pairScreenCompletePairing();
+	await storage.clear();
+	const { client, trace } = scriptedAuthorityClient();
+	client.pairingStatus = vi.fn(async (id: string) => ({
+		...(await pairEndpoints.pairingStatus(id)),
+	}));
+	await renderFocused(client, true);
+	expect(trace).toEqual([]);
+	await act(async () => composer!.answerApproval(CARD_A, true, false));
+	await settle();
+	expect(composer!.error).toBeNull();
+	expect(composer!.authorityRequestId).toBeNull();
+	expect(client.pairingStatus).toHaveBeenCalledWith(cert.deviceId);
+	expect(trace).toEqual([
+		`approve-plain:${CARD_A}`,
+		`challenge:${CARD_A}`,
+		`approve-signed:${CARD_A}`,
+	]);
+	expect((await storage.read())?.certificate).toBe(cert.certificate);
+	await act(async () => composer!.answerApproval(CARD_B, true, false));
+	await settle();
+	expect(trace.at(-1)).toBe(`approve-signed:${CARD_B}`);
+	expect(client.pairingStatus).toHaveBeenCalledTimes(1);
+});
 
 describe("useComposer D1 focus-return refusal clearing boundaries", () => {
 	it("keeps the refusal explanation and Pair shortcut when backing out of /pair without pairing", async () => {

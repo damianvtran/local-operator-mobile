@@ -391,72 +391,138 @@ describe("approval answer authority fallback", () => {
 		expect(command).toHaveBeenCalledTimes(1);
 	});
 
-	it("rekeys after 403 operator_device_revoked on the signed POST only", async () => {
-		const { hardware, sign } = hardwareMock();
-		let keyPresent = true;
-		const deleteKey = vi.fn(async () => {
-			keyPresent = false;
-		});
-		hardware.deleteKey = deleteKey;
-		hardware.getPublicKey = async () => {
-			if (!keyPresent)
-				throw Object.assign(new Error("no key"), { code: "KEY_NOT_FOUND" });
-			return { publicKey: compressedPoint() };
-		};
-		const generateKey = vi.fn(async () => {
-			keyPresent = true;
-			return { publicKey: compressedPoint() };
-		});
-		hardware.generateKey = generateKey;
-		const record = mutableStorage();
-		const pendingStore: PendingPairStorage = {
-			async read() {
-				return null;
-			},
-			async write() {},
-			clear: vi.fn(async () => {}),
-		};
-		const revoked = new RelayError("rejected", "removed on computer", {
-			status: 403,
-			code: "operator_device_revoked",
-		});
-		const command = vi
-			.fn()
-			.mockRejectedValueOnce(authorityRefusal())
-			.mockRejectedValueOnce(revoked);
-		const operatorChallenge = vi.fn(async () => ({
-			challenge: CHALLENGE,
-			expires_s: 60,
-			session_id: "s",
-			action: "approve" as const,
-			request_id: "r",
-		}));
-		await expect(
-			submitApprovalAnswer({
-				endpoints: {
-					command,
-					operatorChallenge,
-				} as unknown as ApprovalEndpoints,
-				sessionId: "s",
-				requestId: "r",
-				approved: true,
-				remember: false,
-				storage: record.storage,
-				pendingStorage: pendingStore,
-				hardware,
-				now: () => NOW_MS,
-			}),
-		).rejects.toBe(revoked);
-		expect(sign).toHaveBeenCalledTimes(1);
-		expect(record.current()).toBeNull();
-		expect(pendingStore.clear).toHaveBeenCalledTimes(1);
-		expect(deleteKey).toHaveBeenCalledTimes(1);
-		expect(generateKey).toHaveBeenCalledTimes(1);
-		expect(planApprovalFailure(revoked)).toEqual({
-			copyKey: "mobile.operator_pairing.revoked",
-			pairRemedy: true,
-		});
-	});
+	it.each([
+		["unpaired", { paired: false }],
+		["wrong device", { device_id: "ff".repeat(16) }],
+		["bad certificate", { certificate: "bad" }],
+		["authority unavailable", { authority_ready: false }],
+		["missing scope", { scope: ["loosen"] }],
+	] as const)(
+		"does not sign or persist a recovered %s response",
+		async (_, override) => {
+			const { hardware, sign } = hardwareMock();
+			const record = mutableStorage(null);
+			const command = vi.fn().mockRejectedValueOnce(authorityRefusal());
+			const pairingStatus = vi.fn(async (device_id: string) => ({
+				paired: true,
+				device_id,
+				certificate: CERTIFICATE,
+				operator_key_id: OPERATOR_KEY_ID,
+				scope: ["approve"],
+				authority_ready: true,
+				...override,
+			}));
+			const operatorChallenge = vi.fn(async () => ({
+				challenge: CHALLENGE,
+				expires_s: 60,
+				session_id: "s",
+				action: "approve",
+				request_id: "r",
+			}));
+			await expect(
+				submitApprovalAnswer({
+					endpoints: {
+						command,
+						operatorChallenge,
+						pairingStatus,
+					} as ApprovalEndpoints,
+					sessionId: "s",
+					requestId: "r",
+					approved: true,
+					remember: false,
+					storage: record.storage,
+					hardware,
+					now: () => NOW_MS,
+				}),
+			).rejects.toBeInstanceOf(AuthorityNotReadyError);
+			expect(pairingStatus).toHaveBeenCalledWith(readyRecord().deviceId);
+			expect(sign).not.toHaveBeenCalled();
+			expect(command).toHaveBeenCalledOnce();
+			expect(record.current()).toBeNull();
+		},
+	);
+
+	it.each([true, false])(
+		"rekeys only on signed revocation (cached: %s)",
+		async (cached) => {
+			const { hardware, sign } = hardwareMock();
+			let keyPresent = true;
+			const deleteKey = vi.fn(async () => {
+				keyPresent = false;
+			});
+			hardware.deleteKey = deleteKey;
+			hardware.getPublicKey = async () => {
+				if (!keyPresent)
+					throw Object.assign(new Error("no key"), { code: "KEY_NOT_FOUND" });
+				return { publicKey: compressedPoint() };
+			};
+			const generateKey = vi.fn(async () => {
+				keyPresent = true;
+				return { publicKey: compressedPoint() };
+			});
+			hardware.generateKey = generateKey;
+			const record = mutableStorage(cached ? readyRecord() : null);
+			const write = vi.spyOn(record.storage, "write");
+			const pairingStatus = vi.fn(async (device_id: string) => ({
+				paired: true,
+				device_id,
+				certificate: CERTIFICATE,
+				operator_key_id: OPERATOR_KEY_ID,
+				scope: ["approve"],
+				authority_ready: true,
+			}));
+			const pendingStore: PendingPairStorage = {
+				async read() {
+					return null;
+				},
+				async write() {},
+				clear: vi.fn(async () => {}),
+			};
+			const revoked = new RelayError("rejected", "removed on computer", {
+				status: 403,
+				code: "operator_device_revoked",
+			});
+			const command = vi
+				.fn()
+				.mockRejectedValueOnce(authorityRefusal())
+				.mockRejectedValueOnce(revoked);
+			const operatorChallenge = vi.fn(async () => ({
+				challenge: CHALLENGE,
+				expires_s: 60,
+				session_id: "s",
+				action: "approve" as const,
+				request_id: "r",
+			}));
+			await expect(
+				submitApprovalAnswer({
+					endpoints: {
+						command,
+						operatorChallenge,
+						pairingStatus,
+					} as unknown as ApprovalEndpoints,
+					sessionId: "s",
+					requestId: "r",
+					approved: true,
+					remember: false,
+					storage: record.storage,
+					pendingStorage: pendingStore,
+					hardware,
+					now: () => NOW_MS,
+				}),
+			).rejects.toBe(revoked);
+			expect(pairingStatus).toHaveBeenCalledTimes(cached ? 0 : 1);
+			expect(write).not.toHaveBeenCalled();
+			expect(sign).toHaveBeenCalledTimes(1);
+			expect(record.current()).toBeNull();
+			expect(pendingStore.clear).toHaveBeenCalledTimes(1);
+			expect(deleteKey).toHaveBeenCalledTimes(1);
+			expect(generateKey).toHaveBeenCalledTimes(1);
+			expect(planApprovalFailure(revoked)).toEqual({
+				copyKey: "mobile.operator_pairing.revoked",
+				pairRemedy: true,
+			});
+		},
+	);
 
 	it("keeps key and cert on 403 operator_device_unconfirmed and offers no Pair prompt", async () => {
 		const { hardware } = hardwareMock();
