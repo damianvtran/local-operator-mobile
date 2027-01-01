@@ -9,6 +9,7 @@ import re
 import secrets
 import shutil
 import signal
+import struct
 import subprocess as sp
 import time
 import urllib.request
@@ -119,13 +120,115 @@ def capture(label, action=None):
         screenshot(label + '-quarter')
 
 
-def flow(label, steps, bundle=APP, variables=None):
+def connection_helper(origin, password):
+    # R1 ended between own-tunnel-test and Save. The old helper scrolled
+    # DOWN looking for a verdict that does not exist until TWO asynchronous
+    # requests complete. First bring the already mounted Save button into
+    # view: its position is the slot where the verdict will be inserted.
+    helper = Path('e2e/maestro/theme-proof/connect-relay-ios.yaml').read_text()
+    before, marker, rest = helper.partition('# OwnTunnel disables Save')
+    require(marker and before.endswith('- tapOn:\n    id: "own-tunnel-test"\n'), 'test step changed')
+    before = before[:before.rindex('- scrollUntilVisible:')]
+    rest = rest[rest.index('- extendedWaitUntil:'):]
+    body, wait, home = rest.rpartition('- extendedWaitUntil:')
+    require(wait and 'home-screen' in home and 'text: "Connected"' in body, 'verdict checks changed')
+    # Private file (0600), no nested-flow environment interpolation, no
+    # credentials in argv. Keep the exact opt-in/URL/Connected assertions.
+    before = before.replace('${APP_ID}', APP).replace('${RELAY_URL}', json.dumps(origin))
+    before = before.replace('${RELAY_PASSWORD}', json.dumps(password))
+    return before + '''- scrollUntilVisible:
+    element:
+      id: custom-connect
+    direction: DOWN
+    timeout: 15000
+- assertVisible:
+    id: custom-connect
+    enabled: false
+- assertVisible:
+    id: own-tunnel-test
+- tapOn:
+    id: own-tunnel-test
+    enabled: true
+''' + body + PRIMER + wait + home
+
+
+def admission(origin):
+    port = int(origin.rsplit(':', 1)[1])
+    with urllib.request.urlopen(f'http://127.0.0.1:{port}/__mock/record', timeout=5) as res:
+        requests = json.load(res)['requests']
+    rows = []
+    for row in requests:
+        endpoint = (row.get('method'), row.get('path', '').split('?')[0])
+        if endpoint == ('POST', '/login'):
+            rows.append(('login', row['status']))
+        elif endpoint == ('GET', '/api/sessions'):
+            rows.append(('list', row['status']))
+    save('native-admission.json', rows)
+    print('Native admission (method classes and status only):', rows)
+    return ('login', 303) in rows and ('list', 200) in rows[rows.index(('login', 303)) + 1:]
+
+
+def failure(label, steps, log):
+    # Keep the last completed/failed COMMAND (including non-id assertions),
+    # never the arguments, hierarchy values, debug ZIP, or unmasked frame.
+    selectors = set(re.findall(r'id: "?([a-z][a-z-]+)', steps))
+    selectors.update(('Connected', 'Plain http:// is allowed', 'return', 'Reduce Motion', 'Accessibility', 'Motion'))
+    commands = []
+    for line in re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', log).splitlines():
+        status = re.search(r'\b(COMPLETED|FAILED|SKIPPED|TIMED_OUT)\b', line)
+        if status:
+            commands.append([status[1], sorted(s for s in selectors if s in line)])
+    save(f'{label}-commands.json', commands)
+    print('Last driver operations:', commands[-4:])
+    if label != 'connect':
+        screenshot(label + '-failed')
+        return
+    result = run('maestro', '--device', udid, 'hierarchy', timeout=600)
+    tree = json.loads(result[result.index('{'):result.rindex('}') + 1])
+    catalogue = json.loads(Path('src/i18n/catalogues/en/mobile.computers.json').read_text())
+    verdicts = [key.split('.')[-1] for key, text in catalogue.items()
+                if '.verdict_' in key and text.split('{')[0] and text.split('{')[0] in result]
+    boxes, frames = {}, []
+    def walk(node, depth=0):
+        attrs = node.get('attributes') or {}
+        name = attrs.get('resource-id')
+        box = re.fullmatch(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', attrs.get('bounds') or '')
+        if box:
+            rect = list(map(int, box.groups()))
+            if name in selectors:
+                boxes[name] = rect
+            if depth <= 2 and rect[:2] == [0, 0]:
+                frames.append(rect[2:])  # chrome-ios-proof-contract.ts:gestureGeometry
+        for child in node.get('children') or []:
+            walk(child, depth + 1)
+    walk(tree)
+    save('connect-screen.json', {'controls': boxes, 'verdictKeys': verdicts})
+    print('Visible control IDs and verdict keys:', sorted(boxes), verdicts)
+    # Only crop the test/answer card bounded by two known controls below
+    # both input fields. No export without a proven point-to-pixel mapping.
+    test, save_button = boxes.get('own-tunnel-test'), boxes.get('custom-connect')
+    if not test or not save_button or not frames or 'return' in boxes:
+        return
+    if any(boxes[name][3] > test[1] for name in ('custom-url-field', 'custom-password-field') if name in boxes):
+        return
+    raw = work / 'error-private.png'
+    sim('io', 'screenshot', raw)
+    width, height = struct.unpack('>II', raw.read_bytes()[16:24])
+    w, h = max(frames, key=lambda pair: pair[0] * pair[1])
+    if w <= 0 or width * h != height * w:
+        return
+    scale = width / w
+    top, bottom = round(test[1] * scale), min(height, round(save_button[3] * scale))
+    if 0 < top < bottom and test[3] <= save_button[1]:
+        run('sips', '--cropToHeightWidth', str(bottom - top), str(width),
+            '--cropOffset', str(top), '0', raw, '--out', out / 'connect-test-card.png')
+
+
+def flow(label, steps, bundle=APP):
     print('Driving', label)
     # All Maestro output (including failure images and typed inputs) stays private.
     path = work / (label + '.yaml')
     header = f'appId: {bundle}\n'
-    if variables:
-        header += 'env: ' + json.dumps(variables) + '\n'
     path.write_text(header + '---\n' + steps)
     config = work / 'config.yaml'
     config.write_text(f'flows: ["{path.name}"]\n')
@@ -135,9 +238,12 @@ def flow(label, steps, bundle=APP, variables=None):
                    stdout=sp.PIPE, stderr=sp.STDOUT) as driver:
             log, _ = driver.communicate(timeout=2100)  # theme-ios-proof's walk
             if driver.returncode:
-                # Use only known selectors for failure diagnostics, never raw logs.
-                ids = re.findall(r'id: [\"]?([a-z][a-z-]+)', steps + (work / 'connect-relay-ios.yaml').read_text())
-                print('Last known selector:', max(ids, key=log.rfind, default='unknown') if any(i in log for i in ids) else 'unknown')
+                try:
+                    if label == 'connect':
+                        steps += (work / 'connect-relay-ios.yaml').read_text()
+                    failure(label, steps, log)
+                except Exception as exc:
+                    print('Additional failure evidence unavailable:', type(exc).__name__)
                 raise RuntimeError('Maestro failed: ' + label)
     finally:
         path.unlink()
@@ -215,12 +321,6 @@ def check_send(origin, *, sent=True):
 
 def walk():
     global process
-    # A first-arrival notification primer can cover Home. Dismiss it through
-    # the real control before the helper's terminal assertion; keep all checks.
-    helper = Path('e2e/maestro/theme-proof/connect-relay-ios.yaml')
-    body, wait, home = helper.read_text().rpartition('- extendedWaitUntil:')
-    require(wait and 'home-screen' in home, 'connection helper changed')
-    (work / helper.name).write_text(body + PRIMER + wait + home)
     with group('node', 'tools/qa-motion-ios.ts', stdin=sp.PIPE, stdout=sp.PIPE) as relay:
         password = secrets.token_hex(24)
         print('::add-mask::' + password)
@@ -229,7 +329,14 @@ def walk():
         probe = json.loads(relay.stdout.readline())
         origin = probe.pop('origin')
         save('relay.json', probe)
-        flow('connect', CONNECT, variables={'APP_ID': APP, 'RELAY_URL': origin, 'RELAY_PASSWORD': password})
+        helper = work / 'connect-relay-ios.yaml'
+        helper.write_text(connection_helper(origin, password))
+        try:
+            flow('connect', CONNECT)
+        finally:
+            helper.unlink()
+            admitted = admission(origin)
+        require(admitted, 'native login and list not witnessed')
         process = pid()
         check_send(origin, sent=False)
         capture('new')

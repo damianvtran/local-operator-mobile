@@ -10,6 +10,7 @@ import subprocess as sp
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
 APP = 'com.localoperator.mobile'
@@ -35,22 +36,40 @@ def event(label, **data):
         print(row, file=log)
 
 
+def connection_receipt(port):
+    # Never publish raw routes, query strings, headers, auth material or logs.
+    # Empty lists distinguish a local UI/network failure from a relay refusal.
+    with urlopen(f'http://127.0.0.1:{port}/__mock/record', timeout=5) as response:
+        requests = json.load(response)['requests']
+    def statuses(method, path):
+        return [int(req['status']) for req in requests if req.get('method') == method
+                and req.get('path', '').partition('?')[0] == path]
+    event('connection', login=statuses('POST', '/login'), sessions=statuses('GET', '/api/sessions'))
+
+
 @contextmanager
 def fixture():
     password = secrets.token_hex(16)
     # As in e2e.yml, the relay binds loopback and only admits the emulator's
     # alias with the actual ephemeral port. Never archive login or driver logs.
-    relay = sp.Popen(['node', 'tools/mock-relay/relay.ts', '--scenario', 'idle',
-                      '--password', password, '--allow-android-emulator-origin',
-                      '--print-port', '--quiet'], start_new_session=True,
-                     stdout=sp.PIPE, stderr=sp.DEVNULL, text=True)
-    try:
-        port = int(relay.stdout.readline())
-        yield port, password
-    finally:
-        if relay.poll() is None:
-            os.killpg(relay.pid, signal.SIGTERM)
-        relay.wait()
+    with TemporaryDirectory(dir=TEMP) as private:
+        relay = sp.Popen(['node', 'tools/mock-relay/relay.ts', '--scenario', 'idle',
+                          '--password', password, '--allow-android-emulator-origin',
+                          '--record', private, '--print-port', '--quiet'], start_new_session=True,
+                         stdout=sp.PIPE, stderr=sp.DEVNULL, text=True)
+        try:
+            port = int(relay.stdout.readline())
+            try:
+                yield port, password
+            finally:
+                try:
+                    connection_receipt(port)
+                except (OSError, ValueError, KeyError) as exc:
+                    event('connection-unavailable', error=type(exc).__name__)
+        finally:
+            if relay.poll() is None:
+                os.killpg(relay.pid, signal.SIGTERM)
+            relay.wait()
 
 
 def ledger(port, submitted):
@@ -66,15 +85,15 @@ def ledger(port, submitted):
 
 
 def maestro(name, steps, *env):
-    # Reuse the checked-in helper verbatim. Both flows and private Maestro
-    # diagnostics live outside the artifact. Do not echo argv even on failure.
+    # Both flows and private Maestro diagnostics live outside the artifact.
+    # Do not echo argv even on failure.
     flow = TEMP / f'{name}.yaml'
     flow.write_text('appId: ${APP_ID}\n---\n' + steps)
     argv = ['maestro', 'test', '--test-output-dir', str(TEMP / 'driver'),
             '-e', f'APP_ID={APP}', *env, str(flow)]
     result = sp.run(argv, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, start_new_session=True)
     # Only expose control names reached, never the command's text or values.
-    ids = re.findall(r'id: "?([a-z-]+)', steps + (TEMP / 'connect-relay.yaml').read_text())
+    ids = re.findall(r'(?:id|text): "?([A-Za-z-]+)', steps + (TEMP / 'connect-relay.yaml').read_text())
     controls = sorted({key for key in ids if key in result.stdout}, key=result.stdout.find)
     event(name, driver_exit=result.returncode, controls=controls)
     check(result.returncode == 0, f'Maestro {name} failed')
@@ -187,10 +206,16 @@ def run(port, password):
     check(shell('sha256sum', installed).split()[0] == json.loads((OUT / 'source.json').read_text())['apk'],
           'Installed APK differs from signed artifact')
     sp.run(['sh', 'scripts/ci/await-emulator-ready.sh', APP], check=True)
-    (TEMP / 'connect-relay.yaml').write_bytes(Path('e2e/maestro/helpers/connect-relay.yaml').read_bytes())
-    maestro('signin', '''- launchApp:
-    clearState: true
-- runFlow: connect-relay.yaml
+    # First-arrival notification consent is a native Modal, which can hide
+    # Home's root from Android accessibility. Handle it before the helper's
+    # terminal Home check, not after a check that may never be satisfied.
+    helper = Path('e2e/maestro/helpers/connect-relay.yaml').read_text()
+    body, wait, home = helper.rpartition('- extendedWaitUntil:')
+    check(wait and 'home-screen' in home, 'Unexpected helper ending')
+    (TEMP / 'connect-relay.yaml').write_text(body + '''- extendedWaitUntil:
+    visible:
+      id: "(home-screen|notification-primer-not-now)"
+    timeout: 15000
 - runFlow:
     when:
       visible:
@@ -198,6 +223,10 @@ def run(port, password):
     commands:
       - tapOn:
           id: notification-primer-not-now
+''' + wait + home)
+    maestro('signin', '''- launchApp:
+    clearState: true
+- runFlow: connect-relay.yaml
 - extendedWaitUntil:
     visible:
       id: home-greeting

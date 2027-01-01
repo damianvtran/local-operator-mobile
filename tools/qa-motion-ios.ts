@@ -54,6 +54,9 @@ try {
 		password,
 		Object.keys(relay.state.world.projections ?? {})[0],
 	);
+	// Only the simulator's admission counts as evidence. Start the in-memory
+	// journal AFTER the host probes; never serialize the raw record into CI.
+	relay.state.journalAll = true;
 	console.log(JSON.stringify({ origin, anonymous: negative.status, ...probe }));
 	await input.next();
 } finally {

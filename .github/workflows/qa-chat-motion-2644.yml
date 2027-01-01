@@ -132,17 +132,25 @@ jobs:
           grep -F "package: name='com.localoperator.mobile' versionCode='2644' versionName='0.3.20'" "$RUNNER_TEMP/badging"
           grep '^native-code:' "$RUNNER_TEMP/badging" | grep -F "'x86_64'"
           jq -n '{run:53212908509,artifact:18431571940,sha:env.SOURCE,harness:env.GITHUB_SHA,zip:env.ARCHIVE,apk:env.APK,signer:env.CERT}' > "$RUNNER_TEMP/motion-android/source.json"
-      - name: Prepare KVM and the existing pinned Maestro CLI without shared caches
-        env:
-          MAESTRO_VERSION: '2.11.0'
+      - name: Enable and verify KVM before boot
         run: |
+          set -euo pipefail
+          trap 'echo "::error title=KVM unavailable::Failed at: $BASH_COMMAND"; id; ls -l /dev/kvm || true' ERR
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          # The change event is asynchronous. Match android.yml's settle gate.
+          sudo udevadm settle --timeout=10
+          test -c /dev/kvm
           test -r /dev/kvm
           test -w /dev/kvm
-          scripts/ci/install-maestro.sh
+          ls -l /dev/kvm
+          python3 scripts/ci/notification-sound-kvm.py
+      - name: Install pinned Maestro without cache actions
+        env:
+          MAESTRO_VERSION: '2.11.0'
+        run: scripts/ci/install-maestro.sh
       - uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
         with:
           api-level: 36
