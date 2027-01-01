@@ -1,0 +1,114 @@
+{
+	"mobile.backdrops.title": {
+		"role": "heading",
+		"note": "Settings row and editor title. Backgrounds are decorative visuals behind the conversation, not background activity."
+	},
+	"mobile.backdrops.target": {
+		"role": "heading",
+		"note": "Which type of chat the background is for."
+	},
+	"mobile.backdrops.new_chat": {
+		"role": "button",
+		"note": "The welcome screen before the first message."
+	},
+	"mobile.backdrops.chat": {
+		"role": "button",
+		"note": "Conversations after the first message, including existing chats."
+	},
+	"mobile.backdrops.both": {
+		"role": "button",
+		"note": "Checkbox: apply this choice to both screens together."
+	},
+	"mobile.backdrops.source": {
+		"role": "heading",
+		"note": "Group of selectable effects or media behind the chat."
+	},
+	"mobile.backdrops.theme": {
+		"role": "button",
+		"note": "Inherit the current theme’s own background, if any."
+	},
+	"mobile.backdrops.none": {
+		"role": "button",
+		"note": "Disable all chat backgrounds for this screen."
+	},
+	"mobile.backdrops.rain": {
+		"role": "button",
+		"note": "Falling rows of characters. Matrix is a theme name."
+	},
+	"mobile.backdrops.stars": {
+		"role": "button",
+		"note": "Animated star field."
+	},
+	"mobile.backdrops.snow": {
+		"role": "button",
+		"note": "Snowflakes falling in the Arctic theme."
+	},
+	"mobile.backdrops.leaves": {
+		"role": "button",
+		"note": "Tumbling leaves."
+	},
+	"mobile.backdrops.contours": {
+		"role": "button",
+		"note": "Twisting curves in the default themes."
+	},
+	"mobile.backdrops.hexagons": {
+		"role": "button",
+		"note": "Illuminated hexagon mesh."
+	},
+	"mobile.backdrops.custom": {
+		"role": "button",
+		"note": "Use editable settings for Matrix rain or drifting stars."
+	},
+	"mobile.backdrops.media": {
+		"role": "button",
+		"note": "Use an image, GIF or video from this device."
+	},
+	"mobile.backdrops.choose": {
+		"role": "button",
+		"note": "Opens the system picker."
+	},
+	"mobile.backdrops.formats": {
+		"role": "help",
+		"note": "The app mutes and loops videos. The system may clear the cached copy. Preserve the file size limit."
+	},
+	"mobile.backdrops.invalid_file": {
+		"role": "status",
+		"note": "The media is unavailable, unsupported or too large."
+	},
+	"mobile.backdrops.visibility": {
+		"role": "heading",
+		"note": "Background strength expressed as a percentage; higher is stronger."
+	},
+	"mobile.backdrops.less": {
+		"role": "button",
+		"note": "Lower the background’s opacity."
+	},
+	"mobile.backdrops.more": {
+		"role": "button",
+		"note": "Raise the background’s opacity."
+	},
+	"mobile.backdrops.reset": {
+		"role": "button",
+		"note": "Remove the background and visibility overrides for the chosen screen."
+	},
+	"mobile.backdrops.schema": {
+		"role": "heading",
+		"note": "Editable JSON settings for rain or stars."
+	},
+	"mobile.backdrops.schema_hint": {
+		"role": "help",
+		"note": "Keep JSON keys type, speed, density, size, color and characters, values rain and stars, and #RRGGBB in English. Preserve all numeric ranges."
+	},
+	"mobile.backdrops.invalid_schema": {
+		"role": "status",
+		"note": "Invalid custom effect; the reader cannot apply it until corrected."
+	},
+	"mobile.backdrops.apply": {
+		"role": "button",
+		"note": "Save the selected background on this device."
+	},
+	"mobile.backdrops.save_failed": {
+		"role": "status",
+		"note": "Saving the settings on this device failed."
+	}
+}
