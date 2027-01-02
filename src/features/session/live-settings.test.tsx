@@ -22,6 +22,7 @@ import {
 	useLiveSettingsSwitch,
 } from "@/features/session/live-settings";
 import { RelayError } from "@/relay";
+import { enqueueSessionCommand } from "@/relay/session-command-chain";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
 type HookInput = Parameters<typeof useLiveSettingsSwitch>[0];
@@ -125,6 +126,149 @@ afterEach(async () => {
 		request.resolve({ ok: true, detail: "queued" });
 	await act(async () => root.unmount());
 	dom.dispose();
+});
+
+const ackSwitch = (index: number, detail = "queued") =>
+	finish(() => sent[index]?.resolve({ ok: true, detail }));
+
+const renderOrdered = (projection: LiveSettingsProjection) => {
+	const { dispatch, owner } = props;
+	if (dispatch === null) throw new Error("missing test transport");
+	return render({
+		projection,
+		dispatch: (body) => enqueueSessionCommand(owner, () => dispatch(body)),
+		confirmWindowMs: 1_000,
+	});
+};
+
+const reverseModel = async (firstDetail?: string) => {
+	await renderOrdered(proj(modelOne.selector));
+	await pickModel(modelTwo);
+	await pickModel(modelOne);
+	expect(sent.map(({ body }) => body.model_id)).toEqual([modelTwo.model_id]);
+	await ackSwitch(0, firstDetail);
+	expect(sent.map(({ body }) => body.model_id)).toEqual([
+		modelTwo.model_id,
+		modelOne.model_id,
+	]);
+};
+
+describe("reversing a pending live pick to the projected value", () => {
+	it.each([true, false])(
+		"waits for the queued reversal's own verdict (ok=%s)",
+		async (ok) => {
+			await reverseModel();
+			const requestId = requestIdOf(1);
+			await ackSwitch(1);
+			expect(hook.modelPhase).toBe("queued");
+			expect(hook.optimisticModel).toBe(modelOne);
+			expect(outcomes).toEqual([]);
+
+			// Even a fresh projection with a different label still shows A.
+			await render({
+				projection: proj(modelOne.selector, { model_label: "One (renamed)" }),
+			});
+			expect(hook.optimisticModel).toBe(modelOne);
+			expect(outcomes).toEqual([]);
+			await render({
+				projection: proj(modelTwo.selector, {
+					settings_results: { model: { request_id: requestIdOf(0), ok: true } },
+				}),
+			});
+			expect(hook.optimisticModel).toBe(modelOne);
+			expect(outcomes).toEqual([]);
+
+			const message = ok ? "model: one" : "Model is unavailable";
+			await render({
+				projection: proj(ok ? modelOne.selector : modelTwo.selector, {
+					settings_results: { model: { request_id: requestId, ok, message } },
+				}),
+			});
+			expect(hook.optimisticModel).toBeNull();
+			expect(kinds()).toEqual([`model:result:${ok}`]);
+			expect(outcomes[0]).toMatchObject({ requestId, message });
+		},
+	);
+
+	it("keeps the reversal pending on B and confirms a real return to A before its ACK", async () => {
+		await reverseModel();
+		await render({ projection: proj(modelTwo.selector) });
+		expect(props.projection?.model_selector).toBe(modelTwo.selector);
+		expect(hook.optimisticModel).toBe(modelOne);
+		expect(hook.modelPhase).toBe("in-flight");
+		expect(outcomes).toEqual([]);
+
+		await render({ projection: proj(modelOne.selector) });
+		expect(hook.optimisticModel).toBeNull();
+		expect(kinds()).toEqual(["model:projection:true"]);
+		await ackSwitch(1);
+		expect(kinds()).toEqual(["model:projection:true"]);
+	});
+
+	it("does not mistake the pre-tap value or B's late frame for a legacy reversal verdict", async () => {
+		await reverseModel("model: two");
+		// Legacy owners publish before replying, but the phone can receive the
+		// read-back before the independently delivered projection paints.
+		await ackSwitch(1, "model: one");
+		expect(hook.modelPhase).toBe("settled");
+		expect(outcomes).toEqual([]);
+		await render({ projection: proj(modelTwo.selector) });
+		expect(hook.optimisticModel).toBe(modelOne);
+		expect(outcomes).toEqual([]);
+		await render({ projection: proj(modelOne.selector) });
+		expect(hook.optimisticModel).toBeNull();
+		expect(kinds()).toEqual(["model:projection:true"]);
+	});
+
+	it("ignores an unrelated projection that still shows the pre-tap effort", async () => {
+		const projection = proj(modelOne.selector, { effort: "low" });
+		await renderOrdered(projection);
+		await pickEffort("high");
+		await pickEffort("low");
+		expect(sent.map(({ body }) => body.effort)).toEqual(["high"]);
+		await ackSwitch(0);
+		expect(sent.map(({ body }) => body.effort)).toEqual(["high", "low"]);
+		await ackSwitch(1);
+		await render({
+			projection: { ...projection, model_label: "One (renamed)" },
+		});
+		expect(hook.optimisticEffort).toBe("low");
+		expect(hook.effortPhase).toBe("queued");
+		expect(outcomes).toEqual([]);
+		await render({ projection: { ...projection, effort: "high" } });
+		expect(hook.optimisticEffort).toBe("low");
+		await render({ projection });
+		expect(hook.optimisticEffort).toBeNull();
+		expect(kinds()).toEqual(["effort:projection:true"]);
+	});
+
+	it("a repeated tap of the same reversal still cannot settle from the original A", async () => {
+		await reverseModel();
+		await pickModel(modelOne);
+		expect(sent).toHaveLength(2);
+		await ackSwitch(1);
+		expect(sent).toHaveLength(3);
+		await ackSwitch(2);
+		expect(hook.optimisticModel).toBe(modelOne);
+		expect(outcomes).toEqual([]);
+		const requestId = requestIdOf(2);
+		await render({
+			projection: proj(modelOne.selector, {
+				settings_results: { model: { request_id: requestId, ok: true } },
+			}),
+		});
+		expect(hook.optimisticModel).toBeNull();
+		expect(kinds()).toEqual(["model:result:true"]);
+		expect(outcomes[0]?.requestId).toBe(requestId);
+	});
+
+	it("preserves a same-value model pick when no different pick is pending", async () => {
+		await renderOrdered(proj(modelOne.selector));
+		await pickModel(modelOne);
+		await ackSwitch(0);
+		expect(hook.optimisticModel).toBeNull();
+		expect(kinds()).toEqual(["model:projection:true"]);
+	});
 });
 
 describe("one outcome per pick (m1)", () => {

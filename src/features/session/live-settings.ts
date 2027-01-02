@@ -65,6 +65,11 @@ export type SettingsOutcome = {
 	failure: unknown;
 };
 
+/** A same-value reversal needs a frame showing a different value before a
+ *  return can confirm it. A request-ID verdict needs no such evidence.
+ *  `null` is an ordinary pick, not a reversal of a pending write. */
+type ReversalProjection = "await-departure" | "await-return" | null;
+
 interface OptimisticSettings {
 	model: ModelEntry | null;
 	effort: string | null;
@@ -80,10 +85,12 @@ interface OptimisticSettings {
 	modelToken: number;
 	modelRequestId: string | null;
 	modelPhase: OptimisticPhase;
+	modelReversal: ReversalProjection;
 	effortBaseValue: string;
 	effortToken: number;
 	effortRequestId: string | null;
 	effortPhase: OptimisticPhase;
+	effortReversal: ReversalProjection;
 }
 
 const EMPTY_OPTIMISTIC: OptimisticSettings = {
@@ -93,10 +100,12 @@ const EMPTY_OPTIMISTIC: OptimisticSettings = {
 	modelToken: 0,
 	modelRequestId: null,
 	modelPhase: "idle",
+	modelReversal: null,
 	effortBaseValue: "",
 	effortToken: 0,
 	effortRequestId: null,
 	effortPhase: "idle",
+	effortReversal: null,
 };
 
 const syncRandomUuid = (): string | null => {
@@ -171,6 +180,15 @@ const modelKeyOf = (
 	projection: Pick<LiveSettingsProjection, "model_selector" | "model_label">,
 ): string => `${projection.model_selector}|${projection.model_label}`;
 
+const canConfirmByProjection = (
+	reversal: ReversalProjection,
+	movedFromBase: boolean,
+	phase: OptimisticPhase,
+): boolean =>
+	reversal === "await-return" ||
+	(reversal === null &&
+		(movedFromBase || phase === "queued" || phase === "settled"));
+
 const dropModel = (
 	cur: OptimisticSettings,
 	token: number,
@@ -181,6 +199,7 @@ const dropModel = (
 				model: null,
 				modelPhase: "idle",
 				modelRequestId: null,
+				modelReversal: null,
 			}
 		: cur;
 const dropEffort = (
@@ -193,6 +212,7 @@ const dropEffort = (
 				effort: null,
 				effortPhase: "idle",
 				effortRequestId: null,
+				effortReversal: null,
 			}
 		: cur;
 
@@ -421,31 +441,40 @@ export function useLiveSettingsSwitch(input: {
 			"effort",
 			optimisticValue.effortRequestId,
 		);
-		const modelProjectionMatch =
+		const modelMatches =
 			optimisticValue.model !== null &&
-			modelMatchesProjection(optimisticValue.model, projection) &&
-			(modelKey !== optimisticValue.modelBaseKey ||
-				optimisticValue.modelPhase === "queued" ||
-				optimisticValue.modelPhase === "settled");
+			modelMatchesProjection(optimisticValue.model, projection);
+		const effortMatches = projection.effort === optimisticValue.effort;
+		const modelMoved = modelKey !== optimisticValue.modelBaseKey;
+		const effortMoved = projection.effort !== optimisticValue.effortBaseValue;
+		const modelProjectionMatch =
+			modelMatches &&
+			canConfirmByProjection(
+				optimisticValue.modelReversal,
+				modelMoved,
+				optimisticValue.modelPhase,
+			);
 		const effortProjectionMatch =
-			optimisticValue.effort !== null &&
-			projection.effort === optimisticValue.effort &&
-			(projection.effort !== optimisticValue.effortBaseValue ||
-				optimisticValue.effortPhase === "queued" ||
-				optimisticValue.effortPhase === "settled");
+			effortMatches &&
+			canConfirmByProjection(
+				optimisticValue.effortReversal,
+				effortMoved,
+				optimisticValue.effortPhase,
+			);
 		/* A synchronously-acked pick is refuted only when the projection's VALUE
 		 * moved somewhere else: a version bump that leaves the selector/effort
 		 * where it was proves nothing (a heartbeat, another field's change), so
 		 * the pending mark stays until the value moves or the confirmation window
-		 * runs out — never an early failure and never a false green. */
+		 * runs out. A reversal's departure may be a late frame from the prior
+		 * write, so for that pick only the existing window can refute a legacy ACK. */
 		const modelSettledMoved =
-			optimisticValue.model !== null &&
+			optimisticValue.modelReversal === null &&
 			optimisticValue.modelPhase === "settled" &&
-			modelKey !== optimisticValue.modelBaseKey;
+			modelMoved;
 		const effortSettledMoved =
-			optimisticValue.effort !== null &&
+			optimisticValue.effortReversal === null &&
 			optimisticValue.effortPhase === "settled" &&
-			projection.effort !== optimisticValue.effortBaseValue;
+			effortMoved;
 
 		if (optimisticValue.model !== null) {
 			const token = optimisticValue.modelToken;
@@ -490,6 +519,16 @@ export function useLiveSettingsSwitch(input: {
 					effort: null,
 					failure: null,
 				});
+			} else if (
+				optimisticValue.modelReversal === "await-departure" &&
+				!modelMatches &&
+				(projection.model_selector !== "" || projection.model_label !== "")
+			) {
+				apply(owner, (cur) =>
+					cur.modelToken === token && cur.modelReversal === "await-departure"
+						? { ...cur, modelReversal: "await-return" }
+						: cur,
+				);
 			}
 		}
 
@@ -536,6 +575,16 @@ export function useLiveSettingsSwitch(input: {
 					effort,
 					failure: null,
 				});
+			} else if (
+				optimisticValue.effortReversal === "await-departure" &&
+				!effortMatches &&
+				projection.effort !== ""
+			) {
+				apply(owner, (cur) =>
+					cur.effortToken === token && cur.effortReversal === "await-departure"
+						? { ...cur, effortReversal: "await-return" }
+						: cur,
+				);
 			}
 		}
 	}, [
@@ -565,6 +614,17 @@ export function useLiveSettingsSwitch(input: {
 				modelToken: token,
 				modelRequestId: syncId,
 				modelPhase: "in-flight",
+				// A different pending write may still land. Re-tapping a reversal
+				// also keeps that fence until the projection actually leaves A.
+				modelReversal:
+					base !== null &&
+					modelMatchesProjection(model, base) &&
+					cur.model !== null &&
+					(cur.modelReversal !== null ||
+						cur.model.provider !== model.provider ||
+						cur.model.model_id !== model.model_id)
+						? "await-departure"
+						: null,
 			}));
 			clearTimer("model");
 			try {
@@ -610,10 +670,14 @@ export function useLiveSettingsSwitch(input: {
 					});
 					return;
 				}
-				// The projection may already show the requested model (a switch to
-				// the value in effect, or a prompt carrying it): that IS confirmation.
+				// An ACK is not fresh projection evidence: during a reversal the
+				// pre-tap value can still be showing while both writes are queued.
 				const current = projectionRef.current;
-				if (current !== null && modelMatchesProjection(model, current)) {
+				if (
+					stateRef.current.value.modelReversal !== "await-departure" &&
+					current !== null &&
+					modelMatchesProjection(model, current)
+				) {
 					apply(forOwner, (cur) => dropModel(cur, token));
 					emit(forOwner, {
 						kind: "model",
@@ -681,6 +745,12 @@ export function useLiveSettingsSwitch(input: {
 				effortToken: token,
 				effortRequestId: syncId,
 				effortPhase: "in-flight",
+				effortReversal:
+					baseEffort === effort &&
+					cur.effort !== null &&
+					(cur.effortReversal !== null || cur.effort !== effort)
+						? "await-departure"
+						: null,
 			}));
 			clearTimer("effort");
 			try {
