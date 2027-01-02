@@ -131,13 +131,16 @@ afterEach(async () => {
 const ackSwitch = (index: number, detail = "queued") =>
 	finish(() => sent[index]?.resolve({ ok: true, detail }));
 
-const renderOrdered = (projection: LiveSettingsProjection) => {
+const renderOrdered = (
+	projection: LiveSettingsProjection,
+	confirmWindowMs = 1_000,
+) => {
 	const { dispatch, owner } = props;
 	if (dispatch === null) throw new Error("missing test transport");
 	return render({
 		projection,
 		dispatch: (body) => enqueueSessionCommand(owner, () => dispatch(body)),
-		confirmWindowMs: 1_000,
+		confirmWindowMs,
 	});
 };
 
@@ -260,6 +263,128 @@ describe("reversing a pending live pick to the projected value", () => {
 		expect(hook.optimisticModel).toBeNull();
 		expect(kinds()).toEqual(["model:result:true"]);
 		expect(outcomes[0]?.requestId).toBe(requestId);
+	});
+
+	it.each(["model", "effort"] as const)(
+		"accepts a fresh coalesced legacy %s frame at the confirmation boundary",
+		async (kind) => {
+			const projection = {
+				...proj(modelOne.selector, { effort: "low" }),
+				version: 1,
+			};
+			await renderOrdered(projection, 120);
+			if (kind === "model") {
+				await pickModel(modelTwo);
+				await pickModel(modelOne);
+			} else {
+				await pickEffort("high");
+				await pickEffort("low");
+			}
+			await ackSwitch(0, kind === "model" ? "model: two" : "effort: high");
+			await ackSwitch(1, kind === "model" ? "model: one" : "effort: low");
+			expect(outcomes).toEqual([]);
+			// Core can omit B from SSE but still sends the final A at a newer version.
+			await render({ projection: { ...projection, version: 3 } });
+			await wait(170);
+			expect(kinds()).toEqual([`${kind}:projection:true`]);
+			expect(requestIdOf(1)).toBe(outcomes[0]?.requestId);
+		},
+	);
+
+	it.each(["old A", "same-version A", "late B", "older verdict"] as const)(
+		"still times out when the only legacy evidence is %s",
+		async (frame) => {
+			const projection = { ...proj(modelOne.selector), version: 1 };
+			await renderOrdered(projection, 120);
+			await pickModel(modelTwo);
+			await pickModel(modelOne);
+			await ackSwitch(0, "model: two");
+			await ackSwitch(1, "model: one");
+			if (frame === "same-version A") {
+				await render({ projection: { ...projection } });
+			} else if (frame === "late B") {
+				await render({
+					projection: { ...proj(modelTwo.selector), version: 2 },
+				});
+			} else if (frame === "older verdict") {
+				await render({
+					projection: {
+						...projection,
+						version: 3,
+						settings_results: {
+							model: { request_id: requestIdOf(0), ok: true },
+						},
+					},
+				});
+			}
+			await wait(170);
+			expect(kinds()).toEqual(["model:timeout:false"]);
+			expect(hook.optimisticModel).toBeNull();
+		},
+	);
+
+	it("does not borrow an earlier A verdict while the repeated reversal cannot yet POST", async () => {
+		await reverseModel();
+		await pickModel(modelOne);
+		const firstA = requestIdOf(1);
+		expect(sent).toHaveLength(2);
+		await render({
+			projection: proj(modelTwo.selector, {
+				settings_results: { model: { request_id: requestIdOf(0), ok: true } },
+			}),
+		});
+		await render({
+			projection: proj(modelOne.selector, {
+				settings_results: { model: { request_id: firstA, ok: true } },
+			}),
+		});
+		expect(sent).toHaveLength(2);
+		expect(hook.optimisticModel).toBe(modelOne);
+		expect(outcomes).toEqual([]);
+
+		await ackSwitch(1);
+		expect(sent).toHaveLength(3);
+		await ackSwitch(2);
+		expect(hook.modelPhase).toBe("queued");
+		expect(outcomes).toEqual([]);
+		const requestId = requestIdOf(2);
+		await render({
+			projection: proj(modelOne.selector, {
+				settings_results: {
+					model: { request_id: requestId, ok: false, message: "A refused" },
+				},
+			}),
+		});
+		expect(hook.optimisticModel).toBeNull();
+		expect(kinds()).toEqual(["model:result:false"]);
+		expect(outcomes[0]).toMatchObject({ requestId, message: "A refused" });
+	});
+
+	it("does not use a return carrying only a different effort verdict", async () => {
+		const projection = proj(modelOne.selector, { effort: "low" });
+		await renderOrdered(projection);
+		await pickEffort("high");
+		await pickEffort("low");
+		await ackSwitch(0);
+		await render({ projection: { ...projection, effort: "high" } });
+		await render({
+			projection: {
+				...projection,
+				settings_results: { effort: { request_id: requestIdOf(0), ok: true } },
+			},
+		});
+		expect(hook.optimisticEffort).toBe("low");
+		expect(outcomes).toEqual([]);
+		// The other kind's result does not make a value-only effort return ambiguous.
+		await render({
+			projection: {
+				...projection,
+				settings_results: { model: { request_id: "other-kind", ok: true } },
+			},
+		});
+		expect(kinds()).toEqual(["effort:projection:true"]);
+		await ackSwitch(1);
+		expect(kinds()).toEqual(["effort:projection:true"]);
 	});
 
 	it("preserves a same-value model pick when no different pick is pending", async () => {

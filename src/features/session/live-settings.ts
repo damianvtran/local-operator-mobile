@@ -13,11 +13,13 @@ export type OptimisticPhase = "idle" | "in-flight" | "queued" | "settled";
 
 /** The projection fields a live settings switch reads. Only these primitives
  *  cross from the adopted transcript to Home: the whole `SessionProjection` is a
- *  fresh identity on every streamed tick and would re-render Home per token. */
+ *  fresh identity on every streamed tick and would re-render Home per token.
+ *  The existing version is read only for the bounded legacy fallback. */
 export type LiveSettingsProjection = Pick<
 	SessionProjection,
 	"model_selector" | "model_label" | "effort" | "settings_results"
->;
+> &
+	Partial<Pick<SessionProjection, "version">>;
 
 /**
  * How long a SYNCHRONOUS (non-`queued`) ack gets to show up in the projection
@@ -28,20 +30,17 @@ export type LiveSettingsProjection = Pick<
  * legitimately pending until the next provider call, however long that is). A
  * TUI-hosted owner (`TuiSessionHandle`) has no `request_id` on its switch
  * methods, so the runtime keeps the historic synchronous reply instead of
- * acking `queued`: its `detail` is a READ-BACK (`model: <label>`) that reads the
- * same whether `/model` switched or refused, and it never publishes
- * `settings_results`. There the ONLY proof of a switch is the projection's own
- * selector moving to the requested model. Without a bound a refused switch
- * would sit pending forever; with one, it reverts and says so.
+ * acking `queued`: its `detail` is a model read-back or an effort echo, not an
+ * outcome, and it never publishes `settings_results`. Only the projection can
+ * confirm the selected value. Without a bound a refused switch would sit
+ * pending forever; with one, the lane can report an unconfirmed change.
  *
  * WHY 15 s. The relay's own command reply window is 15 s (contract §4.1: `504
  * {"error": "session did not answer"}`), and the runtime publishes the projection
  * state BEFORE writing its reply (`TuiSessionHandle.set_model_effort` refreshes
- * before returning), so if no frame moving the selector has arrived one further
- * reply window later the switch did not land. A non-deferred live switch was
- * measured at 31–91 ms mid-turn (PR #466 round 1, `use-stored-model.ts`), so
- * 15 s is more than 150× the observed maximum and only ever fires on a lost
- * frame or a refusal.
+ * before returning). A non-deferred live switch was measured at 31–91 ms
+ * mid-turn (PR #466 round 1, `use-stored-model.ts`), so this allows ample time
+ * for the final frame, even if SSE coalesces intermediate frames.
  */
 export const SETTINGS_CONFIRM_WINDOW_MS = 15_000;
 
@@ -65,9 +64,9 @@ export type SettingsOutcome = {
 	failure: unknown;
 };
 
-/** A same-value reversal needs a frame showing a different value before a
- *  return can confirm it. A request-ID verdict needs no such evidence.
- *  `null` is an ordinary pick, not a reversal of a pending write. */
+/** A same-value reversal normally needs a frame showing a different value
+ *  before a return can confirm it. Own request-ID verdicts and the bounded
+ *  legacy coalescence fallback are handled separately. `null` is an ordinary pick. */
 type ReversalProjection = "await-departure" | "await-return" | null;
 
 interface OptimisticSettings {
@@ -82,11 +81,13 @@ interface OptimisticSettings {
 	 *  - `"settled"`: legacy synchronous ack (without `detail: "queued"`); waits
 	 *    at most `SETTINGS_CONFIRM_WINDOW_MS` for the projection to confirm it. */
 	modelBaseKey: string;
+	modelBaseVersion: number | undefined;
 	modelToken: number;
 	modelRequestId: string | null;
 	modelPhase: OptimisticPhase;
 	modelReversal: ReversalProjection;
 	effortBaseValue: string;
+	effortBaseVersion: number | undefined;
 	effortToken: number;
 	effortRequestId: string | null;
 	effortPhase: OptimisticPhase;
@@ -97,11 +98,13 @@ const EMPTY_OPTIMISTIC: OptimisticSettings = {
 	model: null,
 	effort: null,
 	modelBaseKey: "",
+	modelBaseVersion: undefined,
 	modelToken: 0,
 	modelRequestId: null,
 	modelPhase: "idle",
 	modelReversal: null,
 	effortBaseValue: "",
+	effortBaseVersion: undefined,
 	effortToken: 0,
 	effortRequestId: null,
 	effortPhase: "idle",
@@ -184,10 +187,31 @@ const canConfirmByProjection = (
 	reversal: ReversalProjection,
 	movedFromBase: boolean,
 	phase: OptimisticPhase,
+	hasIdentifiedResult: boolean,
 ): boolean =>
-	reversal === "await-return" ||
-	(reversal === null &&
-		(movedFromBase || phase === "queued" || phase === "settled"));
+	reversal === null
+		? movedFromBase || phase === "queued" || phase === "settled"
+		: reversal === "await-return" && !hasIdentifiedResult;
+
+/** Core's SSE cap may coalesce B then A into just the final A. At the end of
+ *  the existing legacy window, a newer matching snapshot can prove the value
+ *  in effect, not which request applied it: legacy owners send no result ID
+ *  (the effort ACK even echoes the requested effort). Neither the original
+ *  snapshot nor a frame carrying another request's result is that evidence. */
+const hasFreshLegacyProjection = (
+	projection: LiveSettingsProjection | null,
+	baseVersion: number | undefined,
+	kind: SettingsKind,
+): projection is LiveSettingsProjection => {
+	const version = projection?.version;
+	return (
+		projection !== null &&
+		version !== undefined &&
+		baseVersion !== undefined &&
+		version > baseVersion &&
+		projection.settings_results?.[kind] === undefined
+	);
+};
 
 const dropModel = (
 	cur: OptimisticSettings,
@@ -367,12 +391,21 @@ export function useLiveSettingsSwitch(input: {
 				)
 					return;
 				const model = value.model;
+				const projection = projectionRef.current;
+				const confirmed =
+					value.modelReversal !== null &&
+					hasFreshLegacyProjection(
+						projection,
+						value.modelBaseVersion,
+						"model",
+					) &&
+					modelMatchesProjection(model, projection);
 				apply(forOwner, (current) => dropModel(current, token));
 				emit(forOwner, {
 					kind: "model",
-					ok: false,
+					ok: confirmed,
 					requestId,
-					via: "timeout",
+					via: confirmed ? "projection" : "timeout",
 					message: null,
 					model,
 					effort: null,
@@ -397,12 +430,21 @@ export function useLiveSettingsSwitch(input: {
 				)
 					return;
 				const effort = value.effort;
+				const projection = projectionRef.current;
+				const confirmed =
+					value.effortReversal !== null &&
+					hasFreshLegacyProjection(
+						projection,
+						value.effortBaseVersion,
+						"effort",
+					) &&
+					projection.effort === effort;
 				apply(forOwner, (current) => dropEffort(current, token));
 				emit(forOwner, {
 					kind: "effort",
-					ok: false,
+					ok: confirmed,
 					requestId,
-					via: "timeout",
+					via: confirmed ? "projection" : "timeout",
 					message: null,
 					model: null,
 					effort,
@@ -447,12 +489,16 @@ export function useLiveSettingsSwitch(input: {
 		const effortMatches = projection.effort === optimisticValue.effort;
 		const modelMoved = modelKey !== optimisticValue.modelBaseKey;
 		const effortMoved = projection.effort !== optimisticValue.effortBaseValue;
+		// A carried result for the same kind can describe an older write to A
+		// while the latest tap is still waiting behind it in the POST chain.
+		// The identified branches below handle our own result first.
 		const modelProjectionMatch =
 			modelMatches &&
 			canConfirmByProjection(
 				optimisticValue.modelReversal,
 				modelMoved,
 				optimisticValue.modelPhase,
+				projection.settings_results?.model !== undefined,
 			);
 		const effortProjectionMatch =
 			effortMatches &&
@@ -460,13 +506,14 @@ export function useLiveSettingsSwitch(input: {
 				optimisticValue.effortReversal,
 				effortMoved,
 				optimisticValue.effortPhase,
+				projection.settings_results?.effort !== undefined,
 			);
 		/* A synchronously-acked pick is refuted only when the projection's VALUE
 		 * moved somewhere else: a version bump that leaves the selector/effort
 		 * where it was proves nothing (a heartbeat, another field's change), so
 		 * the pending mark stays until the value moves or the confirmation window
 		 * runs out. A reversal's departure may be a late frame from the prior
-		 * write, so for that pick only the existing window can refute a legacy ACK. */
+		 * write, so let the existing window evaluate the final legacy projection. */
 		const modelSettledMoved =
 			optimisticValue.modelReversal === null &&
 			optimisticValue.modelPhase === "settled" &&
@@ -611,6 +658,7 @@ export function useLiveSettingsSwitch(input: {
 				...cur,
 				model,
 				modelBaseKey: baseKey,
+				modelBaseVersion: base?.version,
 				modelToken: token,
 				modelRequestId: syncId,
 				modelPhase: "in-flight",
@@ -674,9 +722,14 @@ export function useLiveSettingsSwitch(input: {
 				// pre-tap value can still be showing while both writes are queued.
 				const current = projectionRef.current;
 				if (
-					stateRef.current.value.modelReversal !== "await-departure" &&
 					current !== null &&
-					modelMatchesProjection(model, current)
+					modelMatchesProjection(model, current) &&
+					canConfirmByProjection(
+						stateRef.current.value.modelReversal,
+						false,
+						queued ? "queued" : "settled",
+						current.settings_results?.model !== undefined,
+					)
 				) {
 					apply(forOwner, (cur) => dropModel(cur, token));
 					emit(forOwner, {
@@ -742,6 +795,7 @@ export function useLiveSettingsSwitch(input: {
 				...cur,
 				effort,
 				effortBaseValue: baseEffort,
+				effortBaseVersion: base?.version,
 				effortToken: token,
 				effortRequestId: syncId,
 				effortPhase: "in-flight",
