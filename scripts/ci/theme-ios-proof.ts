@@ -41,7 +41,12 @@ import {
 	appearanceTimingLine,
 	type SimctlAppearance,
 } from "./simctl-appearance.ts";
-import { collectThemeFrames } from "./theme-proof-contract.ts";
+import {
+	collectThemeFrames,
+	copyRedactedDebug,
+	MAESTRO_DRIVER_STARTUP_TIMEOUT_MS,
+	stampLines,
+} from "./theme-proof-contract.ts";
 
 const env = process.env;
 const need = (name: string): string => {
@@ -77,6 +82,10 @@ const childEnv: NodeJS.ProcessEnv = {
 	LANG: env.LANG ?? "en_US.UTF-8",
 	HOME: join(ROOT, "home"),
 	TMPDIR: join(ROOT, "tmp"),
+	// A constant, never inherited: the allowlist above drops every other
+	// variable, so Maestro would otherwise wait only its 120 s default for the
+	// cold XCUITest runner (measured bound in theme-proof-contract.ts).
+	MAESTRO_DRIVER_STARTUP_TIMEOUT: String(MAESTRO_DRIVER_STARTUP_TIMEOUT_MS),
 };
 for (const dir of ["home", "tmp", "frames", "hierarchies", "commands"])
 	mkdirSync(join(ROOT, dir), { recursive: true, mode: 0o700 });
@@ -159,12 +168,19 @@ async function run(
 	});
 	groups.add(child);
 	let output = "";
-	child.stdout?.on("data", (c: Buffer) => {
-		output += c.toString("utf8");
-	});
-	child.stderr?.on("data", (c: Buffer) => {
-		output += c.toString("utf8");
-	});
+	// The log, not the returned output, carries the per-line arrival times:
+	// callers parse `output` (simctl JSON, the hierarchy) and must get it raw.
+	let stamped = "";
+	let atLineStart = true;
+	const keep = (c: Buffer) => {
+		const chunk = c.toString("utf8");
+		output += chunk;
+		const next = stampLines(chunk, Date.now() - t0, atLineStart);
+		stamped += next.text;
+		atLineStart = next.atLineStart;
+	};
+	child.stdout?.on("data", keep);
+	child.stderr?.on("data", keep);
 	const log = join(ROOT, "commands", `${++sequence}-${name}.log`);
 	let timedOut = false;
 	const code = await new Promise<number | null>((resolve) => {
@@ -179,7 +195,7 @@ async function run(
 		});
 	});
 	await stop(child);
-	writeFileSync(log, redact(output));
+	writeFileSync(log, redact(stamped));
 	records.push({
 		name,
 		rc: code,
@@ -403,6 +419,20 @@ async function flowRun(
 		);
 	} catch (error) {
 		await captureFailure(label);
+		// Failed walks only: Maestro's own error is in its debug output, not on
+		// stdout (run 47563158083 exited rc 1 with no failed step printed).
+		try {
+			const debug = copyRedactedDebug(
+				join(ROOT, "maestro", label),
+				join(ROOT, "maestro-debug", label),
+				redact,
+			);
+			note(
+				`maestro debug ${label}: ${debug.copied.length} text files redacted, ${debug.skipped} binary skipped`,
+			);
+		} catch (copyError) {
+			note(`maestro debug unavailable: ${String(copyError).slice(0, 200)}`);
+		}
 		throw error;
 	}
 	const frames = collectThemeFrames(join(ROOT, "maestro", label), shots);
