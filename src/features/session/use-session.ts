@@ -47,6 +47,7 @@ import {
 	headerHealth,
 	healthLink,
 } from "@/features/session/health";
+import { markSessionOpenReceiptParsed } from "@/features/session/open-receipt";
 import { turnRunning } from "@/features/session/projection";
 import {
 	relaySource,
@@ -1088,6 +1089,8 @@ export const useSessionRuntime = (
 							acceptedProjection = true;
 							acceptedVisitRef.current = visit;
 							setAcceptedVisit(visit);
+							// Native open receipt: the first accepted snapshot of this open.
+							markSessionOpenReceiptParsed(sessionId);
 						}
 						if (
 							historyRef.current.read === "unknown" &&
@@ -1126,6 +1129,8 @@ export const useSessionRuntime = (
 							acceptedProjection = true;
 							acceptedVisitRef.current = visit;
 							setAcceptedVisit(visit);
+							// Native open receipt: the first accepted snapshot of this open.
+							markSessionOpenReceiptParsed(sessionId);
 						}
 						setLoading(false);
 						setFacts((current) => ({
@@ -1183,6 +1188,8 @@ export const useSessionRuntime = (
 							acceptedProjection = true;
 							acceptedVisitRef.current = visit;
 							setAcceptedVisit(visit);
+							// Native open receipt: the first accepted snapshot of this open.
+							markSessionOpenReceiptParsed(sessionId);
 						}
 						if (
 							historyRef.current.read === "unknown" &&

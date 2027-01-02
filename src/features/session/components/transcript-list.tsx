@@ -83,6 +83,7 @@ import {
 } from "@/features/session/jump-cue";
 import { keyboardDragPlan } from "@/features/session/keyboard-drag";
 import type { LiveBarSpec } from "@/features/session/live-bar";
+import { noteTranscriptRowsCommitted } from "@/features/session/open-receipt";
 import {
 	canonicalRowKey,
 	projectTranscript,
@@ -795,6 +796,17 @@ export const TranscriptList = ({
 		announcedMotion.current = motion;
 		arrivalSlot.notify();
 	}, [arrivalSlot, motion]);
+	/* Native open receipt: this list has JUST committed a render carrying the
+	 * rows to the native view tree (layout effect = commit phase). The tracker
+	 * only acts when an open for this session already parsed its snapshot and
+	 * has not painted yet; it then stamps painted on the next animation frame and
+	 * delivers once. Commits before the parsed snapshot (cache/history rows) and
+	 * commits after delivery are no-ops, and ephemeral previews are not
+	 * conversation opens so they never report. */
+	useLayoutEffect(() => {
+		if (ephemeral) return;
+		noteTranscriptRowsCommitted(sessionId);
+	});
 	const listRef = useRef<FlatList<TranscriptItem>>(null);
 	const webRows = useRef(new Map<string, View>());
 	/* The row the reader was looking at when an older page was requested, held
