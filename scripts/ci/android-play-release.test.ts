@@ -222,6 +222,22 @@ describe("Android Play production", () => {
 				expect(r.requests).not.toContain("uploadType=media");
 		},
 	);
+	it.each(["beta-draft", "beta-unsent", "late-draft", "late-unsent"])(
+		"blocks app-wide pending changes on a lower-code beta: %s",
+		(scenario) => {
+			const r = run(scenario);
+			expect(r.status).toBe(1);
+			expect(r.stderr).toContain("non-production");
+			expect(r.requests).not.toContain(":commit");
+			const late = scenario.startsWith("late-");
+			expect(r.requests.split("/edits/42/tracks\n").length - 1).toBe(
+				late ? 2 : 1,
+			);
+			expect(r.requests.includes("uploadType=media")).toBe(late);
+			if (scenario.endsWith("unsent"))
+				expect(r.requests).toContain("/tracks/beta/releases");
+		},
+	);
 	it.each(["lost", "stale"])(
 		"never replays an ambiguous commit: %s",
 		(scenario) => {

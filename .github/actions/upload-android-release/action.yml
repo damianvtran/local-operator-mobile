@@ -1,63 +1,26 @@
-name: Stage and upload the signed Android artefacts
+name: Upload the verified Android candidate
 description: >
-  Copy this job's two Gradle outputs into one directory and upload that directory
-  as the `android-release` artefact.
-
-  WHY ONE DIRECTORY AND NOT TWO PATHS. `actions/upload-artifact` does not use the
-  workspace as the artefact root when a step names more than one path — it uses
-  their LEAST COMMON ANCESTOR (`findFilesToUpload`, identical in v4…v7). Uploading
-  `android/app/build/outputs/bundle/release/app-release.aab` and
-  `android/app/build/outputs/apk/release/app-release.apk` therefore roots the
-  artefact at `android/app/build/outputs`, and the download materialises
-  `artifacts/bundle/release/app-release.aab` and `artifacts/apk/release/app-release.apk`
-  — not the flat layout `release.yml`'s staging step expects, so every tagged
-  release failed there (review round 3, B1; the round-2 fix had moved the failure
-  one step earlier rather than removing it). Copying into one directory first makes
-  the root that directory, so both entries land at the artefact root, which is the
-  layout the staging step and the store steps were written for.
-
-  This action exists so the release job and `ci.yml`'s `release-staging` probe
-  upload in exactly the same shape: a probe that re-spells the block it is testing
-  cannot catch the block drifting away from it.
+  The signing job and the credential-free staging probe upload the same single
+  directory. Two Gradle paths would root the archive at their common ancestor,
+  leaving nested bundle/release and apk/release directories after download.
 inputs:
-  aab:
-    description: Path to the signed AAB, as Gradle wrote it.
-    required: true
-  apk:
-    description: Path to the signed APK, as Gradle wrote it.
-    required: true
   name:
-    description: Artefact name to upload under.
-    required: false
-    default: android-release
+    description: Attempt-specific candidate name or staging probe name.
+    required: true
+  retention-days:
+    description: Artifact lifetime in days.
+    required: true
 outputs:
   artifact-id:
-    # Passed through so a caller can name the exact artefact THIS upload created:
-    # ci.yml's `release-staging` wait polls for it by ID, because on a job rerun
-    # the run's listing still holds the previous attempt's artefact of the same
-    # name. Additive; release.yml does not read it.
-    description: ID of the artefact this upload created (empty if the upload failed).
+    description: Immutable ID for this upload, not a name from a previous attempt.
     value: ${{ steps.upload.outputs.artifact-id }}
 runs:
   using: composite
   steps:
-    - name: Copy both outputs into one staging directory
-      shell: bash
-      run: |
-        set -euo pipefail
-        staging="$RUNNER_TEMP/android-release"
-        rm -rf "$staging"
-        mkdir -p "$staging"
-        cp "${{ inputs.aab }}" "$staging/app-release.aab"
-        cp "${{ inputs.apk }}" "$staging/app-release.apk"
-        ls -l "$staging"
     - id: upload
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: ${{ inputs.name }}
-        # A glob rather than the bare directory: with one directory path the root
-        # is that directory either way, and the glob states the intent — these
-        # entries, no subdirectories — so a future change to what Gradle writes
-        # cannot silently add a level to the download layout.
-        path: ${{ runner.temp }}/android-release/*
-        retention-days: 90
+        path: ${{ runner.temp }}/android-play-candidate/
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}

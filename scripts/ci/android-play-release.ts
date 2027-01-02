@@ -2,9 +2,8 @@
 // any dependencies. All data from the tag run is treated as input, never code.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync, openAsBlob } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync } from "node:fs";
+import { candidate } from "./android-play-assets.ts";
 import {
 	inspectProduction,
 	submitProduction,
@@ -177,20 +176,6 @@ async function releaseFor(tag: string, expected?: number) {
 		"Expected the same published stable GitHub Release with its IPA.",
 	);
 	return release;
-}
-
-async function candidate(version: string, ext: "apk" | "aab") {
-	const file = await openAsBlob(
-		join(env("RUNNER_TEMP"), "candidate", `app-release.${ext}`),
-	);
-	const hash = createHash("sha256");
-	for await (const chunk of file.stream()) hash.update(chunk);
-	const digest = hash.digest("hex");
-	assert(
-		file.size && digest === env(`${ext.toUpperCase()}_DIGEST`),
-		`Candidate ${ext} SHA-256 mismatch.`,
-	);
-	return { file, digest, name: `local-operator-${version}.${ext}` };
 }
 
 async function main() {

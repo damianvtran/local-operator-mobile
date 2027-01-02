@@ -86,6 +86,15 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/android-play-candidate.yml
+    # The caller cannot bind an environment. Explicitly forward just these
+    # names; only the candidate build binds android-play-release and resolves
+    # its values. workflow_call.required checks presence, not nonempty values.
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
     with:
       tag: ${{ needs.inspect.outputs.tag }}
       expected_sha: ${{ github.sha }}

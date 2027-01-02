@@ -140,6 +140,48 @@ function checkTrack(track: Track, expected: number[], notes?: string) {
 		);
 }
 
+// A commit sends app-wide pending changes for review. ERROR_IF_IN_REVIEW
+// protects an existing review, not unsent changes. An edit can show a draft
+// directly or a completed rollout whose lifecycle still says NOT_SENT.
+async function checkOtherTracks(edit: string) {
+	const { tracks } = await request<{ tracks: Track[] }>(`${edit}/tracks`);
+	assert(
+		Array.isArray(tracks) &&
+			tracks.some((t) => t.track === "production") &&
+			new Set(tracks.map((t) => t.track)).size === tracks.length,
+		"Missing or ambiguous Play track inventory.",
+	);
+	const others = tracks.filter((t) => t.track !== "production");
+	for (const { track, releases = [] } of others) {
+		assert(
+			typeof track === "string" &&
+				track.length &&
+				track !== "." &&
+				track !== ".." &&
+				Array.isArray(releases) &&
+				releases.every((r) => r.status === "completed"),
+			"Conflicting non-production draft, staged or halted release; check Play Console.",
+		);
+	}
+	await Promise.all(
+		others.map(async ({ track, releases = [] }) => {
+			const result = await request<{ releases?: ReleaseSummary[] }>(
+				`/tracks/${encodeURIComponent(track)}/releases`,
+			);
+			// Google's API omits repeated fields for a track with no releases.
+			const summaries = result.releases ?? [];
+			assert(
+				Array.isArray(summaries) &&
+					(summaries.length || !releases.length) &&
+					summaries.every(
+						(r) => r.track === track && r.releaseLifecycleState === published,
+					),
+				"Unsettled non-production release; check Play Console before submitting changes.",
+			);
+		}),
+	);
+}
+
 export async function submitProduction(options: {
 	code: number;
 	version: string;
@@ -157,6 +199,7 @@ export async function submitProduction(options: {
 	const edit = `/edits/${id}`;
 	const track = edit + production;
 	checkTrack(await request<Track>(track), previous);
+	await checkOtherTracks(edit);
 	// A previously committed upload (even to another track) or an ambiguous
 	// response is not a reason to promote, re-upload or replace that bundle.
 	const { bundles } = await request<{ bundles: { versionCode: number }[] }>(
@@ -198,6 +241,7 @@ export async function submitProduction(options: {
 	const validation = await request<{ id: string }>(`${edit}:validate`, "POST");
 	assert(validation.id === id, "Unexpected validated edit.");
 	await recheck();
+	await checkOtherTracks(edit);
 	const latest = await inspectProduction(code, report);
 	assert(
 		!latest.active && latest.codes.join() === previous.join(),

@@ -30,6 +30,7 @@ const production = (state: string, ...codes: number[]) => ({
 const edit = { id: "42" };
 let committed = false;
 let inspections = 0;
+let inventories = 0;
 globalThis.fetch = async (input, init) => {
 	const req = new Request(input, init);
 	const { pathname, search, hostname, searchParams } = new URL(req.url);
@@ -102,6 +103,46 @@ globalThis.fetch = async (input, init) => {
 		"release assets must be attached before opening an edit",
 	);
 	if (path === `${app}/edits`) return json(edit);
+	if (path === `${app}/edits/42/tracks`) {
+		inventories++;
+		const draft =
+			scenario === "beta-draft" ||
+			(scenario === "late-draft" && inventories > 1);
+		return json({
+			tracks: [
+				{
+					track: "production",
+					releases: [
+						{
+							status: "completed",
+							versionCodes: committed ? ["112", "300"] : ["112", "210"],
+						},
+					],
+				},
+				{
+					track: "beta",
+					releases: [
+						{ status: draft ? "draft" : "completed", versionCodes: ["157"] },
+					],
+				},
+				{ track: "wear:internal" },
+			],
+		});
+	}
+	if (path === `${app}/tracks/wear%3Ainternal/releases`) return json({});
+	if (path === `${app}/tracks/beta/releases`) {
+		const unsent =
+			scenario === "beta-unsent" ||
+			(scenario === "late-unsent" && inventories > 1);
+		return json({
+			releases: [
+				{
+					...production(unsent ? "NOT_SENT_FOR_REVIEW" : "PUBLISHED", 157),
+					track: "beta",
+				},
+			],
+		});
+	}
 	if (path === `${app}/edits/42/tracks/production`) {
 		if (req.method === "GET")
 			return json({

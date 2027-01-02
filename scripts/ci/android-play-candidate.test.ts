@@ -388,6 +388,33 @@ describe("Android Play candidate build boundary", () => {
 		expect(existsSync(run.githubEnv)).toBe(false);
 	});
 
+	it("forwards only the required signing and FCM names to the reusable candidate", () => {
+		const caller = readFileSync(
+			join(ROOT, ".github/workflows/android-play-release.yml"),
+			"utf8",
+		);
+		const call = caller.split("\n  candidate:\n")[1]?.split(JOB_SEPARATOR)[0];
+		expect(call).toContain(
+			"uses: ./.github/workflows/android-play-candidate.yml",
+		);
+		expect(call).not.toContain("secrets: inherit");
+		expect(call?.split("    secrets:\n")[1]?.split("    with:")[0]).toBe(
+			credentialNames
+				.map((name) => `      ${name}: \${{ secrets.${name} }}\n`)
+				.join(""),
+		);
+		expect(
+			workflow
+				.split("  workflow_call:\n")[1]
+				?.split("    secrets:\n")[1]
+				?.split("    outputs:")[0],
+		).toBe(
+			credentialNames
+				.map((name) => `      ${name}:\n        required: true\n`)
+				.join(""),
+		);
+	});
+
 	it("keeps credentials and the only artifact upload behind the main-only gate", () => {
 		const build = job("build");
 		expect(workflow).toContain("\non:\n  workflow_dispatch:\n");
@@ -412,7 +439,7 @@ describe("Android Play candidate build boundary", () => {
 			"actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
 			"pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115",
 			"actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880",
-			"actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+			"./.github/actions/upload-android-release",
 		]);
 	});
 });

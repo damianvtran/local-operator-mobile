@@ -2,17 +2,16 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
 	closeSync,
-	copyFileSync,
 	existsSync,
-	mkdirSync,
 	openSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { verifyApkSigner } from "./android-play-apk-signer.ts";
+import { AAB, APK, stageCandidate } from "./android-play-assets.ts";
 
 const PACKAGE = "com.localoperator.mobile";
 const FCM_RESOURCES = [
@@ -21,8 +20,6 @@ const FCM_RESOURCES = [
 	"google_api_key",
 	"project_id",
 ];
-const AAB = resolve("android/app/build/outputs/bundle/release/app-release.aab");
-const APK = resolve("android/app/build/outputs/apk/release/app-release.apk");
 const LIB_64 = /^[\w.+-]+\/lib\/(?:arm64-v8a|x86_64)\/[\w.+-]+\.so$/;
 const ELF_LOAD = /^\s*LOAD\s/;
 const ELF_ALIGNMENT = /\s(0x[\da-f]+)$/i;
@@ -157,7 +154,7 @@ function checkElfAlignment(temp: string, sdk: string): number {
 	return libraries.length;
 }
 
-function verify(): void {
+async function verify(): Promise<void> {
 	const temp = env("RUNNER_TEMP");
 	const sdk = process.env.ANDROID_HOME || env("ANDROID_SDK_ROOT");
 	const buildTools = join(sdk, "build-tools");
@@ -212,24 +209,7 @@ function verify(): void {
 	const nativeCount = checkElfAlignment(temp, sdk);
 
 	// Stage exactly these files, after every verification step has passed.
-	const stage = join(temp, "android-play-candidate");
-	mkdirSync(stage);
-	copyFileSync(AAB, join(stage, "app-release.aab"));
-	copyFileSync(APK, join(stage, "app-release.apk"));
-	// Pass digests through job outputs, not the archive they authenticate.
-	const hashes = execFileSync(
-		"sha256sum",
-		["app-release.aab", "app-release.apk"],
-		{ cwd: stage, encoding: "utf8" },
-	).trim();
-	for (const line of hashes.split("\n")) {
-		const [digest, file] = line.split("  ");
-		writeFileSync(
-			env("GITHUB_OUTPUT"),
-			`${file?.split(".").pop()}=${digest}\n`,
-			{ flag: "a" },
-		);
-	}
+	const { stage, hashes } = await stageCandidate(temp, env("GITHUB_OUTPUT"));
 	const summary = `## Android Play candidate (build only)
 
 - Source: \`${env("TAG")}\` at \`${env("SOURCE_SHA")}\`, verified on dispatched main \`${env("GITHUB_SHA")}\`
@@ -249,7 +229,7 @@ ${hashes}
 }
 
 try {
-	verify();
+	await verify();
 } catch (error) {
 	console.error(
 		`::error::${error instanceof Error ? error.message : String(error)}`,

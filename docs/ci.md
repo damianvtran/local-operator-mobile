@@ -928,6 +928,8 @@ on the dedicated account. Grant that account app-specific read and production
 release access for `com.localoperator.mobile` in Play Console. No account key
 or JSON credential: CI requests a short-lived `androidpublisher` access token.
 The production track must already exist (initial Play upload is manual).
+The caller forwards exactly the five required signing/FCM names; the candidate
+build binds the environment and checks nonempty values. Do not use `inherit`.
 
 **Submission.** The Play API returns active version codes and lifecycle states
 via [releases.list](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases/list).
@@ -941,6 +943,16 @@ the validated English notes (`en-US`; summary only when the body exceeds Play's
 A submission is **not** proof of availability. Google review and managed publishing
 still apply. An unexpected draft, partial rollout, changed state, newer build,
 missing confirmation or concurrent review is a stop, not permission to replace it.
+
+**App-wide review boundary.** Play may include *other* outstanding changes when
+committing an edit. Before uploading and again before committing, CI enumerates
+all tracks with `edits.tracks.list` and checks their release lifecycle states,
+including custom and testing tracks. A lower-code draft or unsent release also
+blocks submission. These APIs cannot inventory unrelated Console-only changes
+(such as pending listing, policy or store configuration edits) or lock the
+Console. Keep Publishing overview clear of unrelated changes before tagging
+and avoid parallel Console edits until the run finishes. Verification never
+creates an edit, so it reports production only, not app-wide readiness.
 
 **Recovery.** Use the numeric *Release* tag-push run ID, not an Android run ID.
 For example, this checks the manual `v0.3.20` release (2644) without an edit:
