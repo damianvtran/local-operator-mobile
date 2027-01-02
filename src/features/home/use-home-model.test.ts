@@ -99,8 +99,13 @@ beforeEach(() => {
 		route: "computer-1",
 		sessionId: "synthetic-a",
 		client: {
-			command: (sessionId: string, body: Record<string, unknown>) =>
+			command: (
+				sessionId: string,
+				body: Record<string, unknown>,
+				options?: Parameters<RelayEndpoints["command"]>[2],
+			) =>
 				new Promise((resolve, reject) => {
+					options?.beforeDispatch?.();
 					open.push({ sessionId, body, resolve, reject });
 				}),
 		} as unknown as RelayEndpoints,
@@ -253,6 +258,32 @@ describe("a pick on the adopted chat speaks the deferred-settings contract", () 
 		expect(model.optimisticModel).toBeNull();
 		expect(model.modelPending).toBe(false);
 	});
+
+	it.each([false, true])(
+		"uses the adopted Home POST boundary for a legacy reversal (post-POST A=%s)",
+		async (fresh) => {
+			await render({ confirmWindowMs: 120 });
+			await showProjection(proj(model1.selector, { version: 1 }));
+			await finish(() => model.pick(model2));
+			await finish(() => model.pick(model1));
+			expect(open.map(({ body }) => body.model_id)).toEqual(["two"]);
+			await showProjection(proj(model1.selector, { version: 2 }));
+			await finish(() =>
+				open[0]?.resolve({ ok: true, detail: "model: test/two" }),
+			);
+			expect(open.map(({ body }) => body.model_id)).toEqual(["two", "one"]);
+			if (fresh) await showProjection(proj(model1.selector, { version: 3 }));
+			await finish(() =>
+				open[1]?.resolve({
+					ok: true,
+					detail: fresh ? "model: test/one" : "model: test/two",
+				}),
+			);
+			await wait(170);
+			expect(model.modelPending).toBe(false);
+			expect(model.error).toBe(fresh ? null : "unavailable");
+		},
+	);
 
 	it("the projection moving to the requested model confirms even a queued switch (no settings_results needed)", async () => {
 		await pick(model2);

@@ -21,7 +21,12 @@ import {
 	type SettingsOutcome,
 	useLiveSettingsSwitch,
 } from "@/features/session/live-settings";
-import { RelayError } from "@/relay";
+import {
+	type CommandBody,
+	RelayEndpoints,
+	RelayError,
+	RelayHttpClient,
+} from "@/relay";
 import { enqueueSessionCommand } from "@/relay/session-command-chain";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
@@ -110,8 +115,9 @@ beforeEach(() => {
 	props = {
 		owner: {},
 		projection: proj("test/zero"),
-		dispatch: (body) =>
+		dispatch: (body, options) =>
 			new Promise((resolve, reject) => {
+				options?.beforeDispatch();
 				sent.push({ body, resolve, reject });
 			}),
 		onOutcome: (outcome) => {
@@ -135,11 +141,26 @@ const renderOrdered = (
 	projection: LiveSettingsProjection,
 	confirmWindowMs = 1_000,
 ) => {
-	const { dispatch, owner } = props;
-	if (dispatch === null) throw new Error("missing test transport");
+	const endpoints = new RelayEndpoints(
+		new RelayHttpClient({
+			baseUrl: "https://settings.example.invalid",
+			auth: () => ({ cookie: null, origin: null, credentials: "omit" }),
+			fetchImpl: (_url, init) =>
+				new Promise((resolve, reject) => {
+					sent.push({
+						body: JSON.parse(String(init.body)),
+						resolve: (reply) => resolve(Response.json(reply)),
+						reject,
+					});
+				}),
+		}),
+	);
 	return render({
 		projection,
-		dispatch: (body) => enqueueSessionCommand(owner, () => dispatch(body)),
+		dispatch: (body, options) =>
+			enqueueSessionCommand(props.owner, () =>
+				endpoints.command("synthetic-settings", body as CommandBody, options),
+			),
 		confirmWindowMs,
 	});
 };
@@ -240,7 +261,7 @@ describe("reversing a pending live pick to the projected value", () => {
 		expect(outcomes).toEqual([]);
 		await render({ projection: { ...projection, effort: "high" } });
 		expect(hook.optimisticEffort).toBe("low");
-		await render({ projection });
+		await render({ projection: { ...projection } });
 		expect(hook.optimisticEffort).toBeNull();
 		expect(kinds()).toEqual(["effort:projection:true"]);
 	});
@@ -281,15 +302,76 @@ describe("reversing a pending live pick to the projected value", () => {
 				await pickEffort("low");
 			}
 			await ackSwitch(0, kind === "model" ? "model: two" : "effort: high");
-			await ackSwitch(1, kind === "model" ? "model: one" : "effort: low");
-			expect(outcomes).toEqual([]);
-			// Core can omit B from SSE but still sends the final A at a newer version.
+			expect(sent).toHaveLength(2);
+			// Core can omit B and deliver the final A after POST, before the reply.
 			await render({ projection: { ...projection, version: 3 } });
+			expect(outcomes).toEqual([]);
+			await ackSwitch(1, kind === "model" ? "model: one" : "effort: low");
 			await wait(170);
 			expect(kinds()).toEqual([`${kind}:projection:true`]);
 			expect(requestIdOf(1)).toBe(outcomes[0]?.requestId);
 		},
 	);
+
+	it.each(["model", "effort"] as const)(
+		"rejects pre-POST A as confirmation of a legacy %s reversal",
+		async (kind) => {
+			const projection = {
+				...proj(modelOne.selector, { effort: "low" }),
+				version: 1,
+			};
+			await renderOrdered(projection, 120);
+			if (kind === "model") {
+				await pickModel(modelTwo);
+				await pickModel(modelOne);
+			} else {
+				await pickEffort("high");
+				await pickEffort("low");
+			}
+			// An unrelated A frame arrives while the FIFO still holds the reversal.
+			expect(sent).toHaveLength(1);
+			await render({ projection: { ...projection, version: 2 } });
+			expect(sent).toHaveLength(1);
+			await ackSwitch(0, kind === "model" ? "model: test/two" : "effort: high");
+			expect(sent).toHaveLength(2);
+			// Model reads back the still-effective B. Legacy effort only echoes A.
+			await ackSwitch(1, kind === "model" ? "model: test/two" : "effort: low");
+			expect(kind === "model" ? hook.modelPhase : hook.effortPhase).toBe(
+				"settled",
+			);
+			await wait(170);
+			expect(kinds()).toEqual([`${kind}:timeout:false`]);
+			await render({
+				projection: {
+					...(kind === "model"
+						? proj(modelTwo.selector, { effort: "low" })
+						: { ...projection, effort: "high" }),
+					version: 3,
+				},
+			});
+			expect(kinds()).toEqual([`${kind}:timeout:false`]);
+		},
+	);
+
+	it("does not confirm an unattributed return to A observed before its POST", async () => {
+		const projection = { ...proj(modelOne.selector), version: 1 };
+		await renderOrdered(projection);
+		await pickModel(modelTwo);
+		await pickModel(modelOne);
+		await render({ projection: { ...proj(modelTwo.selector), version: 2 } });
+		await render({ projection: { ...projection, version: 3 } });
+		expect(sent).toHaveLength(1);
+		expect(hook.optimisticModel).toBe(modelOne);
+		expect(outcomes).toEqual([]);
+
+		await ackSwitch(0);
+		expect(sent).toHaveLength(2);
+		await ackSwitch(1);
+		expect(hook.modelPhase).toBe("queued");
+		expect(outcomes).toEqual([]);
+		await render({ projection: { ...projection, version: 4 } });
+		expect(kinds()).toEqual(["model:projection:true"]);
+	});
 
 	it.each(["old A", "same-version A", "late B", "older verdict"] as const)(
 		"still times out when the only legacy evidence is %s",
