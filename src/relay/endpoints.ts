@@ -47,6 +47,7 @@ import {
 	safeParseJsonPayload,
 } from "../contracts";
 import {
+	hasVerifiedDevicePair,
 	locationCapabilityHeadersSnapshot,
 	onLocationVerifiedPairAvailable,
 	sanitizeLocationWireHeaders,
@@ -765,6 +766,19 @@ const SOUND_SHA256_RE = /^[a-f0-9]{64}$/;
  *  woken first and to allow 30 s for the call; 30 s + 15 s margin keeps the
  *  transport's 20 s default from aborting a cold wake. */
 export const OPERATOR_CHALLENGE_TIMEOUT_MS = 45_000;
+
+/** The bounded body of one relay conversation-open receipt
+ * (`POST /api/interactions/receipt`). Both relay clients (browser and native)
+ * send this exact shape and NEVER a `surface` key (`extra="forbid"`): the relay
+ * derives the surface from the authenticated request. */
+export interface OpenReceiptBody {
+	stream_id: string;
+	session_id: string;
+	click_ms: number;
+	routed_ms: number;
+	parsed_ms: number;
+	painted_ms: number;
+}
 
 export class RelayEndpoints {
 	private readonly http: RelayHttpClient;
@@ -2232,6 +2246,34 @@ export class RelayEndpoints {
 			headers: { "X-Lop-Device": installId, "X-Lop-Device-Key": deviceKey },
 			body: { shas: stems },
 		});
+	}
+
+	/**
+	 * One bounded, metadata-only conversation-open receipt
+	 * (`POST /api/interactions/receipt`), fired once per open by the session
+	 * screen (fire-and-forget: the caller swallows every failure and never
+	 * retries).
+	 *
+	 * The relay derives `surface: "native"` from the verified device-custody
+	 * credential this request carries — the same `X-Lop-Device` +
+	 * `X-Lop-Device-Key` pair the location routes send, warmed by the existing
+	 * custody coordinator. When no verified pair is available (unpaired or
+	 * unenrolled device) NOTHING is sent and false is returned: a credential-less
+	 * open must never be recorded as `relay-web`. The body is the web client's
+	 * exact shape; `surface` is never sent (`extra="forbid"`), and there is no
+	 * retry here beyond the single request.
+	 */
+	async openReceipt(body: OpenReceiptBody): Promise<boolean> {
+		const headers = await this.locationWireHeaders();
+		if (!hasVerifiedDevicePair(headers)) return false;
+		await this.http.raw({
+			method: "POST",
+			path: "/api/interactions/receipt",
+			body,
+			headers,
+			etag: false,
+		});
+		return true;
 	}
 
 	/** This computer's registered devices (`GET /api/push/devices`), the

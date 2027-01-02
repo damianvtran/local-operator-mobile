@@ -198,6 +198,7 @@ import {
 } from "@/features/session/use-composer-prewarm";
 import { useFind } from "@/features/session/use-find";
 import { useInterruptedRetry } from "@/features/session/use-interrupted-retry";
+import { useSessionOpenReceipt } from "@/features/session/use-open-receipt";
 import { useSessionRuntime } from "@/features/session/use-session";
 import { useSessionNotificationsRead } from "@/features/session/use-session-notifications-read";
 import {
@@ -449,6 +450,19 @@ function Session({ isCloudRoute }: { isCloudRoute: boolean }) {
 	/* The relay's capability block, off the same list frame the screen already reads
 	 * below. Declared before the composer because the composer's mic gate needs it. */
 	const relayCapabilities = useListState((state) => state.capabilities);
+	/* Native open receipt (`features/session/open-receipt.ts`): mounting this
+	 * route is the open's `routed` stamp (consuming the list row's click stamp).
+	 * Parsed and painted are stamped from the stream and the transcript list;
+	 * delivery is capability-gated and reads the admitted endpoints live, so a
+	 * route admitted after mount still posts. Cloud routes are another backend
+	 * and post nothing. */
+	const openReceiptEndpoints = useRef(runtime.source.endpoints);
+	openReceiptEndpoints.current = runtime.source.endpoints;
+	useSessionOpenReceipt({
+		sessionId: isCloudRoute || sessionId.length === 0 ? null : sessionId,
+		capabilities: relayCapabilities,
+		getEndpoints: () => openReceiptEndpoints.current,
+	});
 	const liveList = useListState(
 		(state) => !state.stale && state.liveFrameAt !== null,
 	);

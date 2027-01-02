@@ -86,6 +86,7 @@ import {
 } from "@/features/notifications/notifications-model";
 import { NotificationsOffRow } from "@/features/notifications/notifications-off-row";
 import { useLiveInboxBadge } from "@/features/session/ask-watch-live";
+import { noteSessionOpenClick } from "@/features/session/open-receipt";
 import { listRefreshing } from "@/features/sessions/list-refreshing";
 import { SessionMoveSheet } from "@/features/sessions/move-sheet";
 import {
@@ -1007,6 +1008,11 @@ export const ConversationsPane = ({
 				? currentRouteKey(navigation)
 				: openTopLevel(sessionTargetOf(session));
 		if (!isCloudListRow(session)) {
+			// Native open receipt: the row's press is the click stamp the session
+			// route consumes once on mount (bounded by its 5 s freshness window).
+			// Selecting the current chat only dismisses the drawer — not an open —
+			// so it leaves no stamp for an unrelated later navigation.
+			if (session.session_id !== currentSessionId) noteSessionOpenClick();
 			listStore.getState().beginDrawerVisit(session, routeKey, generation);
 		}
 		onNavigate?.();
