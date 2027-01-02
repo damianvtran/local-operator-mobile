@@ -1,47 +1,11 @@
-#!/usr/bin/env node
-/**
- * Decide which platforms a tagged release builds and publishes.
- *
- *     RELEASE_PLATFORMS=ios,android node scripts/ci/release-platforms.ts
- *
- * Why this exists. `release.yml` used to build, sign and publish BOTH platforms
- * and hard-failed on a tag unless all nine credentials existed. The operator can
- * release one platform before the other has store access (Apple first; Google
- * Play parked), and a tag must not fail on credentials of a platform nobody asked
- * to release. The decision is the repository variable `RELEASE_PLATFORMS`, parsed
- * HERE, once, and consumed by every job through the `credentials` job's output —
- * so the credential gate, the build jobs and `publish` cannot disagree about it.
- *
- * What it does NOT do: relax the rule that a missing credential is a failure. A
- * platform that is enabled and lacks credentials still fails the release (the
- * per-platform `check-secrets.ts --mode release` steps); a platform that is not
- * enabled is not checked at all. Selection is explicit, never inferred from which
- * secrets happen to exist — inferring it would turn a deleted secret into a quiet
- * skipped platform, which is the "release that ships less than it says" failure
- * the hard gate exists to prevent.
- *
- * THE UNSET DEFAULT IS `ios`, deliberately, and loud: the summary says the value
- * came from the default. A variable that was never created, or was blanked, must
- * resolve to something the operator can read off the run page rather than to an
- * empty list (which would release nothing) or to both (which would fail on the
- * parked platform's secrets).
- *
- * An unknown platform name is an ERROR, not an ignored token: `windows`, or the
- * typo `andriod`, would otherwise parse to "nothing enabled that I recognise" and
- * the release would proceed with a platform silently dropped.
- *
- * Output (GITHUB_OUTPUT): `platforms=ios,android` in canonical order, lowercase,
- * de-duplicated. Consumers test it with `contains(..., 'ios')` — safe because no
- * platform name is a substring of another.
- *
- * Run directly by Node (type-stripping, no dependency): it runs before
- * `pnpm install`, in the same job as the credential check.
+/** The tag runner owns Apple only. Reject stale Android selectors rather
+ * than silently accepting instructions to sign or use Play on a tag. The
+ * protected-main Play workflow is independent of RELEASE_PLATFORMS.
  */
-
 import { appendFileSync } from "node:fs";
 
 /** Canonical order: also the order the summary and the output list them in. */
-export const PLATFORMS = ["ios", "android"] as const;
+export const PLATFORMS = ["ios"] as const;
 
 export type Platform = (typeof PLATFORMS)[number];
 
@@ -56,7 +20,7 @@ const isPlatform = (value: string): value is Platform =>
 	PLATFORMS.some((platform) => platform === value);
 
 /**
- * Parse the variable. Tolerant of case and surrounding spaces (`" iOS , Android "`)
+ * Parse the variable. Tolerant of case and surrounding spaces (`" iOS "`)
  * and of a trailing comma, because it is typed by hand into a settings page;
  * strict about everything else.
  */
@@ -122,7 +86,7 @@ if (isEntryPoint) {
 		appendFileSync(
 			process.env.GITHUB_STEP_SUMMARY,
 			`## Release platforms\n\nThis release builds and publishes: **${platforms}**. \`RELEASE_PLATFORMS\` is ${source}. ` +
-				"Only these platforms' credentials are checked; the others are not built, uploaded or required.\n\n",
+				"Android production runs separately on protected main after a tag push.\n\n",
 		);
 	}
 }

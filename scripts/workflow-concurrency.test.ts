@@ -494,6 +494,7 @@ function lane(expression: string, run: RunIdentity): string {
 /* -------------------------------------------------------------------------- */
 
 interface WorkflowFile {
+	queue: string | null;
 	file: string;
 	triggers: Trigger[];
 	filters: { branches: string[]; tags: string[] };
@@ -523,11 +524,13 @@ function cancelValue(expression: string, run: RunIdentity): Value {
 }
 
 function concurrencyOf(source: string): {
+	queue: string | null;
 	group: string | null;
 	cancelInProgress: string | null;
 } {
 	const block = keyedBlock(source, "concurrency");
-	if (block === null) return { group: null, cancelInProgress: null };
+	if (block === null)
+		return { group: null, cancelInProgress: null, queue: null };
 	const values = new Map<string, string>();
 	for (const line of block.body) {
 		const trimmed = line.trim();
@@ -539,6 +542,7 @@ function concurrencyOf(source: string): {
 	}
 	return {
 		group: values.get("group") ?? null,
+		queue: values.get("queue") ?? null,
 		cancelInProgress: values.get("cancel-in-progress") ?? null,
 	};
 }
@@ -638,7 +642,12 @@ const PUSH_SUPERSEDE_ON_MAIN: Readonly<Record<string, string>> = {
 };
 
 /** Workflows a main push can upload or release from: never superseded on main. */
-const NEVER_SUPERSEDE_ON_MAIN = ["android.yml", "ios.yml", "release.yml"];
+const NEVER_SUPERSEDE_ON_MAIN = [
+	"android.yml",
+	"ios.yml",
+	"release.yml",
+	"android-play-release.yml",
+];
 
 /**
  * Workflows the trigger rule deliberately does not apply to. Each entry names the
@@ -650,6 +659,17 @@ const EXEMPT: Record<
 	string,
 	{ reason: string; premise: (w: WorkflowFile) => boolean }
 > = {
+	"android-play-release.yml": {
+		reason:
+			"One package and one Play publisher: auto-release and recovery must never open competing edits or evict a pending submission.",
+		premise: (workflow) =>
+			workflow.group === "android-play-production" &&
+			workflow.queue === "max" &&
+			workflow.triggers
+				.map((t) => t.event)
+				.sort()
+				.join() === "workflow_dispatch,workflow_run",
+	},
 	"release.yml": {
 		reason:
 			"its two triggers meet only on a tag, where both are the same release of the same artefacts; keying them apart would let a dispatch race the push run into one Release and a double store upload. `cancel-in-progress: false` already keeps a running release alive, and replacing a *pending* duplicate with the newer identical run loses no work.",
@@ -699,8 +719,9 @@ describe("workflow concurrency keys", () => {
 		const exempt = covered
 			.filter((workflow) => workflow.group !== null && EXEMPT[workflow.file])
 			.map((workflow) => workflow.file);
-		expect(noLane).toEqual(["flake-report.yml"]);
-		expect(exempt).toEqual(["release.yml"]);
+		// A standalone QA build must not evict or deadlock the production caller.
+		expect(noLane).toEqual(["android-play-candidate.yml", "flake-report.yml"]);
+		expect(exempt).toEqual(["android-play-release.yml", "release.yml"]);
 	});
 
 	for (const workflow of covered) {

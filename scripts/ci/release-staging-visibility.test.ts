@@ -14,8 +14,8 @@
  * first download; it polls this run's artefact listing for every uploaded name;
  * it is bounded (step timeout and in-script deadline) and fails with `exit 1`;
  * nothing in the job uses `continue-on-error`; the job grants `actions: read`
- * and writes nothing; and the download steps keep release.yml's `name` + `path`
- * shape (the job exists to mirror release.yml). It also checks the wait is
+ * and writes nothing; and the downloads mirror Apple's name and Android's
+ * immutable ID, flat path and digest handoff. It also checks the wait is
  * scoped to THIS attempt's uploads (each expected entry is `name=<the upload
  * step's artifact-id output>`, because a rerun's listing still holds the earlier
  * attempt's same-named artefacts) and that every sleep is capped at the time
@@ -147,14 +147,40 @@ function problems(text: string, action: string = ACTION): string[] {
 	if (!/actions: read/.test(perms)) out.push("job lacks actions: read");
 	if (/write/.test(perms)) out.push("job grants a write permission");
 
-	for (const d of all.filter(isDownload)) {
+	const downloads = all.filter(isDownload);
+	if (
+		downloads.length !== 2 ||
+		!downloads.some((d) => d.includes("name: ios-ipa-probe")) ||
+		!downloads.some((d) =>
+			d.includes(
+				"artifact-ids: ${{ steps.upload-android.outputs.artifact-id }}",
+			),
+		)
+	)
+		out.push("missing IPA or Android download from this attempt");
+	for (const d of downloads) {
 		const keys = [
 			...d.slice(d.indexOf("with:")).matchAll(/\n {10}([a-z-]+):/g),
 		].map((m) => m[1]);
-		if (keys.join(",") !== "name,path")
+		if (d.includes("artifact-ids:")) {
+			if (
+				keys.join(",") !== "artifact-ids,merge-multiple,path" ||
+				!d.includes("merge-multiple: true") ||
+				!d.includes("path: ${{ runner.temp }}/candidate")
+			)
+				out.push("Android download no longer uses the flat candidate path");
+		} else if (keys.join(",") !== "name,path")
 			out.push(
 				`download step drifted from release.yml's name+path shape: ${keys}`,
 			);
+	}
+	for (const ext of ["apk", "aab"]) {
+		if (
+			!job.includes(
+				`${ext.toUpperCase()}_DIGEST: \${{ steps.verify.outputs.${ext} }}`,
+			)
+		)
+			out.push(`missing ${ext} digest handoff`);
 	}
 	return out;
 }
@@ -255,6 +281,24 @@ describe("release-staging artefact visibility wait", () => {
 				"      contents: write\n      actions: read\n",
 			),
 		).toContain("job grants a write permission");
+	});
+
+	it("requires the same-attempt Android artifact ID, flat directory and digest handoff", () => {
+		expect(
+			mutate(
+				"artifact-ids: ${{ steps.upload-android.outputs.artifact-id }}",
+				"artifact-ids: 123",
+			),
+		).toContain("missing IPA or Android download from this attempt");
+		expect(mutate("merge-multiple: true", "merge-multiple: false")).toContain(
+			"Android download no longer uses the flat candidate path",
+		);
+		expect(
+			mutate(
+				"APK_DIGEST: ${{ steps.verify.outputs.apk }}",
+				"APK_DIGEST: stale",
+			),
+		).toContain("missing apk digest handoff");
 	});
 
 	it("fails when a download diverges from release.yml's shape", () => {

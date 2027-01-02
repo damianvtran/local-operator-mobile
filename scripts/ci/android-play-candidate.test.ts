@@ -26,11 +26,11 @@ const workflow = readFileSync(join(ROOT, FILE), "utf8");
 const JOB_SEPARATOR = /\n {2}[\w-]+:\n/;
 const STEP_START = /\n(?= {6}- )/;
 const RUN_END = /\n(?= {0,9}\S)/;
-const AUTO_TRIGGER = /^ {2}(push|pull_request|workflow_call|schedule):/m;
+const AUTO_TRIGGER = /^ {2}(push|pull_request|workflow_run|schedule):/m;
 const SOURCE_ACCESS = /environment:|secrets\./;
 const STORE_ACCESS =
 	/PLAY_SERVICE_ACCOUNT|APPLE_ASC|SUPPLY_|fastlane|gh (release|api)|vars\.RELEASE_PLATFORMS|continue-on-error:/i;
-const ACTION = /^[ \t-]+uses: (\S+)$/gm;
+const ACTION = /^[ \t-]+uses: (\S+)(?: # .*)?$/gm;
 
 const job = (id: string): string => {
 	const body = workflow.split(`\n  ${id}:\n`)[1]?.split(JOB_SEPARATOR)[0];
@@ -158,6 +158,35 @@ const resolveCandidate = (overrides: EnvOverrides = {}) =>
 	});
 
 describe("Android Play candidate source gate", () => {
+	it.each(["workflow_run", "workflow_dispatch"])(
+		"accepts the protected release caller on %s only at the main tip",
+		(GITHUB_EVENT_NAME) => {
+			const caller = {
+				GITHUB_EVENT_NAME,
+				GITHUB_WORKFLOW_REF: WORKFLOW_REF.replace(
+					"candidate.yml",
+					"release.yml",
+				),
+			};
+			expect(resolveCandidate(caller).status).toBe(0);
+			expect(
+				resolveCandidate({ ...caller, TAG: "v1.2.2", EXPECTED_SHA: older })
+					.status,
+			).toBe(1);
+			expect(
+				resolveCandidate({ ...caller, GITHUB_REF_PROTECTED: "false" }).status,
+			).toBe(1);
+			expect(
+				resolveCandidate({
+					...caller,
+					GITHUB_WORKFLOW_REF: WORKFLOW_REF.replace(
+						"candidate.yml",
+						"other.yml",
+					),
+				}).status,
+			).toBe(1);
+		},
+	);
 	it.each(["v1.2.3", "v1.2.4"])(
 		"pins %s to its commit (no working tree)",
 		(TAG) => {
@@ -359,10 +388,38 @@ describe("Android Play candidate build boundary", () => {
 		expect(existsSync(run.githubEnv)).toBe(false);
 	});
 
+	it("forwards only the required signing and FCM names to the reusable candidate", () => {
+		const caller = readFileSync(
+			join(ROOT, ".github/workflows/android-play-release.yml"),
+			"utf8",
+		);
+		const call = caller.split("\n  candidate:\n")[1]?.split(JOB_SEPARATOR)[0];
+		expect(call).toContain(
+			"uses: ./.github/workflows/android-play-candidate.yml",
+		);
+		expect(call).not.toContain("secrets: inherit");
+		expect(call?.split("    secrets:\n")[1]?.split("    with:")[0]).toBe(
+			credentialNames
+				.map((name) => `      ${name}: \${{ secrets.${name} }}\n`)
+				.join(""),
+		);
+		expect(
+			workflow
+				.split("  workflow_call:\n")[1]
+				?.split("    secrets:\n")[1]
+				?.split("    outputs:")[0],
+		).toBe(
+			credentialNames
+				.map((name) => `      ${name}:\n        required: true\n`)
+				.join(""),
+		);
+	});
+
 	it("keeps credentials and the only artifact upload behind the main-only gate", () => {
 		const build = job("build");
 		expect(workflow).toContain("\non:\n  workflow_dispatch:\n");
 		expect(workflow).not.toMatch(AUTO_TRIGGER);
+		expect(workflow).toContain("\n  workflow_call:\n");
 		expect(workflow).toContain("\npermissions:\n  contents: read\n");
 		expect(job("source")).not.toMatch(SOURCE_ACCESS);
 		expect(build).toContain("\n    environment: android-play-release\n");
@@ -378,11 +435,11 @@ describe("Android Play candidate build boundary", () => {
 		expect(build).toContain("persist-credentials: false");
 		expect(build).not.toMatch(STORE_ACCESS);
 		expect([...workflow.matchAll(ACTION)].map((match) => match[1])).toEqual([
-			"actions/checkout@v7",
-			"actions/setup-node@v7",
-			"pnpm/action-setup@v6",
-			"actions/setup-java@v6",
-			"actions/upload-artifact@v7",
+			"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+			"actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+			"pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115",
+			"actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880",
+			"./.github/actions/upload-android-release",
 		]);
 	});
 });

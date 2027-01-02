@@ -302,14 +302,18 @@ describe("hosted iOS native preflight boundaries", () => {
 		).toBe(true);
 	});
 	it("release dry-run excludes native builds and publishing (not prose)", () => {
-		for (const name of [
-			"gate",
-			"android",
-			"ios",
-			"publish",
-			"testflight",
-			"app-store",
-		]) {
+		// Android now runs only after a real tag push, never from tag-context
+		// code or from a release dispatch (including dry runs).
+		const release = workflow("release");
+		expect(release).not.toContain("\n  android:\n");
+		expect(release).not.toContain("secrets.ANDROID_");
+		expect(release).not.toContain("PLAY_SERVICE_ACCOUNT");
+		const play = workflow("android-play-release");
+		expect(guard(job(play, "inspect"))).toContain(
+			"github.event.workflow_run.event == 'push'",
+		);
+		expect(play).toContain("workflows: [Release]");
+		for (const name of ["gate", "ios", "publish", "testflight", "app-store"]) {
 			expect(guard(job(workflow("release"), name))).toContain(
 				"inputs.dry_run != true",
 			);

@@ -113,6 +113,12 @@ once chosen — do not assume one before it lands.
   `ubuntu-latest`. If a prior review is still in flight, submission fails loudly
   leaving the Release and TestFlight build intact; retry or opt into replacing
   an active review via `app-store-submit.yml` (`docs/ci.md`, "Release runbook").
+  Keep `main` pinned until **Android Play release** completes too. After a
+  successful GitHub publication on a tag push (even if Apple review fails),
+  `android-play-release.yml` runs on protected `main`, verifies the signed APK
+  and AAB, attaches them to the same Release and submits Play production using
+  keyless federation. Never add tag access to `android-play-release`; see
+  `docs/ci.md` "Android Play production" for GET-only verification and retries.
 - **No automatic reviewer requests.** Do not add a `CODEOWNERS` file, and do not
   request reviewers or `@`-mention people on a pull request unless a maintainer
   asked for that review.
