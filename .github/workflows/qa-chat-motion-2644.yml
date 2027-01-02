@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   qa-motion-ios:
-    name: Chat motion · unmodified iOS Release simulator (0.0.0 / 2644)
+    name: Chat motion · Xcode ad hoc Release simulator (0.0.0 / 2644)
     if: github.event_name == 'push' && github.ref == 'refs/heads/qa/chat-motion-2644' && github.repository == 'damianvtran/local-operator-mobile'
     runs-on: macos-26
     # Same ceiling as theme-ios-proof, including dependency setup and teardown.
@@ -52,6 +52,19 @@ jobs:
           cd "$RUNNER_TEMP"
           gh api "$repo/actions/artifacts/18430678574/zip" > motion-ios.zip
           echo "$digest  motion-ios.zip" | shasum -a 256 -c -
+      - name: Check out the pinned source for Xcode simulator signing
+        uses: actions/checkout@v7
+        with:
+          ref: 72451d487eb4419544fa460ece8846f950e2ee94
+          path: release-tree
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - name: Build the same release tree with Xcode simulator signing (no credentials)
+        working-directory: release-tree
+        env:
+          EXPO_NO_TELEMETRY: '1'
+          COCOAPODS_DISABLE_STATS: 'true'
+        run: bash ../tools/qa-motion-ios-build.sh
       - name: Install pinned Maestro without cache actions
         env:
           MAESTRO_VERSION: '2.11.0'
@@ -79,7 +92,8 @@ jobs:
 
   qa-motion-android:
     name: Chat motion · signed Android APK (0.3.20 / 2644)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/chat-motion-2644' && github.repository == 'damianvtran/local-operator-mobile'
+    # Frozen at its successful run 53225216208. No Android on the final iOS push.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/chat-motion-2644' && github.repository == 'damianvtran/local-operator-mobile' && github.sha == 'bf9e8b8736fb54554cb7598e542ddab8421bdc4d'
     runs-on: ubuntu-latest
     timeout-minutes: 30 # Existing e2e.yml Android emulator budget.
     permissions:

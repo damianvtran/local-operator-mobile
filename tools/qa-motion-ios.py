@@ -60,9 +60,14 @@ def identity(app):
     info = plistlib.loads((app / 'Info.plist').read_bytes())
     got = [info[k] for k in ('CFBundleIdentifier', 'CFBundleShortVersionString', 'CFBundleVersion', 'CFBundleSupportedPlatforms')]
     require(got == [APP, '0.0.0', '2644', ['iPhoneSimulator']], 'unexpected app metadata')
-    require(hashlib.sha256((app / 'main.jsbundle').read_bytes()).hexdigest() == JS, 'wrong embedded JS')
-    require(hashlib.sha256((app / 'LocalOperator').read_bytes()).hexdigest() ==
-            'ebd3d160f8618a34d613b97b15cbcd9ca3220252e50e98a68768335e637fb9c1', 'wrong executable')
+    bundle = (app / 'main.jsbundle').read_bytes()
+    require(bundle[:12].hex() == 'c61fbc03c103191f62000000' and all(
+        key in bundle for key in (b'chat-background-', b'own-tunnel-test', b'startup-transcript')),
+        'unexpected Hermes format or missing release surfaces')
+    return dict(metadata=got, jsSha256=hashlib.sha256(bundle).hexdigest(),
+                hermesSourceHash=bundle[12:32].hex(),
+                executableSha256=hashlib.sha256((app / 'LocalOperator').read_bytes()).hexdigest(),
+                dylibs={f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in app.glob('*.dylib')})
 
 
 def pid():
@@ -153,10 +158,8 @@ def connection_helper(origin, password):
 - tapOn:
     id: custom-connect
     enabled: true
-- extendedWaitUntil:
-    visible:
-      id: "home-screen|notification-primer-not-now|composer-input"
-    timeout: 78000
+    retryTapIfNoChange: false
+    waitToSettleTimeoutMs: 10000
 ''' + PRIMER
 
 
@@ -185,7 +188,9 @@ def driver_evidence(label, steps, log, failed):
     # Keep the last completed/failed COMMAND (including non-id assertions),
     # never the arguments, hierarchy values, debug ZIP, or unmasked frame.
     selectors = set(re.findall(r'id: "?([a-z][a-z-]+)', steps))
-    selectors.update(('Connected', 'Plain http:// is allowed', 'return', 'Reduce Motion', 'Accessibility', 'Motion'))
+    selectors.update(('Connected', 'Plain http:// is allowed', 'return', 'Reduce Motion', 'Accessibility', 'Motion',
+                      'Not Now', 'Save Password?', 'own-tunnel-connect-refused', 'own-tunnel-connect-retry',
+                      'own-tunnel-unsaved'))
     commands = []
     for line in re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', log).splitlines():
         status = re.search(r'\b(COMPLETED|FAILED|SKIPPED|TIMED_OUT)\b', line)
@@ -222,7 +227,7 @@ def driver_evidence(label, steps, log, failed):
     # Only crop the test/answer card bounded by two known controls below
     # both input fields. No export without a proven point-to-pixel mapping.
     test, save_button = boxes.get('own-tunnel-test'), boxes.get('custom-connect')
-    if ('home-screen' in boxes or 'notification-primer-not-now' in boxes) and not any(
+    if 'Save Password' not in result and ('home-screen' in boxes or 'notification-primer-not-now' in boxes) and not any(
             name.startswith(('custom-', 'own-tunnel-')) for name in boxes):
         screenshot(label + '-home-failed')
         return
@@ -288,15 +293,34 @@ CONNECT = '''- launchApp:
 - assertNotVisible:
     id: startup-transcript
 '''
-PRIMER = '''- waitForAnimationToEnd:
-    timeout: 3000
-- runFlow:
-    when:
-      visible:
-        id: notification-primer-not-now
-    commands:
-      - tapOn:
-          id: notification-primer-not-now
+# The Xcode-linked Keychain identity enables iOS AutoFill. PR #441's
+# 47559289376 / 47561398088 captures show two distinct obscuring modals.
+# Its bounded taps (47563158083: max 9346 ms across nine completed taps)
+# dismiss only the OS's case-sensitive Not Now and the app primer by ID.
+PRIMER = '''- extendedWaitUntil:
+    visible: "Save Password?"
+    timeout: 30000
+    optional: true
+- tapOn:
+    text: "(?-i)Not Now"
+    optional: true
+    waitToSettleTimeoutMs: 10000
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: notification-primer-not-now
+    timeout: 30000
+    optional: true
+- tapOn:
+    id: notification-primer-not-now
+    optional: true
+    waitToSettleTimeoutMs: 10000
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    notVisible:
+      id: notification-primer-not-now
+    timeout: 15000
+    optional: true
 '''
 # The local relay adopts the transcript on Home; only Cloud pushes session-screen.
 SEND = f'''- tapOn:
@@ -346,14 +370,15 @@ def check_send(origin, *, sent=True):
 
 
 def transient_test(rows, commands, screen):
-    # Exactly the R3 fault boundary: authenticated POST, no list, disabled
-    # Save and a completed transport refusal. Never retry login rejection,
-    # a save, a stale selector, an incomplete UI transition, or a send.
+    # R3: login without list. #441 run 47694875431: native timeout even
+    # though the list reached the server. Retry only a completed refusal
+    # before Save. Never retry a save, a stale selector or a send.
     ui = screen['controls']
     if ['COMPLETED', ['own-tunnel-test']] not in commands:
         return False
-    return (rows == [['login', 303]] and {'own-tunnel-test', 'custom-connect'} <= ui.keys()
-            and bool({'verdict_unreachable', 'verdict_timeout'} & set(screen['verdictKeys']))
+    login_only = rows == [['login', 303]] and bool({'verdict_unreachable', 'verdict_timeout'} & set(screen['verdictKeys']))
+    late_list = rows == [['login', 303], ['list', 200]] and 'verdict_timeout' in screen['verdictKeys']
+    return ((login_only or late_list) and {'own-tunnel-test', 'custom-connect'} <= ui.keys()
             and ['FAILED', ['custom-connect']] in commands
             and ['COMPLETED', ['custom-connect']] not in commands[commands.index(['COMPLETED', ['own-tunnel-test']]) + 1:])
 
@@ -524,8 +549,18 @@ def main():
     global udid
     archive = root / 'motion-ios.zip'
     facts = json.loads(run('python3', 'scripts/ci/account-routing-artifact.py', 'extract', archive, work / 'extract'))
-    app = Path(facts.pop('app'))
-    identity(app)
+    reference = identity(Path(facts.pop('app')))
+    require(reference['jsSha256'] == JS and reference['executableSha256'] ==
+            'ebd3d160f8618a34d613b97b15cbcd9ca3220252e50e98a68768335e637fb9c1' and
+            reference['dylibs'].get('LocalOperator.debug.dylib') ==
+            '34bc352bca5c20c6cc426d3c9ea2d2c92cff7a1c22c87e21414e25e76545377e', 'wrong reference build')
+    app = root / 'DerivedData/Build/Products/Release-iphonesimulator/LocalOperator.app'
+    rebuilt = identity(app)
+    keys = sorted(plistlib.loads((root / 'qa-linked.plist').read_bytes().rstrip(b'\0')))
+    require('application-identifier' in keys or 'keychain-access-groups' in keys, 'missing simulator entitlement')
+    matches = {key: rebuilt[key] == reference[key] for key in reference}
+    print('Rebuilt vs reference identity matches:', matches)
+    save('build-comparison.json', dict(reference=reference, rebuilt=rebuilt, matches=matches, linkedKeys=keys))
     selected = run('node', 'scripts/ci/ios-simulator.ts', '--prefer', 'iPhone 17', timeout=600)
     chosen = re.search(r'^udid=(.+)$', selected, re.M)[1]
     devices = json.loads(run('xcrun', 'simctl', 'list', 'devices', 'available', '--json'))['devices']
@@ -538,11 +573,13 @@ def main():
         sim('boot')
         sim('bootstatus', '-b', timeout=600)
         sim('install', app)
-        identity(Path(sim('get_app_container', APP, 'app')))
+        installed = identity(Path(sim('get_app_container', APP, 'app')))
+        require(installed == rebuilt, 'installed simulator payload differs from verified Xcode output')
         save('identity.json', dict(run=53212896058, artifact=18430678574, source='72451d487eb4419544fa460ece8846f950e2ee94',
                                    archiveSha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
                                    harness=os.environ['GITHUB_SHA'], runtime=runtime, device=device['name'],
-                                   classification='unmodified Release simulator, Hermes -O0; not signed IPA', installed=facts))
+                                   classification='Xcode ad hoc Release simulator rebuild, Hermes -O0; not original binary or signed IPA',
+                                   originalArtifact=facts, installed=installed, referenceMatches=matches, linkedKeys=keys))
         walk()
     finally:
         try:
