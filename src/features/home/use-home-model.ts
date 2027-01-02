@@ -104,10 +104,10 @@ export function useHomeModel(input: {
 		client === null || coordinator === null
 			? null
 			: {
-					command: (sid, body) =>
+					command: (sid, body, options) =>
 						enqueueSessionCommand(sid ?? coordinator, () =>
 							getStartupAuthorization() === authorization
-								? client.command(sid, body)
+								? client.command(sid, body, options)
 								: Promise.reject(new Error("authorization changed")),
 						),
 				};
@@ -155,7 +155,8 @@ export function useHomeModel(input: {
 		dispatch:
 			queued === null || sessionId === null
 				? null
-				: (body) => queued.command(sessionId, body as CommandBody),
+				: (body, options) =>
+						queued.command(sessionId, body as CommandBody, options),
 		onOutcome: settleLiveSwitch,
 		confirmWindowMs: input.confirmWindowMs,
 	});

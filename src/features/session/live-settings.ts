@@ -13,11 +13,13 @@ export type OptimisticPhase = "idle" | "in-flight" | "queued" | "settled";
 
 /** The projection fields a live settings switch reads. Only these primitives
  *  cross from the adopted transcript to Home: the whole `SessionProjection` is a
- *  fresh identity on every streamed tick and would re-render Home per token. */
+ *  fresh identity on every streamed tick and would re-render Home per token.
+ *  The existing version is read only for the bounded legacy fallback. */
 export type LiveSettingsProjection = Pick<
 	SessionProjection,
 	"model_selector" | "model_label" | "effort" | "settings_results"
->;
+> &
+	Partial<Pick<SessionProjection, "version">>;
 
 /**
  * How long a SYNCHRONOUS (non-`queued`) ack gets to show up in the projection
@@ -28,20 +30,17 @@ export type LiveSettingsProjection = Pick<
  * legitimately pending until the next provider call, however long that is). A
  * TUI-hosted owner (`TuiSessionHandle`) has no `request_id` on its switch
  * methods, so the runtime keeps the historic synchronous reply instead of
- * acking `queued`: its `detail` is a READ-BACK (`model: <label>`) that reads the
- * same whether `/model` switched or refused, and it never publishes
- * `settings_results`. There the ONLY proof of a switch is the projection's own
- * selector moving to the requested model. Without a bound a refused switch
- * would sit pending forever; with one, it reverts and says so.
+ * acking `queued`: its `detail` is a model read-back or an effort echo, not an
+ * outcome, and it never publishes `settings_results`. Only the projection can
+ * confirm the selected value. Without a bound a refused switch would sit
+ * pending forever; with one, the lane can report an unconfirmed change.
  *
  * WHY 15 s. The relay's own command reply window is 15 s (contract §4.1: `504
  * {"error": "session did not answer"}`), and the runtime publishes the projection
  * state BEFORE writing its reply (`TuiSessionHandle.set_model_effort` refreshes
- * before returning), so if no frame moving the selector has arrived one further
- * reply window later the switch did not land. A non-deferred live switch was
- * measured at 31–91 ms mid-turn (PR #466 round 1, `use-stored-model.ts`), so
- * 15 s is more than 150× the observed maximum and only ever fires on a lost
- * frame or a refusal.
+ * before returning). A non-deferred live switch was measured at 31–91 ms
+ * mid-turn (PR #466 round 1, `use-stored-model.ts`), so this allows ample time
+ * for the final frame, even if SSE coalesces intermediate frames.
  */
 export const SETTINGS_CONFIRM_WINDOW_MS = 15_000;
 
@@ -65,6 +64,16 @@ export type SettingsOutcome = {
 	failure: unknown;
 };
 
+/** A same-value reversal normally needs a frame showing a different value
+ *  before a return can confirm it. Own request-ID verdicts and the bounded
+ *  legacy coalescence fallback are handled separately. `null` is an ordinary pick. */
+type ReversalProjection = "await-departure" | "await-return" | null;
+
+/** In-flight evidence shared with the transport callback, without repainting
+ *  the sheet. A versionless projection can only witness a changed value
+ *  through a new snapshot after dispatch. */
+type DispatchBoundary = { before?: number | LiveSettingsProjection | null };
+
 interface OptimisticSettings {
 	model: ModelEntry | null;
 	effort: string | null;
@@ -77,26 +86,34 @@ interface OptimisticSettings {
 	 *  - `"settled"`: legacy synchronous ack (without `detail: "queued"`); waits
 	 *    at most `SETTINGS_CONFIRM_WINDOW_MS` for the projection to confirm it. */
 	modelBaseKey: string;
+	modelDispatch: DispatchBoundary | null;
 	modelToken: number;
 	modelRequestId: string | null;
 	modelPhase: OptimisticPhase;
+	modelReversal: ReversalProjection;
 	effortBaseValue: string;
+	effortDispatch: DispatchBoundary | null;
 	effortToken: number;
 	effortRequestId: string | null;
 	effortPhase: OptimisticPhase;
+	effortReversal: ReversalProjection;
 }
 
 const EMPTY_OPTIMISTIC: OptimisticSettings = {
 	model: null,
 	effort: null,
 	modelBaseKey: "",
+	modelDispatch: null,
 	modelToken: 0,
 	modelRequestId: null,
 	modelPhase: "idle",
+	modelReversal: null,
 	effortBaseValue: "",
+	effortDispatch: null,
 	effortToken: 0,
 	effortRequestId: null,
 	effortPhase: "idle",
+	effortReversal: null,
 };
 
 const syncRandomUuid = (): string | null => {
@@ -171,6 +188,44 @@ const modelKeyOf = (
 	projection: Pick<LiveSettingsProjection, "model_selector" | "model_label">,
 ): string => `${projection.model_selector}|${projection.model_label}`;
 
+const canConfirmByProjection = (
+	reversal: ReversalProjection,
+	movedFromBase: boolean,
+	phase: OptimisticPhase,
+	reversalEvidence: boolean,
+): boolean =>
+	reversal === null
+		? movedFromBase || phase === "queued" || phase === "settled"
+		: reversal === "await-return" && reversalEvidence;
+
+const hasReversalEvidence = (
+	projection: LiveSettingsProjection,
+	dispatch: DispatchBoundary | null,
+	kind: SettingsKind,
+): boolean => {
+	if (projection.settings_results?.[kind] !== undefined) return false;
+	const before = dispatch?.before;
+	if (typeof before === "number") {
+		const version = projection.version;
+		return version !== undefined && version > before;
+	}
+	return before !== undefined && projection !== before;
+};
+
+/** Core's SSE cap may coalesce B then A into just the final A. At the end of
+ *  the existing legacy window, a matching snapshot newer than the actual
+ *  POST's starting projection can prove the value in effect, not which request
+ *  applied it. Legacy owners send no result ID (effort ACKs can even echo the
+ *  request). Frames held before dispatch or carrying another result don't count. */
+const hasFreshLegacyProjection = (
+	projection: LiveSettingsProjection | null,
+	dispatch: DispatchBoundary | null,
+	kind: SettingsKind,
+): projection is LiveSettingsProjection =>
+	projection !== null &&
+	typeof dispatch?.before === "number" &&
+	hasReversalEvidence(projection, dispatch, kind);
+
 const dropModel = (
 	cur: OptimisticSettings,
 	token: number,
@@ -181,6 +236,8 @@ const dropModel = (
 				model: null,
 				modelPhase: "idle",
 				modelRequestId: null,
+				modelReversal: null,
+				modelDispatch: null,
 			}
 		: cur;
 const dropEffort = (
@@ -193,6 +250,8 @@ const dropEffort = (
 				effort: null,
 				effortPhase: "idle",
 				effortRequestId: null,
+				effortReversal: null,
+				effortDispatch: null,
 			}
 		: cur;
 
@@ -234,9 +293,14 @@ export type LiveSettingsSwitch = {
 export function useLiveSettingsSwitch(input: {
 	owner: object;
 	projection: LiveSettingsProjection | null;
-	/** Dispatches one switch body to the runtime. `null` when no transport is
-	 *  available (callers surface their own unavailable copy before calling). */
-	dispatch: ((body: Record<string, unknown>) => Promise<unknown>) | null;
+	/** Forward `beforeDispatch` to the transport, not the command FIFO, so the
+	 *  legacy evidence boundary is recorded immediately before sending. */
+	dispatch:
+		| ((
+				body: Record<string, unknown>,
+				options: { beforeDispatch: () => void },
+		  ) => Promise<unknown>)
+		| null;
 	/** The final verdict of a switch, once per pick. Read through a ref so an
 	 *  inline closure never re-runs the reconciliation effect. */
 	onOutcome?: (outcome: SettingsOutcome) => void;
@@ -254,6 +318,10 @@ export function useLiveSettingsSwitch(input: {
 	ownerRef.current = owner;
 	const projectionRef = useRef(projection);
 	projectionRef.current = projection;
+	const captureDispatch = useCallback((boundary: DispatchBoundary) => {
+		const current = projectionRef.current;
+		boundary.before = current?.version ?? current;
+	}, []);
 
 	const [stored, setStored] = useState<{
 		owner: object;
@@ -347,12 +415,17 @@ export function useLiveSettingsSwitch(input: {
 				)
 					return;
 				const model = value.model;
+				const projection = projectionRef.current;
+				const confirmed =
+					value.modelReversal !== null &&
+					hasFreshLegacyProjection(projection, value.modelDispatch, "model") &&
+					modelMatchesProjection(model, projection);
 				apply(forOwner, (current) => dropModel(current, token));
 				emit(forOwner, {
 					kind: "model",
-					ok: false,
+					ok: confirmed,
 					requestId,
-					via: "timeout",
+					via: confirmed ? "projection" : "timeout",
 					message: null,
 					model,
 					effort: null,
@@ -377,12 +450,21 @@ export function useLiveSettingsSwitch(input: {
 				)
 					return;
 				const effort = value.effort;
+				const projection = projectionRef.current;
+				const confirmed =
+					value.effortReversal !== null &&
+					hasFreshLegacyProjection(
+						projection,
+						value.effortDispatch,
+						"effort",
+					) &&
+					projection.effort === effort;
 				apply(forOwner, (current) => dropEffort(current, token));
 				emit(forOwner, {
 					kind: "effort",
-					ok: false,
+					ok: confirmed,
 					requestId,
-					via: "timeout",
+					via: confirmed ? "projection" : "timeout",
 					message: null,
 					model: null,
 					effort,
@@ -421,31 +503,49 @@ export function useLiveSettingsSwitch(input: {
 			"effort",
 			optimisticValue.effortRequestId,
 		);
-		const modelProjectionMatch =
+		const modelMatches =
 			optimisticValue.model !== null &&
-			modelMatchesProjection(optimisticValue.model, projection) &&
-			(modelKey !== optimisticValue.modelBaseKey ||
-				optimisticValue.modelPhase === "queued" ||
-				optimisticValue.modelPhase === "settled");
+			modelMatchesProjection(optimisticValue.model, projection);
+		const effortMatches = projection.effort === optimisticValue.effort;
+		const modelMoved = modelKey !== optimisticValue.modelBaseKey;
+		const effortMoved = projection.effort !== optimisticValue.effortBaseValue;
+		// A carried result for the same kind can describe an older write to A
+		// while the latest tap is still waiting behind it in the POST chain.
+		// The identified branches below handle our own result first.
+		const modelProjectionMatch =
+			modelMatches &&
+			canConfirmByProjection(
+				optimisticValue.modelReversal,
+				modelMoved,
+				optimisticValue.modelPhase,
+				hasReversalEvidence(projection, optimisticValue.modelDispatch, "model"),
+			);
 		const effortProjectionMatch =
-			optimisticValue.effort !== null &&
-			projection.effort === optimisticValue.effort &&
-			(projection.effort !== optimisticValue.effortBaseValue ||
-				optimisticValue.effortPhase === "queued" ||
-				optimisticValue.effortPhase === "settled");
+			effortMatches &&
+			canConfirmByProjection(
+				optimisticValue.effortReversal,
+				effortMoved,
+				optimisticValue.effortPhase,
+				hasReversalEvidence(
+					projection,
+					optimisticValue.effortDispatch,
+					"effort",
+				),
+			);
 		/* A synchronously-acked pick is refuted only when the projection's VALUE
 		 * moved somewhere else: a version bump that leaves the selector/effort
 		 * where it was proves nothing (a heartbeat, another field's change), so
 		 * the pending mark stays until the value moves or the confirmation window
-		 * runs out — never an early failure and never a false green. */
+		 * runs out. A reversal's departure may be a late frame from the prior
+		 * write, so let the existing window evaluate the final legacy projection. */
 		const modelSettledMoved =
-			optimisticValue.model !== null &&
+			optimisticValue.modelReversal === null &&
 			optimisticValue.modelPhase === "settled" &&
-			modelKey !== optimisticValue.modelBaseKey;
+			modelMoved;
 		const effortSettledMoved =
-			optimisticValue.effort !== null &&
+			optimisticValue.effortReversal === null &&
 			optimisticValue.effortPhase === "settled" &&
-			projection.effort !== optimisticValue.effortBaseValue;
+			effortMoved;
 
 		if (optimisticValue.model !== null) {
 			const token = optimisticValue.modelToken;
@@ -490,6 +590,16 @@ export function useLiveSettingsSwitch(input: {
 					effort: null,
 					failure: null,
 				});
+			} else if (
+				optimisticValue.modelReversal === "await-departure" &&
+				!modelMatches &&
+				(projection.model_selector !== "" || projection.model_label !== "")
+			) {
+				apply(owner, (cur) =>
+					cur.modelToken === token && cur.modelReversal === "await-departure"
+						? { ...cur, modelReversal: "await-return" }
+						: cur,
+				);
 			}
 		}
 
@@ -536,6 +646,16 @@ export function useLiveSettingsSwitch(input: {
 					effort,
 					failure: null,
 				});
+			} else if (
+				optimisticValue.effortReversal === "await-departure" &&
+				!effortMatches &&
+				projection.effort !== ""
+			) {
+				apply(owner, (cur) =>
+					cur.effortToken === token && cur.effortReversal === "await-departure"
+						? { ...cur, effortReversal: "await-return" }
+						: cur,
+				);
 			}
 		}
 	}, [
@@ -558,13 +678,26 @@ export function useLiveSettingsSwitch(input: {
 			const syncId = syncRandomUuid();
 			const base = projectionRef.current;
 			const baseKey = base ? modelKeyOf(base) : "";
+			const boundary: DispatchBoundary = {};
 			apply(forOwner, (cur) => ({
 				...cur,
 				model,
 				modelBaseKey: baseKey,
+				modelDispatch: boundary,
 				modelToken: token,
 				modelRequestId: syncId,
 				modelPhase: "in-flight",
+				// A different pending write may still land. Re-tapping a reversal
+				// also keeps that fence until the projection actually leaves A.
+				modelReversal:
+					base !== null &&
+					modelMatchesProjection(model, base) &&
+					cur.model !== null &&
+					(cur.modelReversal !== null ||
+						cur.model.provider !== model.provider ||
+						cur.model.model_id !== model.model_id)
+						? "await-departure"
+						: null,
 			}));
 			clearTimer("model");
 			try {
@@ -578,13 +711,16 @@ export function useLiveSettingsSwitch(input: {
 				}
 				if (dispatch === null)
 					throw new Error("model switch transport unavailable");
-				const ack = await dispatch({
-					op: "set_model",
-					provider: model.provider,
-					model_id: model.model_id,
-					defer_ok: true,
-					request_id: requestId,
-				});
+				const ack = await dispatch(
+					{
+						op: "set_model",
+						provider: model.provider,
+						model_id: model.model_id,
+						defer_ok: true,
+						request_id: requestId,
+					},
+					{ beforeDispatch: () => captureDispatch(boundary) },
+				);
 				/* The verdict belongs to the pick that is still staged: a projection
 				 * frame may have settled this token while the POST was in flight
 				 * (its outcome was emitted then), or a newer pick replaced it. */
@@ -610,10 +746,19 @@ export function useLiveSettingsSwitch(input: {
 					});
 					return;
 				}
-				// The projection may already show the requested model (a switch to
-				// the value in effect, or a prompt carrying it): that IS confirmation.
+				// An ACK is not fresh projection evidence: during a reversal the
+				// pre-tap value can still be showing while both writes are queued.
 				const current = projectionRef.current;
-				if (current !== null && modelMatchesProjection(model, current)) {
+				if (
+					current !== null &&
+					modelMatchesProjection(model, current) &&
+					canConfirmByProjection(
+						stateRef.current.value.modelReversal,
+						false,
+						queued ? "queued" : "settled",
+						hasReversalEvidence(current, boundary, "model"),
+					)
+				) {
 					apply(forOwner, (cur) => dropModel(cur, token));
 					emit(forOwner, {
 						kind: "model",
@@ -663,7 +808,15 @@ export function useLiveSettingsSwitch(input: {
 				throw error;
 			}
 		},
-		[apply, armModelTimer, clearTimer, emit, ownsModelToken, owner],
+		[
+			apply,
+			armModelTimer,
+			captureDispatch,
+			clearTimer,
+			emit,
+			ownsModelToken,
+			owner,
+		],
 	);
 
 	const sendEffort = useCallback(
@@ -674,13 +827,21 @@ export function useLiveSettingsSwitch(input: {
 			const syncId = syncRandomUuid();
 			const base = projectionRef.current;
 			const baseEffort = base?.effort ?? "";
+			const boundary: DispatchBoundary = {};
 			apply(forOwner, (cur) => ({
 				...cur,
 				effort,
 				effortBaseValue: baseEffort,
+				effortDispatch: boundary,
 				effortToken: token,
 				effortRequestId: syncId,
 				effortPhase: "in-flight",
+				effortReversal:
+					baseEffort === effort &&
+					cur.effort !== null &&
+					(cur.effortReversal !== null || cur.effort !== effort)
+						? "await-departure"
+						: null,
 			}));
 			clearTimer("effort");
 			try {
@@ -694,12 +855,10 @@ export function useLiveSettingsSwitch(input: {
 				}
 				if (dispatch === null)
 					throw new Error("effort switch transport unavailable");
-				const ack = await dispatch({
-					op: "set_effort",
-					effort,
-					defer_ok: true,
-					request_id: requestId,
-				});
+				const ack = await dispatch(
+					{ op: "set_effort", effort, defer_ok: true, request_id: requestId },
+					{ beforeDispatch: () => captureDispatch(boundary) },
+				);
 				if (!ownsEffortToken(forOwner, token)) return;
 				const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
 				const outcome = matchingResult(
@@ -751,7 +910,15 @@ export function useLiveSettingsSwitch(input: {
 				throw error;
 			}
 		},
-		[apply, armEffortTimer, clearTimer, emit, ownsEffortToken, owner],
+		[
+			apply,
+			armEffortTimer,
+			captureDispatch,
+			clearTimer,
+			emit,
+			ownsEffortToken,
+			owner,
+		],
 	);
 
 	return {

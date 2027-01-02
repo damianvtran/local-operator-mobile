@@ -431,11 +431,11 @@ export function useStoredModel(input: {
 		 * (`enqueueSessionCommand`), so a pick made after Send dispatches only
 		 * once the prompt/steer reply has settled and the two can never
 		 * interleave on the runtime. */
-		dispatch: (body) => {
+		dispatch: (body, options) => {
 			const endpoints = assertOwner();
 			return enqueueSessionCommand(sessionId, () => {
 				assertOwner();
-				return endpoints.command(sessionId, body as CommandBody);
+				return endpoints.command(sessionId, body as CommandBody, options);
 			});
 		},
 		onOutcome: (outcome) => {

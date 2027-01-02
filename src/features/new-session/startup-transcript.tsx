@@ -208,13 +208,14 @@ export function StartupTranscript({
 }) {
 	const focused = useIsFocused();
 	const runtime = useSessionRuntime(sessionId, focused);
-	/* Stable identity for the settings-relevant projection primitives: a streamed
-	 * token makes a fresh `projection` object whose fields are unchanged, and Home
-	 * must not re-render per token. */
+	/* Streamed ticks don't re-render Home. Track their latest clock separately
+	 * for legacy confirmation, which can get a newer A without ever observing B.
+	 * Once the settings change, the old value retains its own last clock. */
 	const settingsProjection = useRef<{
 		key: string;
+		clock: { version: number | undefined };
 		value: LiveSettingsProjection | null;
-	}>({ key: "unset", value: null });
+	}>({ key: "unset", clock: { version: undefined }, value: null });
 	{
 		const p = runtime.projection;
 		const key =
@@ -226,14 +227,21 @@ export function StartupTranscript({
 						p.effort,
 						p.settings_results ?? null,
 					]);
-		if (key !== settingsProjection.current.key)
+		if (key === settingsProjection.current.key) {
+			settingsProjection.current.clock.version = p?.version;
+		} else {
+			const clock = { version: p?.version };
 			settingsProjection.current = {
 				key,
+				clock,
 				value:
 					p === null
 						? null
 						: {
 								// Tolerate a partial runtime fixture: the lane reads these as strings.
+								get version() {
+									return clock.version;
+								},
 								model_selector: p.model_selector ?? "",
 								model_label: p.model_label ?? "",
 								effort: p.effort ?? "",
@@ -242,6 +250,7 @@ export function StartupTranscript({
 									: {}),
 							},
 			};
+		}
 	}
 	const reportedSettings = settingsProjection.current.value;
 	useEffect(() => {

@@ -10,6 +10,7 @@ import {
 	reduceHomeSessionHeaderFacts,
 } from "@/features/home/home-session-header";
 import { installDomShim } from "@/testing/dom-shim";
+import type { StartupSettingsProjectionUpdate } from "./startup-transcript";
 
 type RuntimeSeed = {
 	conversationName?: string;
@@ -25,6 +26,7 @@ type RuntimeSeed = {
 	entries?: readonly unknown[];
 	activityStartedS?: number;
 	tokenCount?: number;
+	settings?: { version: number; model_selector: string };
 };
 
 const runtimeBus = vi.hoisted(() => ({
@@ -62,6 +64,7 @@ const buildRuntimeSnapshot = (seed: RuntimeSeed): Record<string, unknown> => ({
 					activity_started_s: seed.activityStartedS ?? 100,
 					total_tokens: seed.tokenCount ?? 10,
 					transcript: [],
+					...seed.settings,
 				},
 	entries: seed.entries ?? [],
 	streaming: seed.streaming ?? false,
@@ -202,6 +205,37 @@ const setSeed = async (next: RuntimeSeed) => {
 };
 
 const noop = () => {};
+
+it("keeps the adopted settings projection clock current without reporting token ticks to Home", async () => {
+	const updates: StartupSettingsProjectionUpdate[] = [];
+	await setSeed({
+		conversationName: "Adopted chat",
+		settings: { version: 1, model_selector: "test/one" },
+	});
+	await act(async () =>
+		root?.render(
+			<StartupTranscript
+				sessionId="session-1"
+				headerComputerId="computer-1"
+				onStreaming={noop}
+				onSettingsProjection={(update) => updates.push(update)}
+			/>,
+		),
+	);
+	const initial = updates[0]?.projection;
+	expect(initial?.version).toBe(1);
+	// A version-only frame may be Core's coalesced final A or a token tick.
+	await setSeed({ settings: { version: 3, model_selector: "test/one" } });
+	expect(updates).toHaveLength(1);
+	expect(initial?.version).toBe(3);
+	await setSeed({ settings: { version: 4, model_selector: "test/two" } });
+	expect(updates).toHaveLength(2);
+	expect(updates[1]?.projection).toMatchObject({
+		version: 4,
+		model_selector: "test/two",
+	});
+	expect(initial?.version).toBe(3);
+});
 
 describe("StartupTranscript header facts reporting", () => {
 	it("uses ONE runtime subscription and reports ONLY primitive facts on name changes", async () => {
