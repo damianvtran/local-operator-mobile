@@ -3,10 +3,12 @@
 # Xcode must link __TEXT,__entitlements; post-build signature entitlements
 # are not a substitute and can prevent the simulator app from launching.
 set -euo pipefail
-[[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == macOS ]]
-[[ ${GITHUB_REF:-} == refs/heads/qa/chat-motion-2644 ]]
-[[ $(git rev-parse HEAD) == 72451d487eb4419544fa460ece8846f950e2ee94 ]]
-[[ -z $(git status --porcelain) && $(cat release/build-number.txt) == 2644 ]]
+# macOS Bash 3.2 does not apply errexit to standalone [[ ... ]] commands.
+[[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == macOS ]] || exit 1
+[[ ${GITHUB_REF:-} == refs/heads/qa/chat-motion-2644 ]] || exit 1
+[[ $(git rev-parse HEAD) == 72451d487eb4419544fa460ece8846f950e2ee94 ]] || exit 1
+status=$(git status --porcelain) || exit 1
+[[ -z $status && $(cat release/build-number.txt) == 2644 ]] || exit 1
 # Match the reference main simulator, not a signed tag / distribution build.
 export LOCAL_OPERATOR_MOBILE_VERSION=0.0.0 LOCAL_OPERATOR_MOBILE_VERSION_CODE=2644
 xcodebuild -version
@@ -18,7 +20,7 @@ node scripts/ci/ios-simulator.ts --prefer 'iPhone 17' > "$RUNNER_TEMP/qa-device.
 workspace=$(sed -n 's/^workspace=//p' "$RUNNER_TEMP/qa-project.txt")
 scheme=$(sed -n 's/^scheme=//p' "$RUNNER_TEMP/qa-project.txt")
 selected=$(sed -n 's/^udid=//p' "$RUNNER_TEMP/qa-device.txt")
-[[ -d $workspace && $scheme == LocalOperator && $selected =~ ^[0-9A-Fa-f-]{36}$ ]]
+[[ -d $workspace && $scheme == LocalOperator && $selected =~ ^[0-9A-Fa-f-]{36}$ ]] || exit 1
 real_hermesc=$(node -e '
   try {
     const path = require("path");
@@ -28,7 +30,7 @@ real_hermesc=$(node -e '
   } catch {}
 ')
 if [[ ! -x $real_hermesc ]]; then real_hermesc="$PWD/ios/Pods/hermes-engine/destroot/bin/hermesc"; fi
-[[ -x $real_hermesc ]]
+[[ -x $real_hermesc ]] || exit 1
 {
   echo '#!/bin/bash'
   echo 'set -euo pipefail'
@@ -54,7 +56,7 @@ xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
 # No account, profile or entitlement values in evidence. ONLY_ACTIVE_ARCH on the
 # arm64 hosted runner produces a thin executable; segedit requires one slice.
 app="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphonesimulator/LocalOperator.app"
-[[ $(lipo -archs "$app/LocalOperator") == arm64 && ! -e "$app/embedded.mobileprovision" ]]
+[[ $(lipo -archs "$app/LocalOperator") == arm64 && ! -e "$app/embedded.mobileprovision" ]] || exit 1
 codesign --verify "$app"
 codesign -dv "$app" 2>&1 | grep -x 'Signature=adhoc'
 segedit "$app/LocalOperator" -extract __TEXT __entitlements "$RUNNER_TEMP/qa-linked.plist"
