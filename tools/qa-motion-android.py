@@ -8,7 +8,7 @@ import signal
 import statistics
 import subprocess as sp
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -113,7 +113,12 @@ def foreground(pid, expected=True):
                if s.strip().startswith(('ResumedActivity:', 'topResumedActivity='))]
     check(resumed and any(APP + '/' in s for s in resumed) == expected,
           'Unexpected resumed activity')
-    event('lifecycle', foreground=expected, pid=pid)
+    # Publish the OS-reported activity state, not the raw task/intent dump.
+    # A stopped activity need not be a frozen process.
+    states = [m[1] for entry in re.split(r'\* Hist #\d+:', state)[1:]
+              if APP + '/' in entry.split('\n', 1)[0]
+              and (m := re.search(r'\bstate=([A-Z_]+)\b', entry))]
+    event('lifecycle', foreground=expected, pid=pid, activity_states=states)
 
 
 @contextmanager
@@ -129,15 +134,20 @@ def recording(name):
         try:
             yield
         finally:
-            check(recorder.poll() is None, 'screenrecord stopped before end of clip')
-            shell('kill', '-INT', pid)
-            check(recorder.wait() == 0, 'screenrecord failed')
+            # Android finalizes at its time limit too. Pull BEFORE judging the
+            # exit so a truncated interval remains available for diagnosis.
+            early = recorder.poll() is not None
+            stop = None if early else sp.run(['adb', 'shell', 'kill', '-INT', str(pid)]).returncode
+            code = recorder.wait()
             clip = OUT / f'{name}.mp4'
-            sp.run(['adb', 'pull', path, str(clip)], check=True)
+            pull = sp.run(['adb', 'pull', path, str(clip)]).returncode
+            event(name + '-recorder', early=early, stop=stop, exit=code, pull=pull)
+            check(pull == 0, 'Recording pull failed')
             video = clip.read_bytes()
             check(video[4:8] == b'ftyp' and b'mdat' in video and b'moov' in video,
                   'Native recording incomplete')
             event(name + '-saved', bytes=len(video))
+            check(not early and stop == 0 and code == 0, 'Recorder did not cover the full interval')
     finally:
         if recorder.poll() is None:
             os.killpg(recorder.pid, signal.SIGTERM)
@@ -166,32 +176,40 @@ def cadence(report):
                 max_interval_ms=max(gaps, default=None))
 
 
+def shot(name):
+    png = sp.check_output(['adb', 'exec-out', 'screencap', '-p'])
+    check(png.startswith(b'\x89PNG') and b'IEND' in png, 'Incomplete screenshot')
+    (OUT / f'{name}.png').write_bytes(png)
+    return tuple(int.from_bytes(png[i:i + 4], 'big') for i in (16, 20))
+
+
 def sample(name, pid, enabled=True, visible=True):
     # No encoder or input driver running in these comparable windows. The
     # PNG pair brackets top; the last four 1 s deltas exclude its first read.
     foreground(pid, visible)
     check(float(shell('settings', 'get', 'global', SCALE)) == int(enabled), 'Motion changed')
-    def shot(suffix):
-        png = sp.check_output(['adb', 'exec-out', 'screencap', '-p'])
-        check(png.startswith(b'\x89PNG') and b'IEND' in png, 'Incomplete screenshot')
-        (OUT / f'{name}-{suffix}.png').write_bytes(png)
-    shot('before')
+    shot(name + '-before')
     shell('dumpsys', 'gfxinfo', APP, 'reset')
     start = time.monotonic()
     top = shell('top', '-b', '-n', 5, '-d', 1, '-p', pid)
     elapsed = time.monotonic() - start
+    (OUT / f'{name}-top.txt').write_text(top + '\n')
     gfx = shell('dumpsys', 'gfxinfo', APP, 'framestats')
-    shot('after')
+    (OUT / f'{name}-gfxinfo.txt').write_text(gfx + '\n')
+    shot(name + '-after')
     mem = shell('dumpsys', 'meminfo', pid)
-    for key, text in [('top', top), ('meminfo', mem), ('gfxinfo', gfx)]:
-        (OUT / f'{name}-{key}.txt').write_text(text + '\n')
+    (OUT / f'{name}-meminfo.txt').write_text(mem + '\n')
     check(re.search(rf'\b{pid}\b', top) and 'TOTAL' in mem, 'No process metrics')
     foreground(pid, visible)
     metrics = cadence(gfx)
     if metrics['rendered'] is not None:
         metrics['rendered_per_second_approx'] = metrics['rendered'] / elapsed
     pss = re.search(r'TOTAL PSS:\s*(\d+)', mem)
-    event(name, sample_seconds=elapsed, pss_kb=int(pss[1]) if pss else None, **metrics)
+    # API 36 toybox top: PID USER PR NI VIRT RES SHR S[%CPU] %MEM TIME+ ARGS.
+    cpu = [float(row[8]) for line in top.splitlines()
+           if len(row := line.split()) > 8 and row[0] == pid][1:]
+    event(name, sample_seconds=elapsed, pss_kb=int(pss[1]) if pss else None,
+          mean_cpu_percent=statistics.mean(cpu) if cpu else None, **metrics)
     return metrics
 
 
@@ -241,61 +259,115 @@ def run(port, password):
     ledger(port, False)
     pid = shell('pidof', '-s', APP)
     motion(True)
-    new = sample('new', pid)
-    with recording('first-send'):
-        # Six seconds is a quarter of the default Contours animation cycle.
+    measure(port, pid)
+
+
+def measure(port, pid):
+    failures = []
+    windows = {}
+
+    @contextmanager
+    def phase(label):
+        # Continue collecting independent evidence, but never turn a missed
+        # assertion or truncated recording into a passing run.
+        try:
+            yield
+        except Exception as exc:
+            event('failed', phase=label, error=type(exc).__name__)
+            exc.add_note(label)
+            failures.append(exc)
+
+    @contextmanager
+    def clip(name):
+        with phase(name + '-save'), ExitStack() as stack:
+            with phase(name + '-open'):
+                stack.enter_context(recording(name))
+            with phase(name + '-action'):
+                yield
+
+    def collect(name, **kwargs):
+        with phase(name + '-sample'):
+            windows[name] = sample(name, pid, **kwargs)
+
+    # Run 53219964765: the successful Maestro send flow took 204.94 s,
+    # exceeding screenrecord's 180 s limit. Keep ALL driver work outside
+    # recordings. Six seconds samples one quarter of the Contours cycle.
+    collect('new')
+    with clip('new'):
         time.sleep(6)
-        shell('dumpsys', 'gfxinfo', APP, 'reset')
-        event('first-send-start')
-        maestro('send', f'''- tapOn:
+    ready = False
+    with phase('draft'):
+        maestro('draft', f'''- tapOn:
     id: composer-input
 - inputText: {MESSAGE}
 - hideKeyboard
-- tapOn:
+- assertVisible:
     id: composer-send
     enabled: true
-- extendedWaitUntil:
+''')
+        ledger(port, False)
+        foreground(pid)
+        check(shot('draft') == (720, 1440), 'Unexpected tap geometry')
+        ready = True
+    with clip('first-send'):
+        check(ready, 'Draft not ready for Send')
+        time.sleep(3)
+        shell('dumpsys', 'gfxinfo', APP, 'reset')
+        event('first-send-start')
+        # Observed 720x1440 handset at density 320: glyph x607–632, y1287–1312
+        # in both new-chat PNGs of the same build. Tap once; never retry a write.
+        shell('input', 'tap', 620, 1300)
+        time.sleep(6)
+        gfx = shell('dumpsys', 'gfxinfo', APP, 'framestats')
+        (OUT / 'send-recorded-gfxinfo.txt').write_text(gfx + '\n')
+        event('send-recorded', **cadence(gfx))
+    collect('active')
+    with phase('send'):
+        maestro('send', f'''- extendedWaitUntil:
     visible:
       id: startup-transcript
     timeout: 15000
 - assertVisible: ".*{MESSAGE}.*"
 ''')
+    with phase('send-receipt'):
         ledger(port, True)
-        # Keep driver + recording overhead distinct from the idle measurements.
-        gfx = shell('dumpsys', 'gfxinfo', APP, 'framestats')
-        (OUT / 'send-recorded-gfxinfo.txt').write_text(gfx + '\n')
-        event('send-recorded', **cadence(gfx))
-        time.sleep(6)
-    active = sample('active', pid)
-    with recording('reduce-motion'):
+    with clip('reduce-motion'):
         time.sleep(3)
         motion(False)
         time.sleep(6)
-    reduced = sample('reduced', pid, enabled=False)
-    with recording('suspend'):
+    collect('reduced', enabled=False)
+    with phase('restore-motion'):
         motion(True)
+    with clip('suspend'):
         time.sleep(6)
         shell('input', 'keyevent', 'KEYCODE_HOME')
         time.sleep(3)
-    sample('suspended', pid, visible=False)
-    with recording('resume'):
+    collect('suspended', visible=False)
+    with clip('resume'):
+        time.sleep(3)
         component = shell('cmd', 'package', 'resolve-activity', '--brief', APP).splitlines()[-1]
         check(component.startswith(APP + '/'), 'Missing launcher activity')
         shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN', '-c',
               'android.intent.category.LAUNCHER', '-f', '0x10200000', '-n', component)
         time.sleep(6)
-    resumed = sample('resumed', pid)
-    maestro('verify-return', f'''- assertVisible:
+    collect('resumed')
+    with phase('verify-return'):
+        maestro('verify-return', f'''- assertVisible:
     id: startup-transcript
 - assertVisible: ".*{MESSAGE}.*"
 ''')
-    ledger(port, True)
-    for window in [new, active, resumed]:
-        check(window['rendered'] and window['median_interval_ms'] is not None,
-              'No measurable foreground cadence')
-    check(reduced['rendered'] is not None, 'Missing negative control frame count')
-    check(reduced['rendered_per_second_approx'] < active['rendered_per_second_approx'],
-          'Reduced motion did not lower the active chat render rate')
+    with phase('return-receipt'):
+        ledger(port, True)
+    for name in ('new', 'active', 'resumed'):
+        with phase(name + '-cadence'):
+            check(windows[name]['rendered'] and windows[name]['median_interval_ms'] is not None,
+                  'No measurable foreground cadence')
+    with phase('negative-control'):
+        check(windows['reduced']['rendered'] is not None, 'Missing negative control frame count')
+        check(windows['reduced']['rendered_per_second_approx'] < windows['active']['rendered_per_second_approx'],
+              'Reduced motion did not lower the active chat render rate')
+    if failures:
+        raise ExceptionGroup('Android motion proof incomplete', failures)
 
 
 if __name__ == '__main__':

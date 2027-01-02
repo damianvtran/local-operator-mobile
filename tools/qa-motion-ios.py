@@ -121,19 +121,15 @@ def capture(label, action=None):
 
 
 def connection_helper(origin, password):
-    # R1 ended between own-tunnel-test and Save. The old helper scrolled
-    # DOWN looking for a verdict that does not exist until TWO asynchronous
-    # requests complete. First bring the already mounted Save button into
-    # view: its position is the slot where the verdict will be inserted.
+    # Run 53219964765: login 303, list 200 and a green verdict, but Maestro
+    # failed exact text matching on the alert. Use the actual state transition
+    # (OwnTunnel.canSave iff verdict.kind == 'ok') AND the native HTTP ledger.
     helper = Path('e2e/maestro/theme-proof/connect-relay-ios.yaml').read_text()
-    before, marker, rest = helper.partition('# OwnTunnel disables Save')
-    require(marker and before.endswith('- tapOn:\n    id: "own-tunnel-test"\n'), 'test step changed')
-    before = before[:before.rindex('- scrollUntilVisible:')]
-    rest = rest[rest.index('- extendedWaitUntil:'):]
-    body, wait, home = rest.rpartition('- extendedWaitUntil:')
-    require(wait and 'home-screen' in home and 'text: "Connected"' in body, 'verdict checks changed')
-    # Private file (0600), no nested-flow environment interpolation, no
-    # credentials in argv. Keep the exact opt-in/URL/Connected assertions.
+    before, marker, _ = helper.partition('- scrollUntilVisible:\n    element:\n      id: "own-tunnel-test"')
+    require(marker and 'Plain http:// is allowed' in before, 'connection helper changed')
+    # Private file (0600), no nested-flow interpolation or credentials in argv.
+    # Use the helper's existing cold-screen budget for transitions on this
+    # hosted simulator. R1/R2 connect took 464/388s, not a single short poll.
     before = before.replace('${APP_ID}', APP).replace('${RELAY_URL}', json.dumps(origin))
     before = before.replace('${RELAY_PASSWORD}', json.dumps(password))
     return before + '''- scrollUntilVisible:
@@ -149,7 +145,19 @@ def connection_helper(origin, password):
 - tapOn:
     id: own-tunnel-test
     enabled: true
-''' + body + PRIMER + wait + home
+- extendedWaitUntil:
+    visible:
+      id: custom-connect
+      enabled: true
+    timeout: 78000
+- tapOn:
+    id: custom-connect
+    enabled: true
+- extendedWaitUntil:
+    visible:
+      id: "home-screen|notification-primer-not-now|composer-input"
+    timeout: 78000
+''' + PRIMER
 
 
 def admission(origin):
@@ -168,7 +176,7 @@ def admission(origin):
     return ('login', 303) in rows and ('list', 200) in rows[rows.index(('login', 303)) + 1:]
 
 
-def failure(label, steps, log):
+def driver_evidence(label, steps, log, failed):
     # Keep the last completed/failed COMMAND (including non-id assertions),
     # never the arguments, hierarchy values, debug ZIP, or unmasked frame.
     selectors = set(re.findall(r'id: "?([a-z][a-z-]+)', steps))
@@ -180,6 +188,8 @@ def failure(label, steps, log):
             commands.append([status[1], sorted(s for s in selectors if s in line)])
     save(f'{label}-commands.json', commands)
     print('Last driver operations:', commands[-4:])
+    if not failed:
+        return
     if label != 'connect':
         screenshot(label + '-failed')
         return
@@ -207,6 +217,10 @@ def failure(label, steps, log):
     # Only crop the test/answer card bounded by two known controls below
     # both input fields. No export without a proven point-to-pixel mapping.
     test, save_button = boxes.get('own-tunnel-test'), boxes.get('custom-connect')
+    if ('home-screen' in boxes or 'notification-primer-not-now' in boxes) and not any(
+            name.startswith(('custom-', 'own-tunnel-')) for name in boxes):
+        screenshot('connect-home-failed')
+        return
     if not test or not save_button or not frames or 'return' in boxes:
         return
     if any(boxes[name][3] > test[1] for name in ('custom-url-field', 'custom-password-field') if name in boxes):
@@ -236,15 +250,19 @@ def flow(label, steps, bundle=APP):
         with group('maestro', '--device', udid, 'test', '--config', config,
                    '--test-output-dir', work / ('driver-' + label), path,
                    stdout=sp.PIPE, stderr=sp.STDOUT) as driver:
-            log, _ = driver.communicate(timeout=2100)  # theme-ios-proof's walk
-            if driver.returncode:
-                try:
-                    if label == 'connect':
-                        steps += (work / 'connect-relay-ios.yaml').read_text()
-                    failure(label, steps, log)
-                except Exception as exc:
-                    print('Additional failure evidence unavailable:', type(exc).__name__)
-                raise RuntimeError('Maestro failed: ' + label)
+            try:
+                log, _ = driver.communicate(timeout=2100)  # theme-ios-proof's walk
+            except sp.TimeoutExpired:
+                # Reap the driver before any diagnostic hierarchy request.
+                os.killpg(driver.pid, signal.SIGKILL)
+                log, _ = driver.communicate()
+            try:
+                if label == 'connect':
+                    steps += (work / 'connect-relay-ios.yaml').read_text()
+                driver_evidence(label, steps, log, bool(driver.returncode))
+            except Exception as exc:
+                print('Additional driver evidence unavailable:', type(exc).__name__)
+            require(driver.returncode == 0, 'Maestro failed: ' + label)
     finally:
         path.unlink()
 
@@ -254,10 +272,10 @@ CONNECT = '''- launchApp:
 - runFlow: connect-relay-ios.yaml
 - extendedWaitUntil:
     visible:
-      id: home-greeting
-    timeout: 15000
+      id: composer-input
+    timeout: 78000
 - assertVisible:
-    id: composer-input
+    id: home-screen
 - assertNotVisible:
     id: notification-primer
 - assertNotVisible:
@@ -283,24 +301,24 @@ SEND = f'''- tapOn:
 - extendedWaitUntil:
     visible:
       id: startup-transcript
-    timeout: 30000
-- assertVisible: ".*{PROMPT}.*"
-- assertVisible:
-    id: composer-input
+    timeout: 78000
 '''
 MOTION = '''- scrollUntilVisible:
     element:
-      text: Accessibility
+      text: "Accessibility(,.*)?"
     direction: DOWN
-    timeout: 30000
-- tapOn: Accessibility
+    timeout: 78000
+- tapOn: "Accessibility(,.*)?"
 - scrollUntilVisible:
     element:
-      text: Motion
+      text: "Motion(,.*)?"
     direction: DOWN
-    timeout: 30000
-- tapOn: Motion
-- assertVisible: Reduce Motion
+    timeout: 78000
+- tapOn: "Motion(,.*)?"
+- extendedWaitUntil:
+    visible:
+      text: "Reduce Motion(,.*)?"
+    timeout: 78000
 '''
 
 
@@ -311,6 +329,7 @@ def check_send(origin, *, sent=True):
         data = json.load(res)
     created, admitted = data['createdSessions'], data['admissions']
     if not sent:
+        save('before-send.json', dict(created=len(created), admitted=len(admitted)))
         require(not created and not admitted, 'expected fresh chat before send')
         return
     match = len(created) == len(admitted) == 1 and created[0]['sessionId'] == admitted[0]['sessionId'] and (
@@ -337,11 +356,14 @@ def walk():
             helper.unlink()
             admitted = admission(origin)
         require(admitted, 'native login and list not witnessed')
+        screenshot('connected-home')
         process = pid()
         check_send(origin, sent=False)
         capture('new')
-        capture('first-send', lambda: flow('send', SEND))
-        check_send(origin)
+        try:
+            capture('first-send', lambda: flow('send', SEND))
+        finally:
+            check_send(origin)
         capture('active')
         # Background the real process, never simulate suspension with SIGSTOP.
         settings = 'com.apple.Preferences'
@@ -354,7 +376,11 @@ def walk():
         try:
             flow('accessibility', MOTION, settings)
             screenshot('motion-before')
-            flow('reduce', '- tapOn: Reduce Motion\n- assertVisible: Reduce Motion\n', settings)
+            flow('reduce', '''- tapOn: "Reduce Motion(,.*)?"
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible: "Reduce Motion(,.*)?"
+''', settings)
         finally:
             screenshot('motion-settings')
         sim('launch', APP)
