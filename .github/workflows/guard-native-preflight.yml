@@ -1,0 +1,66 @@
+name: Guard native preflight (host only)
+
+# This receipt is a prerequisite for a later, separately reviewed native proof.
+# Never attach this workflow to PR/push, the merge gate, nightly or shipping.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Explicit platform to preflight: ios or android'
+        type: string
+        required: true
+      native_source_sha:
+        description: 'Full pinned candidate commit SHA (not the harness SHA)'
+        type: string
+        required: true
+      native_run_id:
+        description: 'iOS only: successful push run ID'
+        type: string
+        required: false
+      native_artifact_name:
+        description: 'iOS only: simulator artifact name'
+        type: string
+        required: false
+      native_artifact_sha256:
+        description: 'iOS only: 64 lowercase hex digits from artifact metadata'
+        type: string
+        required: false
+
+# All branch/platform selections share this cheap lane. A newer pending run
+# can replace another pending run, but it must not interrupt active proof.
+concurrency:
+  group: guard-native-host-preflight-only
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Pinned provenance and synthetic Guard socket
+    runs-on: ubuntu-latest
+    # Bound checkout, Node setup, the pinned fetch, metadata and socket checks.
+    # The measured comparable budget and its margin are in docs/ci.md.
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Check preflight (no secrets, app artifact download, or native build)
+        run: |
+          set -euo pipefail
+          # Fetch only the fixed candidate object. Dispatch values are read and
+          # validated from GITHUB_EVENT_PATH inside Node, not printed by the runner.
+          git fetch --no-tags --depth=1 https://github.com/damianvtran/local-operator-mobile.git 09f56c892b605bfb872b172f991a6f0fd3115ac4 >/dev/null 2>&1 || {
+            echo 'Guard preflight: pinned candidate fetch failed' >&2
+            exit 1
+          }
+          # Bootstrap from the Git object; even the verifier must not execute
+          # before we know which committed bytes Node is loading.
+          (git --no-replace-objects cat-file blob "$GITHUB_WORKFLOW_SHA:e2e/guard-preflight/run.ts" 2>/dev/null || {
+            echo 'Guard preflight: committed bootstrap blob unavailable' >&2
+            exit 1
+          }) | node --input-type=module-typescript -
