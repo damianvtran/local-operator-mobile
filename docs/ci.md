@@ -16,7 +16,8 @@ view — what runs, what it needs, and what to do when it goes red.
 | `ios.yml` | `pull_request` (native-input filter), `workflow_call` (`full: true`), push to `main`, `workflow_dispatch` | `changes`, `ios`, `internal` (main only) | The app builds for the iOS 26 SDK with Xcode 26 on `macos-26`, **launches on a simulator and its process is still running** — `launchctl list` inside the simulator lists the app's `UIKitApplication:<bundle>` job with a pid at t+5s, t+7s and again at least 30 s after launch (the log and summary print the measured elapsed time; under load that probe can follow the t+7s one by a second) — a launchctl read that fails is shown as `unknown`, never `no`, and still fails the job — **no crash report** for its executable was written after launch (one that exists is printed — exception, termination reason, abort message, crashed thread's top frames — and fails the job; `~/Library/Logs/DiagnosticReports`, `/Library/Logs/DiagnosticReports` and the simulator's own log directory are searched, and on the hosted image the reverted-#168 negative control's report landed in the first about 199 s after the launch returned, so a dead app's run waits for it until 300 s after the launch while a live one waits not at all; a dead app with no report gets an inventory of what did land), **the app's own log, stderr and stdout carry no fatal** (`Unhandled JS Exception`, `RCTFatal`, `Terminating app due to uncaught exception`, `libc++abi: terminating`, `EXC_CRASH`, `SIGABRT`; read with a `process ==` predicate so another process cannot fail it). The t+5s frame's difference from the installed home screen is **reported, not asserted**: a dead app has measured 0.14% and 73.81% against it and a live one 73.33% and 73.52%, so it cannot judge a crash and liveness is the verdict. Red runs upload their frames and the app's stdout, stderr and log read too. Liveness is the primary signal because builds 419, 446 and 449 crashed natively at launch and passed the frame-and-JS-fatal version of this gate: their frame was the springboard, 23.05-23.06% different from the old pre-install baseline (it shows the page with the new icon), against 73.63% for a build that rendered; the abort itself reaches only the app's **stderr** (`libc++abi: terminating due to uncaught exception of type facebook::jsi::JSError: [Worklets] …`), which is why stderr is captured; `scripts/ci/ios-launch-gate.ts` does the judging. The settle delta between two captures two seconds apart is **reported, not asserted**, in pixel-channel bytes: a byte-identity gate was tried and removed because a working UI with a caret moves (measured, run 36727261140). The version in the built app's `Info.plist` is asserted against the one the ref derived, **the built `Info.plist` carries `NSLocalNetworkUsageDescription` and the ATS local-networking configuration** (`NSAllowsLocalNetworking` plus the private-range `NSExceptionDomains` — which mechanism the OS honours is Apple's ambiguity, ADR 0002 §5), and the native project re-generates identically. Content is not judged here — a wrong screen renders just as green. On per-push pull requests, `changes` runs the build only when native-affecting inputs change; pure JS/UI pushes defer to `merge-gate.yml` (`full: true`). On `main`, additionally a signed IPA and, when configured, a TestFlight upload. |
 | `e2e.yml` | `workflow_call` (from `merge-gate.yml`), push to `main`, nightly, `workflow_dispatch` | `harness`, `mock-relay-contract` on `merge-gate.yml` and `main` push; `docs-commands`, `web-audit` (one leg per `ci`-tier device), `web-audit-verdict`, `web-audit-core`, `maestro-android` nightly and on demand only (see [Frames and the device sample: nightly and on demand](#frames-and-the-device-sample-nightly-and-on-demand)) | **The harness was present and its suites ran** — the `harness` job FAILS when it is absent rather than skipping, so a green `e2e` cannot mean "the thing did not run". Then: `pnpm e2e:relay` in its own job (which prints its own assertion count — quote that line, not a number written here) and `pnpm e2e:divergences`; `pnpm e2e:typecheck` in the audit job and in `ci.yml`'s `checks` on every PR (the only typecheck `tools/**` and `e2e/**` get — `pnpm typecheck` covers the app and `scripts/**` only); the web export driven in headless Chrome into a frame per audit cell with every frame checked against the design kit's rubric, and `pnpm e2e:canary`. That audit is **two jobs, not one**: `web-audit` is a device matrix with one leg per `ci`-tier profile (each leg captures and audits only its own profile, and the flows that are not per-cell — the inbox-return proof with its base export, and the canary — run once, on the `flows` leg), and `web-audit-verdict` folds the legs into a single pass/fail, because a failed matrix child would otherwise read as cancelled rather than red. **Every command goes through the harness's own package scripts**, never a file path, so a rename inside the harness cannot silently disable this workflow. **The bounds come from measurements, not from hope**: `pnpm e2e:relay` is the harness's slowest documented command — its own note says the contract plus the canary's mutation self-test is "LOAD-DEPENDENT: 28 minutes measured on this host at load averages 32-46, ~13 minutes on a quiet one" and sizes its default bound at 45 (`--timeout 2700`), and a reviewer's attempt on this host was killed at ~14 minutes inside the mutation group at load 120-226 — so that job gets **45 minutes** and the step 25 — the job's bound covers its parts (install + the contract + the divergence check), not its largest one, and the install prints its own duration so the next person sizing this has a measurement — rather than the 15 minutes it had, which could only ever report a timeout. `pnpm e2e:docs` (every command `docs/e2e/README.md` names, the relay one included) runs only in the nightly `docs-commands` job; on a pull request it would run the relay contract a second time for no extra coverage. The relay job installs explicitly with `--frozen-lockfile`, because the implicit install pnpm 12 performs before a script (`verify-deps-before-run`) was already happening: measured, a "no install" job pulled 631 packages into a tree that had none. Maestro runs the flow set on an Android 16 emulator — nightly and on demand only, because it is the slowest job here and the harness's own note asks for it that way; it, `docs-commands`, `web-audit`/`web-audit-verdict` and `web-audit-core` are the jobs absent from a green merge-gate run (skipped by their event guard). |
 | `merge-gate.yml` | `pull_request: [labeled]` (`ready-to-merge` via `pnpm merge-gate <pr>`), `workflow_dispatch` | `ios` (`full: true`), `android` (`full: true`), `e2e`, `merge-gate` (`Merge gate (full suite)`) | The terminal pre-merge gate on `refs/pull/<n>/merge`. Calls `ios.yml` (`full: true`), `android.yml` (`full: true`), and `e2e.yml` unconditionally, and fails closed (`if: always()`) unless all three conclude `success` — never `skipped`, `failure`, or `cancelled`. |
-| `release.yml` | tag `v*` (or `workflow_dispatch` with a tag and `dry_run`) | `version`, `credentials`, `fastlane`, `gate` (= `ci.yml`), `android`, `ios`, `publish`, `testflight`, `app-store`, `summary` | The same gate a pull request runs, the platforms named by `RELEASE_PLATFORMS` (default `ios`) built and signed, validated hand-written App Store "What's New" notes (`release/app-store-notes.md` matching the tag's `X.Y.Z` and differing from the previous tag), a GitHub Release carrying their artefacts (APK/AAB and/or IPA), and the matching store flows: Play internal track from `publish` (Linux), TestFlight upload from `testflight` (`macos-26`, after the Release exists), and automated App Store review submission (`AFTER_APPROVAL`, automatic release on approval) from `app-store` (`ubuntu-latest`, waiting for Apple to mark the exact build `VALID`). `summary` reports all of them. |
+| `release.yml` | tag `v*` (or manual dispatch) | `version`, `credentials`, `fastlane`, `gate` (= `ci.yml`), `ios`, `publish`, `testflight`, `app-store`, `summary` | Validated notes, GitHub Release with signed IPA, TestFlight and automatic App Review submission (`AFTER_APPROVAL`). |
+| `android-play-release.yml` | completed `Release` tag push, or protected-main dispatch | `inspect`, `candidate`, `publish` | Verified matching Release, signed APK and AAB, keyless Play production submission and readback. See [Android Play production](#android-play-production). |
 | `app-store-submit.yml` | `workflow_dispatch` on `main` only | `submit` | Standalone verify-only (`submit: false`, default) or submit/retry (`submit: true`) path for an already-tagged iOS build in App Store Connect without rebuilding the IPA or recreating the GitHub Release. Reads the build number from `refs/tags/<tag>:release/build-number.txt` and validates `release/app-store-notes.md` on `main`. Supports optional `release_type` (`AFTER_APPROVAL` / `MANUAL`), `phased_release`, and explicit `cancel_active_review` (default `false`). |
 
 Native jobs are **skipped, not failed**, on a per-push pull request that touches
@@ -107,7 +108,9 @@ by a newer run in the same lane.
 The two `account-routing-*` lanes deliberately keep their own pre-existing key so
 their artefacts and baselines stay comparable, and `release.yml` keeps
 `workflow`+`ref` because its two triggers meet only on a tag, where both are the
-same release of the same artefacts.
+same release of the same artefacts. The Play publisher instead queues both
+triggers together (`queue: max`): running two edits for one account and package
+would invalidate the first. Standalone candidate builds never share its lock.
 
 ## Corrected U-08 fragment verification (remote CI only)
 
@@ -381,18 +384,17 @@ only dependency mechanism.
 
 ## Secrets
 
-**Names only. No value is ever committed, printed or logged.** Set them as
-**environment secrets** on the `release` environment (Settings → Environments →
-release → Environment secrets) — see "Where they live, and why" below.
+**Names only. No value is ever committed, printed or logged.** Put Apple
+secrets in `release`, Android production signing and FCM secrets **only** in
+`android-play-release`. Do not duplicate them in repository secrets or `release`.
 
 | Secret | Used by | What it is |
 |---|---|---|
-| `ANDROID_KEYSTORE_BASE64` | `android.yml` `internal`, `release.yml` | The **upload key** keystore, base64-encoded — Play App Signing holds the app signing key, so this is not the key a **Play-installed** device verifies. It is the key **sideloaded** installs verify: the same keystore signs the GitHub Releases APK (`docs/publishing/other-channels.md` § 8). Decoded to a temp path at build time and removed afterwards. |
+| `ANDROID_KEYSTORE_BASE64` | `android-play-candidate.yml` | The **upload key** keystore, base64-encoded — Play App Signing holds the app signing key, so this is not the key a **Play-installed** device verifies. It is the key **sideloaded** installs verify: the same keystore signs the GitHub Releases APK (`docs/publishing/other-channels.md` § 8). Decoded to a temp path at build time and removed afterwards. |
 | `ANDROID_KEYSTORE_PASSWORD` | same | Keystore password. Passed to Gradle **in the environment**, never as `-P`: a Gradle property lands in `ps` and in the log. |
 | `ANDROID_KEY_ALIAS` | same | Key alias. |
 | `ANDROID_KEY_PASSWORD` | same | Key password. |
-| `PLAY_SERVICE_ACCOUNT_JSON_BASE64` | `android.yml` `internal`, `release.yml` | Google Play service-account JSON, base64. Decoded to `SUPPLY_JSON_KEY`. |
-| `GOOGLE_SERVICES_JSON_BASE64` | `android.yml` `internal`, `release.yml` — **optional** | The Firebase `google-services.json` for the Android app, base64 (`base64 < google-services.json \| tr -d '\n'`). FCM only — no other Firebase product (2026-10-29 decision). `scripts/ci/google-services.ts` writes it under `$RUNNER_TEMP` and exports `GOOGLE_SERVICES_JSON_PATH` for `app.config.ts`. **Absent → a `::notice::` and a build with Android push off; present but for another package or not JSON → the job fails.** `check-secrets.ts --optional` reports it and never fails on it. Not a secret in Google's model; kept out of git to match `.gitignore`. |
+| `GOOGLE_SERVICES_JSON_BASE64` | `android-play-candidate.yml` — **required** | Firebase `google-services.json` for `com.localoperator.mobile`, base64. `scripts/ci/google-services.ts` checks the package and writes a temporary file. |
 | `APPLE_TEAM_ID` | `ios.yml` `internal`, `release.yml` | Apple team id. Feeds `ios.appleTeamId` through the app config and the export options. |
 | `APPLE_ASC_KEY_ID` | same | App Store Connect API key id. |
 | `APPLE_ASC_ISSUER_ID` | same | App Store Connect issuer id. |
@@ -400,52 +402,19 @@ release → Environment secrets) — see "Where they live, and why" below.
 | `APPLE_DIST_CERT_P12_BASE64` | shared `ios-signed-ipa` action | Existing Apple Distribution certificate **and private key**, base64 .p12; imported into an ephemeral keychain. |
 | `APPLE_DIST_CERT_PASSWORD` | same | Password for the .p12. No value is printed. |
 
-The Android rows and the Apple rows are independent: a release needs only the rows
-of the platforms it releases (see "Which platforms a tag releases" below).
-
 ### Which platforms a tag releases: `RELEASE_PLATFORMS`
 
-A tag releases the platforms named by the repository **variable**
-`RELEASE_PLATFORMS` (Settings → Secrets and variables → Actions → **Variables**, not
-Secrets — it is a switch, not a credential): a comma-separated list of `ios` and/or
-`android`. Case and spaces do not matter (`iOS, Android` is fine).
-
-- **Unset or blank means `ios`.** This is a deliberate default, not an accident of
-  which secrets exist: Apple goes first and Google Play is parked, so a tag must
-  not fail on Play credentials nobody has yet. The run summary says when the value
-  came from the default.
-- **An unknown name fails the run** (`windows`, or the typo `andriod`) rather than
-  being ignored — a release does not guess which platform was meant.
-- **Enabled means required.** `release.yml`'s `credentials` job checks each enabled
-  platform's secrets in its own step, so a missing Apple variable and a missing Play
-  variable never appear in the same list. An enabled platform with a missing
-  credential still **fails** the release; a platform that is not enabled is not
-  checked, built, uploaded or attached.
-- **Re-enabling Android** takes two things together: set
-  `RELEASE_PLATFORMS=ios,android` **and** add the five Android secrets
-  (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-  `ANDROID_KEY_PASSWORD`, `PLAY_SERVICE_ACCOUNT_JSON_BASE64`). Setting only the
-  variable is not a way to ship half a release: the gate fails on the missing
-  secrets. Adding only the secrets changes nothing — the variable decides.
-
-Optional, referenced by the ADR and not needed by anything here today:
-`EXPO_TOKEN` (EAS escape hatch) and `MAESTRO_CLOUD_API_KEY` (parallel device
-runs).
+Leave this repository variable unset, blank or `ios`. It applies only to
+`release.yml`. The old tag-based Android/internal-track selector now fails
+closed. Android production is automatic in its **own** protected-main workflow,
+not enabled by a variable or the presence of a signing key.
 
 ### Where they live, and why
 
-**Put them in the `release` environment, and configure that environment with two
-deployment rules: a BRANCH rule `main` and a TAG rule `v*`.** Both halves matter:
+**Apple only:** configure `release` with a BRANCH rule `main` and a TAG rule
+`v*` for `release.yml`, `ios.yml` and `app-store-submit.yml`. Android production
+uses **only** a branch rule in a different environment; see the runbook below.
 
-- The tag rule is what lets the `environment: release` jobs in `release.yml`
-  (`credentials`, `android`, `ios`, `publish`, `testflight`, `app-store`) run on
-  `refs/tags/v*`.
-- Every job that reads a credential declares `environment: release`: the two
-  signing jobs in `android.yml`/`ios.yml` (which run only on a push to `main`, so
-  the branch rule covers them), the `credentials` gate beside each of them,
-  `app-store-submit.yml`'s `submit` job (`main` dispatch only), and
-  `release.yml`'s `credentials`, `android`, `ios`, `publish`, `testflight` and
-  `app-store` jobs (tag refs, so the tag rule covers them).
 - **Environment** secrets are the point of the exercise: only a job that declares
   the environment can read them, so the deployment rules are what keep signing
   material out of a pull request that edits a workflow to drop an `if:`. Keeping
@@ -468,7 +437,7 @@ answers). A review-free environment with the same two deployment rules keeps the
 protection against a feature branch reaching the secrets without the second
 prompt, and is the configuration this pipeline expects.
 
-**STATE (2026-12-06): Apple App Store is live (`v0.1.5` approved, `Ready for Distribution`) and tagged releases submit automatically for App Review.** Six Apple signing/API environment secrets are configured in `release` (whose deployment rules allow **branch** `main` and **tag** `v*`, never PR branches; the CI Team API key carries `Admin` access, sufficient for both TestFlight upload and `reviewSubmissions`). Keep that policy. `RELEASE_PLATFORMS=ios` leaves Google Play parked. The shared signing action consumes the six Apple names above; Android adds its five names only when enabled. `IOS_PROFILE_NAME` optionally selects the existing App Store profile (default `Local Operator iOS App Store`). `IOS_INTERNAL_UPLOAD` is **unset by default**: a merge alone does not sign/upload, and `ios.yml` internal builds never submit to the App Store. Main-only dispatch can request `signed_export_only=true` or explicitly `testflight_upload=true`; export-only always wins if both are set. See the [submission runbook](publishing/submission-runbook.md) for details.
+**STATE (2026-12-06): Apple App Store is live (`v0.1.5` approved, `Ready for Distribution`) and tagged releases submit automatically for App Review.** Six Apple signing/API environment secrets are configured in `release` (whose deployment rules allow **branch** `main` and **tag** `v*`, never PR branches; the CI Team API key carries `Admin` access, sufficient for both TestFlight upload and `reviewSubmissions`). Keep that policy. Android production does not use this environment. `IOS_PROFILE_NAME` optionally selects the existing App Store profile (default `Local Operator iOS App Store`). `IOS_INTERNAL_UPLOAD` is **unset by default**: a merge alone does not sign/upload, and `ios.yml` internal builds never submit to the App Store. Main-only dispatch can request `signed_export_only=true` or explicitly `testflight_upload=true`; export-only always wins if both are set. See the [submission runbook](publishing/submission-runbook.md) for details.
 
 ### What a missing credential means, per platform
 
@@ -484,12 +453,9 @@ One policy, both platforms, decided by a `credentials` job in each workflow:
   skip both credential/signing jobs. Explicit main-only signing checks all six
   Apple names and **fails** on missing material; it cannot report a successful
   signed validation when no identity was available.
-- **A tagged release FAILS rather than skipping** a platform it was asked to
-  release: `release.yml`'s credential check runs first and names every missing
-  variable of each platform in `RELEASE_PLATFORMS`, so the release path is a hard
-  failure and the pull-request/main paths are a visible skip. A platform that
-  `RELEASE_PLATFORMS` does not name (the default is `ios`) is not checked at all —
-  that is a decision recorded in a variable, not a skip caused by an absent secret.
+- Tagged builds fail on missing Apple credentials; the Android production
+  workflow independently requires WIF, signing material and FCM. Never put
+  a production key into the optional legacy `android.yml` internal lane.
 
 Why a skip rather than a hard failure on `main`: an internal build without signing
 material is impossible, and reding `main` on every push until someone configures a
@@ -504,8 +470,8 @@ it easy to read a green tick as more than it is. The table at the top of this
 document is the per-job answer; these are the limits of it.
 
 - `checks` green says nothing about a native build.
-- The Android debug APK is **debug-signed by design** — the release certificate is
-  checked only in the `internal` job, on a push to `main`.
+- The Android debug APK is **debug-signed by design**. Production checks both
+  signatures against the upload certificate in `android-play-candidate.yml`.
 - The iOS frame proves the app painted something and did not throw — not that the
   screen is right, and not that it is still. The settle delta is a reported
   number; pixel-level judgement is the audit harness's job.
@@ -768,7 +734,7 @@ Releases are **combined releases** cut from `main` after a window's PRs have mer
      `node scripts/ci/version.ts --ref-type tag --ref-name vX.Y.Z`. Raise the
      integer when below the floor, leaving a margin of ~10 so the prep commit
      itself stays above the floor.
-   - **`release/app-store-notes.md`** (required for iOS releases): copy
+   - **`release/app-store-notes.md`** (shared by Apple and Play): copy
      [`.github/APP_STORE_NOTES_TEMPLATE.md`](../.github/APP_STORE_NOTES_TEMPLATE.md),
      delete the HTML guidance comment, set `version: X.Y.Z`, and write
      **hand-written, simplified, user-facing plain text** summarizing the key
@@ -811,12 +777,9 @@ Releases are **combined releases** cut from `main` after a window's PRs have mer
       Markdown/commit jargon).
    3. `fastlane` verifies the pinned `fastlane` bundle loads on both Linux and
       macOS.
-   4. `gate` runs `ci.yml`, then `ios` (`macos-26`) and/or `android` (`ubuntu-latest`)
-      build and sign the artefacts.
-   5. `publish` (`ubuntu-latest`) creates the GitHub Release (prepending the
-      curated `## What's New` summary above the conventional-commit breakdown,
-      with the signed IPA/APK/AAB attached) and uploads the Android AAB to Play
-      when enabled.
+   4. `gate` runs `ci.yml` alongside `ios` (`macos-26`), which signs the IPA.
+   5. `publish` (`ubuntu-latest`) creates the GitHub Release with that IPA and
+      the curated `## What's New` summary above the commit breakdown.
    6. `testflight` (`macos-26`) uploads the signed IPA to TestFlight (`bundle exec
       fastlane ios testflight`).
    7. `app-store` (`ubuntu-latest`, **zero extra macOS minutes**) runs
@@ -830,8 +793,8 @@ Releases are **combined releases** cut from `main` after a window's PRs have mer
       creating blank localizations or overwriting static listing copy,
       screenshots, `contentRightsDeclaration`, or stored App Review sign-in
       credentials), and submits via the `reviewSubmissions` API.
-   8. `summary` records the outcome of the GitHub Release, Play, TestFlight, and
-      App Store submission jobs.
+   8. `summary` reports GitHub and Apple outcomes. On tag pushes, also watch
+      [Android Play production](#android-play-production) after this run completes.
 
    A failure in `app-store` (for example, an earlier version still `WAITING_FOR_REVIEW`,
    a processing wait over 40 min, or a new App Store Connect compliance prompt)
@@ -892,7 +855,7 @@ and the transporter wrapper then does `FileUtils.cd(Helper.itms_path)`
 fastlane ships no Linux uploader by design
 ([fastlane#14256](https://github.com/fastlane/fastlane/issues/14256)), so no
 dependency or image change fixes it; the upload runs where the IPA was built.
-The Play upload stays on Linux, which `supply` supports. `testflight`'s `if:`
+The independent Play workflow uses Linux. `testflight`'s `if:`
 guard also uses `always()` with explicit `!cancelled()`, `!failure()`, direct
 `needs.*.result == 'success'` checks, `inputs.dry_run != true`, and `'ios'` in
 `platforms`: omitting `always()` made GitHub Actions' implicit transitive
@@ -934,17 +897,76 @@ and a previous AAB re-promoted in the Play Console; TestFlight builds cannot be
 deleted but can be expired. Over-the-air JavaScript rollback does not exist yet:
 OTA is designed in and switched off for v1 (ADR 0004).
 
-### First Google Play candidate (build only)
+### Android Play production
 
-Play requires the first AAB to be uploaded manually before its publishing API
-can be used. The **Android Play candidate (build only)** workflow does not use
-`PLAY_SERVICE_ACCOUNT_JSON_BASE64` or `RELEASE_PLATFORMS`, create a GitHub
-Release, or contact a store. It does not change tag or internal releases.
+After a stable tag push, watch **Android Play release** as well as **Release**.
+`workflow_run` executes on protected `main`, not on the tag. It accepts only
+this repository's completed `release.yml` tag push with a green `Full gate / CI Gate`
+and `GitHub Release, then the stores` job, a published non-prerelease GitHub
+Release with its IPA and the same peeled tag commit on the first-parent history
+of `main`. TestFlight or App Review failure **after** publication does not
+block Android. A release dry run or manual Apple dispatch never starts Play.
 
-- Dispatch only from protected `main`, using the **next approved stable release
-  tag** (`vX.Y.Z`) while its commit is still the tip of `main`. The first signed
-  candidate is the repaired launch candidate tagged after this workflow lands;
-  `v0.1.12` cannot be used after merging it. Supply the full lowercase **commit**
+Keep `main` at the tagged commit until submission. The workflow signs **only**
+the current canonical tip, not an older tag or a PR commit. It calls the
+[build-only workflow](#android-play-candidate-build-only) without store or
+write permissions. The publisher downloads only that run's immutable artifact
+ID, checks both hashes against independent build outputs, attaches
+`local-operator-X.Y.Z.apk` and `.aab` without replacement and verifies the
+GitHub asset digests. Never move a tag or upload a locally rebuilt substitute.
+
+**Setup.** Keep the branch-only environment and upload key below. Set
+`ANDROID_PLAY_WORKLOAD_IDENTITY_PROVIDER` (full provider resource name) and
+`ANDROID_PLAY_SERVICE_ACCOUNT` (service account email) as **environment
+variables**. Enable the Android Publisher and IAM Credentials APIs. Restrict
+GitHub OIDC federation to this repository and owner's numeric IDs, protected
+`refs/heads/main`, `android-play-release`, the exact workflow ref
+`damianvtran/local-operator-mobile/.github/workflows/android-play-release.yml@refs/heads/main`
+and `workflow_run` or `workflow_dispatch` only. Restrict any reusable workflow
+claim to that same ref. Grant only that principal `roles/iam.workloadIdentityUser`
+on the dedicated account. Grant that account app-specific read and production
+release access for `com.localoperator.mobile` in Play Console. No account key
+or JSON credential: CI requests a short-lived `androidpublisher` access token.
+The production track must already exist (initial Play upload is manual).
+
+**Submission.** The Play API returns active version codes and lifecycle states
+via [releases.list](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases/list).
+A matching submission is reported without opening an edit or changing assets,
+even for a manual release with only a public APK. For a new release, CI requires
+one older, completed rollout. It checks the upload hash and versionCode, requests
+`completed` on `production` with existing lower fallback codes retained, and uses
+the validated English notes (`en-US`; summary only when the body exceeds Play's
+500-character limit). It validates, rechecks live pins and commits once with
+`changesInReviewBehavior=ERROR_IF_IN_REVIEW`, then checks production again.
+A submission is **not** proof of availability. Google review and managed publishing
+still apply. An unexpected draft, partial rollout, changed state, newer build,
+missing confirmation or concurrent review is a stop, not permission to replace it.
+
+**Recovery.** Use the numeric *Release* tag-push run ID, not an Android run ID.
+For example, this checks the manual `v0.3.20` release (2644) without an edit:
+
+```sh
+gh workflow run android-play-release.yml --ref main -f release_run_id=53212906989 -f operation=verify
+```
+
+`verify` is the default and makes only GET requests to GitHub and Play. It can
+check a tag after `main` advances. If a commit outcome is uncertain, verify and
+inspect Play Console before any retry. Do not start another upload while an
+edit, review or rollout is unsettled. If the exact build is already submitted,
+stop. For an unsubmitted release with no conflict, use **Re-run failed jobs** on
+the Android run to reuse the original signed artifact (30 days), not a fresh
+build that might differ. Before a build or asset upload, a fresh dispatch with
+`-f operation=retry -f release_run_id=RUN_ID` also works while the tag is still
+the protected tip. If pins or hashes differ, use a new approved version and
+higher build number. Do not delete assets, demote production or cancel review.
+
+### Android Play candidate (build only)
+
+`android-play-candidate.yml` is the shared production build. A standalone
+dispatch for QA does **not** create a Release or contact a store.
+
+- Dispatch only from protected `main`, using an approved stable tag (`vX.Y.Z`)
+  while its commit is still the tip. Supply the full lowercase **commit**
   SHA, not an annotated tag's object SHA. The peeled tag, `expected_sha`, the
   dispatch SHA and the workflow SHA must all match the canonical `main` tip.
   The build checks out that SHA and repeats the check before running checkout
@@ -1023,7 +1045,7 @@ still fails.
 
 | Runner | Used for | Notes |
 |---|---|---|
-| `ubuntu-latest` (24.04 when this table was written; 26.04 by 2026-11) | `checks`, the Android build, `publish` (GitHub Release and Play upload) | Ships the Android SDK, Java 17/21/25 and Google Chrome. Timeouts are set on every job. |
+| `ubuntu-latest` (24.04 when this table was written; 26.04 by 2026-11) | `checks`, the Android build, GitHub Release and Play workflows | Ships the Android SDK, Java 17/21/25 and Google Chrome. Timeouts are set on every job. |
 | `macos-26` | the iOS build, the TestFlight upload (`release.yml` `testflight`), the design-kit asset gates | Ships Xcode 26.x (which is what Apple requires for uploads) and CocoaPods 1.17.0. The simulator is named in `env` in `ios.yml` and resolved by `scripts/ci/ios-simulator.ts`, which prints what it chose. |
 
 `fastlane` is NOT taken from the runner image. It used to be, until

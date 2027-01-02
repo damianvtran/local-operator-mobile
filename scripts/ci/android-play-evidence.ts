@@ -216,6 +216,20 @@ function verify(): void {
 	mkdirSync(stage);
 	copyFileSync(AAB, join(stage, "app-release.aab"));
 	copyFileSync(APK, join(stage, "app-release.apk"));
+	// Pass digests through job outputs, not the archive they authenticate.
+	const hashes = execFileSync(
+		"sha256sum",
+		["app-release.aab", "app-release.apk"],
+		{ cwd: stage, encoding: "utf8" },
+	).trim();
+	for (const line of hashes.split("\n")) {
+		const [digest, file] = line.split("  ");
+		writeFileSync(
+			env("GITHUB_OUTPUT"),
+			`${file?.split(".").pop()}=${digest}\n`,
+			{ flag: "a" },
+		);
+	}
 	const summary = `## Android Play candidate (build only)
 
 - Source: \`${env("TAG")}\` at \`${env("SOURCE_SHA")}\`, verified on dispatched main \`${env("GITHUB_SHA")}\`
@@ -226,7 +240,7 @@ function verify(): void {
 - No GitHub Release or store upload performed. Play-generated APKs and runtime still need QA.
 
 \`\`\`text
-${execFileSync("sha256sum", ["app-release.aab", "app-release.apk"], { cwd: stage, encoding: "utf8" }).trim()}
+${hashes}
 \`\`\`
 `;
 	writeFileSync(join(stage, "verification.md"), summary);

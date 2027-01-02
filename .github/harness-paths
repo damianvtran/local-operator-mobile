@@ -33,6 +33,11 @@
 # The release pipeline itself.
 ship: .github/workflows/release.yml
 ship: .github/workflows/app-store-submit.yml
+ship: .github/workflows/android-play-release.yml
+ship: .github/workflows/android-play-candidate.yml
+ship: scripts/ci/android-play-*
+ship: scripts/ci/AndroidPlayAabSigner.java
+ship: scripts/ci/google-services.ts
 ship: .github/APP_STORE_NOTES_TEMPLATE.md
 # The PR gate release.yml calls as a required job (release.yml:218,
 # `uses: ./.github/workflows/ci.yml`).

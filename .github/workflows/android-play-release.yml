@@ -1,0 +1,123 @@
+name: Android Play release
+
+# workflow_run executes the workflow from the default branch, NOT from the
+# triggering tag. Never download upstream artifacts or check out its code.
+# A failed App Review job must not suppress a successful publish job.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: "Release tag-push run ID (not the Android run ID)"
+        required: true
+        type: string
+      operation:
+        description: "Verify is GET-only. Retry may submit the current main release to production."
+        type: choice
+        options: [verify, retry]
+        default: verify
+        required: true
+
+permissions:
+  contents: read
+
+# Play edits are scoped to the publisher and package, not the tag. A second
+# edit can invalidate the first. Do not interrupt an in-flight commit.
+concurrency:
+  group: android-play-production
+  queue: max
+  cancel-in-progress: false
+
+env:
+  RELEASE_RUN_ID: ${{ github.event.workflow_run.id || inputs.release_run_id }}
+  PLAY_OPERATION: ${{ github.event_name == 'workflow_run' && 'automatic' || inputs.operation }}
+
+jobs:
+  inspect:
+    name: Verify GitHub publication and read Play production
+    if: >-
+      github.repository == 'damianvtran/local-operator-mobile' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.path == '.github/workflows/release.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    environment: android-play-release
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    outputs:
+      tag: ${{ steps.inspect.outputs.tag }}
+      release: ${{ steps.inspect.outputs.release }}
+    steps:
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - &auth
+        id: play
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: ${{ vars.ANDROID_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.ANDROID_PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - id: inspect
+        name: Verify the release run, tag, assets and production state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAY_TOKEN: ${{ steps.play.outputs.access_token }}
+        run: node scripts/ci/android-play-release.ts inspect
+
+  candidate:
+    needs: inspect
+    if: needs.inspect.outputs.tag != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android-play-candidate.yml
+    with:
+      tag: ${{ needs.inspect.outputs.tag }}
+      expected_sha: ${{ github.sha }}
+
+  publish:
+    name: Attach verified assets and submit production for review
+    needs: [inspect, candidate]
+    runs-on: ubuntu-latest
+    environment: android-play-release
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    steps:
+      - *source
+      - *node
+      - name: Refuse a missing artifact ID before download
+        env:
+          ARTIFACT: ${{ needs.candidate.outputs.artifact }}
+        run: '[[ "$ARTIFACT" =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidate
+      - *auth
+      - name: Recheck pins and production before any mutation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAY_TOKEN: ${{ steps.play.outputs.access_token }}
+          RELEASE_ID: ${{ needs.inspect.outputs.release }}
+          RELEASE_TAG: ${{ needs.inspect.outputs.tag }}
+          APK_DIGEST: ${{ needs.candidate.outputs.apk }}
+          AAB_DIGEST: ${{ needs.candidate.outputs.aab }}
+        run: node scripts/ci/android-play-release.ts publish

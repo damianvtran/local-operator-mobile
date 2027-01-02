@@ -1,12 +1,13 @@
 # Store submission — Apple enrollment and hosted preflight
 
-**Status (2026-12-06): iOS App Store approved and live (`v0.1.5`, build `1806`, `Ready for Distribution`); tagged releases now submit automatically for App Store review (`AFTER_APPROVAL`). Google Play remains parked.**
+**Status (2026-12-06): iOS App Store approved and live (`v0.1.5`, build `1806`, `Ready for Distribution`); tagged releases now submit automatically for App Store review (`AFTER_APPROVAL`). For Google Play, follow the protected-main release runbook below.**
 The approved identity is **Local Operator**, bundle **`com.localoperator.mobile`**, primary App Store Connect localization **`English (Canada)` (`en-CA`)**, with Apple Silicon Mac and Vision Pro availability disabled. Publishing uses the Radient Inc. organization account, never the individual desktop-signing team. The active CI Team API key carries `Admin` access in the protected `release` environment. Human enrollment, payment, legal-authority attestations and regulatory filings remain human-only; stop account work at any new login/agreement prompt.
 
 For routine releases after approval, follow [`docs/ci.md` § "Release runbook"](../ci.md#release-runbook):
 1. Land `chore(release): prepare vX.Y.Z` updating `release/build-number.txt` and `release/app-store-notes.md` (validated against [`.github/APP_STORE_NOTES_TEMPLATE.md`](../../.github/APP_STORE_NOTES_TEMPLATE.md)).
 2. Push tag `vX.Y.Z` on `main` — `release.yml` builds/signs the IPA, creates the GitHub Release, uploads to TestFlight (`macos-26`), waits for Apple `VALID` processing (`ubuntu-latest`), updates `whatsNew` on every live localization (`en-CA`), and submits via `reviewSubmissions` with `releaseType: AFTER_APPROVAL` (automatic release once approved).
-3. To verify readiness read-only (`submit=false`), retry a failed submission, or explicitly supersede an in-flight review (`cancel_active_review=true`), use `.github/workflows/app-store-submit.yml` on `main`.
+   Watch the separate [Android Play production workflow](../ci.md#android-play-production) after the Release run completes. Keep `main` at the tagged commit until it finishes.
+3. To verify Apple readiness read-only (`submit=false`), retry a failed submission, or explicitly supersede an in-flight review (`cancel_active_review=true`), use `.github/workflows/app-store-submit.yml` on `main`.
 4. Static App Store listing metadata, screenshots, `contentRightsDeclaration`, and App Review sign-in credentials are preserved automatically by Apple across versions and are **not** overwritten by routine tag runs. Update `store/ios/metadata/review_information/notes.txt` and App Store Connect manually when Guideline 2.3.1(a) review instructions change.
 
 ---
@@ -159,25 +160,15 @@ and the unsigned smoke are not signed-build proof.
 
 ## Resume checklist — Google Play (organization path)
 
-Nothing is prepared in the consoles. In order:
+For initial enrollment, use a Play Console organization account and Play App
+Signing. The first AAB must be uploaded manually. Keep the existing upload key
+for all future signed artifacts; see [keystore handling](android-keystore.md).
 
-1. **Play Console organization account** — D-U-N-S, organization name/address,
-   organization phone and website, a contact, and the one-time 25 USD fee
-   (<https://support.google.com/googleplay/android-developer/answer/6112435>;
-   the required-information list is at
-   <https://support.google.com/googleplay/android-developer/answer/13628312>).
-2. **Upload keystore** — procedure: `docs/publishing/android-keystore.md`
-   (prepared; **not executed**).
-3. **Service-account JSON** → `PLAY_SERVICE_ACCOUNT_JSON_BASE64`: Play Console →
-   *Account details* → note the Cloud Project ID → enable the Google Play
-   Developer API there → create a service account → *Keys → Add key → JSON* →
-   Play Console → **Users and permissions → Invite new users**, paste the service
-   account's email, and **grant the release permissions** (the invite alone is
-   not enough). Play also wants **one build uploaded manually** before the API
-   can publish. Path per <https://docs.fastlane.tools/actions/supply/>.
-4. Set `RELEASE_PLATFORMS=ios,android`, **then** provide the five `ANDROID_*` /
-   Play secrets; the release gate requires credentials for every enabled
-   platform and fails loudly if one is absent.
+For routine production, see [Android Play production](../ci.md#android-play-production).
+Use GitHub OIDC and Workload Identity Federation, never a service account JSON
+key. Grant production release access only for the app. Check the Play Console
+publishing overview and use `operation=verify` before retrying any ambiguous
+submission. Never cancel an active review as a side effect of a tag push.
 
 **Testing note:** Google requires *personal* accounts created after **2023-11-13**
 to run a closed test with **12 testers opted in continuously for 14 days** before
@@ -189,13 +180,10 @@ Organization accounts are outside that page's scope.
 
 ## The platform variable and platform selection
 
-`RELEASE_PLATFORMS` is a **repository variable** holding a comma-separated list:
-`ios`, `android`, or `ios,android`. Unset/empty means `ios`. The `credentials`
-job checks only the enabled platforms' secrets, the platform jobs are skipped
-when not enabled, and `publish` tolerates a skipped platform — landed in PR #75
-(merged 2026-10-09). A `v*` tag with the variable at its default therefore
-requires **only the six Apple signing/API secrets**; the five Play/Android names become
-required once `android` is enabled.
+Leave `RELEASE_PLATFORMS` unset or `ios`. That selector applies to `release.yml`
+only. The protected-main Play workflow runs separately and does not take
+credentials from the tag-enabled `release` environment.
+
 
 ---
 

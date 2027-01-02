@@ -35,15 +35,15 @@ describe("parsePlatforms", () => {
 		}
 	});
 
-	it("accepts each platform and both, in canonical order", () => {
+	it("rejects obsolete tag-based Android deployment, including mixed selectors", () => {
 		expect(platformsOf("ios")).toEqual(["ios"]);
-		expect(platformsOf("android")).toEqual(["android"]);
-		expect(platformsOf("android,ios")).toEqual(["ios", "android"]);
-		expect(platformsOf("ios,android")).toEqual(["ios", "android"]);
+		for (const value of ["android", "android,ios", "ios,android"]) {
+			expect(platformsOf(value)).toContain('unknown platform: "android"');
+		}
 	});
 
 	it("is robust to case, spaces, duplicates and a trailing comma", () => {
-		expect(platformsOf(" iOS , Android ,")).toEqual(["ios", "android"]);
+		expect(platformsOf(" iOS ,")).toEqual(["ios"]);
 		expect(platformsOf("ios,IOS")).toEqual(["ios"]);
 	});
 
@@ -109,9 +109,9 @@ describe("release-platforms CLI", () => {
 	});
 
 	it("writes the canonical list for a hand-typed value", () => {
-		const result = run(" Android , iOS ");
+		const result = run(" iOS ");
 		expect(result.code).toBe(0);
-		expect(result.output).toBe("platforms=ios,android\n");
+		expect(result.output).toBe("platforms=ios\n");
 	});
 
 	it("exits 1 with a workflow error annotation on a junk value, writing no output", () => {

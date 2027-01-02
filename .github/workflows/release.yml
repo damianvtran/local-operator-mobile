@@ -2,34 +2,10 @@ name: Release
 
 # A tag is the release. `v1.2.3` on `main` is the whole instruction.
 #
-# THE ORDER MATTERS, and it is the ADR's order: the full gate runs, the enabled
-# platforms build and sign, the GitHub Release is created with their artefacts
-# attached (APK + AAB for Android, IPA for iOS), and only then do the store
-# uploads run — TestFlight first (macOS), then App Store submission for App
-# Review with automatic release on approval (Linux, once Apple marks the exact
-# build VALID). A release that dies half-way therefore leaves the artefact a
-# user can install (the Release, and TestFlight if already uploaded) rather
-# than a store listing nobody can point at.
-#
-# WHICH PLATFORMS A TAG RELEASES IS A DECISION, NOT AN ACCIDENT OF WHICH SECRETS
-# EXIST. The repository variable `RELEASE_PLATFORMS` (Settings → Secrets and
-# variables → Actions → Variables) is a comma-separated list of `ios` and/or
-# `android`; `scripts/ci/release-platforms.ts` parses it once, in `credentials`,
-# and every later job follows that one output. UNSET OR BLANK MEANS `ios` — a
-# deliberate default, printed in the run summary as such — so a tag cannot fail on
-# the credentials of a platform nobody asked to release (Google Play is parked
-# while Apple goes first). Re-enable Android with `RELEASE_PLATFORMS=ios,android`
-# AND its five secrets: the gate then fails if they are absent. An unknown name
-# (`windows`, or the typo `andriod`) fails the run rather than being ignored.
-#
-# A MISSING CREDENTIAL IS A FAILURE HERE, NOT A SKIP — FOR AN ENABLED PLATFORM.
-# `credentials` below is a hard gate: on a tag, absent signing material or an
-# absent store credential of a platform in `RELEASE_PLATFORMS` stops the run and
-# names every variable that is missing, per platform, so an Apple gap and a Play
-# gap never read alike. A platform that is not enabled is not checked at all. The unsigned, upload-free path
-# exists in android.yml and ios.yml for pull requests — where a fork cannot see a
-# secret anyway — and it is deliberately not reachable from a tag.
-#
+# This tag-context workflow publishes the IPA and handles Apple. After it
+# completes, android-play-release.yml runs on protected main and checks the
+# publish result independently of downstream App Review. Never grant the tag
+# workflow access to the Android key or Play, even on a manual retry.
 # There is NO VERSION BUMP IN THE REPOSITORY. `pyproject.toml`'s analogue here is
 # `app.config.ts`, whose version is a placeholder that CI overrides from the tag
 # (see scripts/ci/version.ts and docs/ci.md, "Versioning"). Before tagging an
@@ -169,18 +145,7 @@ jobs:
     # never the variable, so they cannot disagree with the credentials checked.
     outputs:
       platforms: ${{ steps.platforms.outputs.platforms }}
-    # THE ENVIRONMENT, BECAUSE THIS IS WHERE THE SECRETS ARE READ. `docs/ci.md`
-    # tells the operator to create `release` with a `main` branch rule and a `v*`
-    # tag rule and to keep the credentials of the platforms it releases there
-    # (eleven for both, six for iOS only); a job that reads them but does not
-    # declare the environment sees them EMPTY once they live there, and
-    # `--mode release` hard-fails on the first tag — before any build, and without
-    # the approval prompt that would have surfaced it (QA round 3, Q1; the other
-    # jobs that touch secrets — `android`, `ios`, `publish`, `testflight`,
-    # `app-store` — already declare it). The tag path is covered by the
-    # environment's TAG rule, not its branch rule: GitHub types these patterns,
-    # so `v*` has to be configured as a tag rule or this job is refused on
-    # `refs/tags/v*` (review round 4, M4-1).
+    # Apple credentials remain in `release`; v* requires an explicit tag rule.
     environment: release
     steps:
       - uses: actions/checkout@v7
@@ -224,36 +189,9 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: node scripts/ci/app-store-notes.ts --check --tag "$TAG" --github-summary
 
-      - name: Check the Android signing and Play credentials, by name
-        # Not run while `android` is absent from RELEASE_PLATFORMS: a parked
-        # platform's missing secrets are not this release's problem. Enabled and
-        # missing is still a hard failure.
-        # `!cancelled() &&` so an Apple gap does not hide a Play gap behind it: the
-        # default would stop at the first failed step, and the operator would fix
-        # one platform per run. If `Resolve` failed, `platforms` is empty and this
-        # still does not run.
-        if: ${{ !cancelled() && contains(steps.platforms.outputs.platforms, 'android') }}
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          PLAY_SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON_BASE64 }}
-          # Optional: reported by name, never fails the release (FCM push only).
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-        run: |
-          node scripts/ci/check-secrets.ts --mode release --need ANDROID_KEYSTORE_BASE64,ANDROID_KEYSTORE_PASSWORD,ANDROID_KEY_ALIAS,ANDROID_KEY_PASSWORD,PLAY_SERVICE_ACCOUNT_JSON_BASE64 --optional GOOGLE_SERVICES_JSON_BASE64
-
   fastlane:
     name: The pinned fastlane resolves (${{ matrix.os }})
-    # Runs on EVERY run, dry runs included, and needs no secret and no environment:
-    # a dry run skips `publish`, `ios` and `testflight`, which are the only jobs
-    # that run a lane, so without this job a dry run says nothing about whether the
-    # uploader exists — which is how v0.1.0 reached its TestFlight step with no
-    # fastlane on the runner. Both images that run lanes are covered: ubuntu-latest
-    # (`publish`, the Play lane) and macos-26 (`ios`, through `ios-signed-ipa`, and
-    # `testflight`). `publish` needs this job, so
-    # a missing uploader stops the release before its GitHub Release is created.
+    # Dry runs still prove that the pinned uploader resolves on both images.
     # `fastlane lanes` loads the real Fastfile under the pinned version without
     # running a lane: no credential, no store call.
     strategy:
@@ -283,180 +221,6 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/ci.yml
-
-  android:
-    name: Android (signed AAB + APK)
-    # Build in parallel with `gate` to cut wall-clock release time; `publish`
-    # remains gated on `gate` succeeding before any Release or store upload.
-    needs: [version, credentials]
-    if: ${{ inputs.dry_run != true && contains(needs.credentials.outputs.platforms, 'android') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    # Where the signing material lives, and where required reviewers can be
-    # configured once there is more than one maintainer (ADR 0004).
-    environment: release
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # The build number is the commit count of the ref being built, so a
-          # shallow clone would derive a number that is too low — the exact
-          # failure the counter exists to prevent.
-          fetch-depth: 0
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: gradle/actions/setup-gradle@b9bee63ef481cc545e4517ec730544a4d8b1dfa0 # v6.4.0
-        with:
-          cache-read-only: true
-
-      - name: Configure ccache for Android NDK/CMake
-        run: |
-          set -euo pipefail
-          command -v ccache >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache)
-          {
-            echo "CCACHE_DIR=$HOME/.cache/ccache"
-            echo "CCACHE_MAXSIZE=512M"
-            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
-            echo "CCACHE_COMPILERCHECK=content"
-            echo "CCACHE_NOHASHDIR=true"
-            echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
-            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
-            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
-          } >> "$GITHUB_ENV"
-          cat <<'EOF' > "$RUNNER_TEMP/ccache.init.gradle"
-          allprojects { proj ->
-              def wireCcache = {
-                  def components = proj.extensions.findByName("androidComponents")
-                  if (components != null) {
-                      try {
-                          components.finalizeDsl { ext ->
-                              try {
-                                  def cmake = ext.defaultConfig?.externalNativeBuild?.cmake
-                                  if (cmake != null) {
-                                      cmake.arguments(
-                                          "-DCMAKE_C_COMPILER_LAUNCHER=ccache",
-                                          "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
-                                      )
-                                  }
-                              } catch (Throwable ignored) {}
-                          }
-                      } catch (Throwable ignored) {}
-                  }
-              }
-              proj.pluginManager.withPlugin("com.android.application") { wireCcache() }
-              proj.pluginManager.withPlugin("com.android.library") { wireCcache() }
-          }
-          EOF
-
-      - name: Restore Android C++ ccache (read-only)
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.cache/ccache
-          key: android-ccache-v2-arm-${{ hashFiles('pnpm-lock.yaml', 'modules/**', '!modules/**/build/**', '!modules/**/.cxx/**', '!modules/**/.gradle/**', 'plugins/**') }}
-          restore-keys: |
-            android-ccache-v2-arm-
-            android-ccache-v2-arm64-v8a-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Derive the version from the tag
-        # The tag supplies the version; `release/build-number.txt` supplies the
-        # build number, and the script refuses a tag whose number would not
-        # outrank both the previous release and this commit's count. The tag arrives
-        # through `env:` like every other non-literal in a shell body (review m3).
-        env:
-          TAG: ${{ needs.version.outputs.tag }}
-        run: node scripts/ci/version.ts --write --ref-type tag --ref-name "$TAG"
-
-      - name: Materialise the FCM config (optional)
-        # Android Team Bridge push needs google-services.json; the build does not.
-        # Absent secret -> notice and a push-disabled build; present but wrong ->
-        # hard failure (scripts/ci/google-services.ts says why). Written under
-        # RUNNER_TEMP and exported as GOOGLE_SERVICES_JSON_PATH, which
-        # app.config.ts reads, so prebuild applies the Google Services plugin.
-        env:
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-        run: node scripts/ci/google-services.ts
-
-      - name: Generate the native project
-        run: pnpm exec expo prebuild --platform android --clean --no-install
-
-      - name: Decode the release keystore
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          umask 077
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/android-release.keystore"
-          # A blob that decodes but is not a keystore is the failure that wastes
-          # an hour at release time: fail here, where the message names the
-          # secret. `:env` keeps the password out of the process list.
-          keytool -list -keystore "$RUNNER_TEMP/android-release.keystore" \
-            -storepass:env ANDROID_KEYSTORE_PASSWORD >/dev/null
-
-      - name: Build the signed AAB and APK
-        env:
-          # Environment variables, never `-P`: Gradle properties land in the
-          # process list and in the log, while variables set from secrets are
-          # masked. `--no-daemon` because a Gradle daemon reuses the environment
-          # of whichever client started it.
-          LO_RELEASE_STORE_FILE: ${{ runner.temp }}/android-release.keystore
-          LO_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          LO_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          LO_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          cd android
-          ccache -z || true
-          ./gradlew bundleRelease assembleRelease --init-script "$RUNNER_TEMP/ccache.init.gradle" --build-cache -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
-          ccache -s || true
-
-      - name: Assert the artefacts are signed with a release key
-        # `assembleRelease` will happily produce an APK signed by whatever its
-        # signing config says, and the Expo template's release build type points
-        # at the DEBUG keystore. So the artefact is verified rather than assumed:
-        # the APK must carry a signature, and that signature must not be the
-        # shared debug key. The digest is printed into the log so the release
-        # record says which key signed what.
-        run: |
-          set -euo pipefail
-          # `apksigner` ships with the Android build-tools but is not on PATH.
-          apksigner=$(ls -1 "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner | sort -V | tail -1)
-          echo "apksigner: $apksigner"
-          "$apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk \
-            | tee "$RUNNER_TEMP/apk-certs.txt"
-          if grep -qi 'CN=Android Debug' "$RUNNER_TEMP/apk-certs.txt"; then
-            echo "::error::the release APK is signed with the DEBUG keystore — the signing config did not take effect"
-            exit 1
-          fi
-
-      - name: Upload the signed artefacts
-        # Through the shared action, which stages both Gradle outputs into one
-        # directory first: naming two paths roots the artefact at their least
-        # common ancestor, which the download turns into
-        # `artifacts/bundle/release/…` (review round 3, B1). `ci.yml`'s
-        # `release-staging` probe uses this same action, so the shape cannot
-        # drift from the step that consumes it.
-        uses: ./.github/actions/upload-android-release
-        with:
-          aab: android/app/build/outputs/bundle/release/app-release.aab
-          apk: android/app/build/outputs/apk/release/app-release.apk
-
-      - name: Remove the decoded keystore
-        if: always()
-        run: rm -f "$RUNNER_TEMP/android-release.keystore"
 
   ios:
     name: iOS (signed IPA)
@@ -636,18 +400,12 @@ jobs:
 
   publish:
     name: GitHub Release, then the stores
-    needs: [version, credentials, fastlane, gate, android, ios]
-    # `always()` is what lets a SKIPPED platform job (one `RELEASE_PLATFORMS` did not
-    # enable) not skip the Release with it: without it a skipped `needs` entry skips
-    # this job. Everything `always()` would otherwise forgive is then required
-    # EXPLICITLY, because `!failure()` alone is only a transitive guarantee:
-    # `credentials`, `fastlane` and `gate` must be `success` (a gate that was
-    # skipped or never resolved must not publish, and an uploader that never
-    # resolved must not create the Release it exists to fill), and `!failure()`
-    # still stops the Release when an enabled platform failed to build. Only a
-    # platform's own SKIP is tolerated. An enabled platform whose artefact is
-    # absent still fails loudly at its `download-artifact` step.
-    if: ${{ always() && !cancelled() && !failure() && needs.credentials.result == 'success' && needs.fastlane.result == 'success' && needs.gate.result == 'success' && inputs.dry_run != true }}
+    needs: [version, credentials, fastlane, gate, ios]
+    if: >-
+      always() && !cancelled() && !failure() &&
+      needs.version.result == 'success' && needs.credentials.result == 'success' &&
+      needs.fastlane.result == 'success' && needs.ios.result == 'success' &&
+      needs.gate.result == 'success' && inputs.dry_run != true
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: release
@@ -655,7 +413,6 @@ jobs:
     # failed or not, so it still names the step that stopped this job.
     outputs:
       release_outcome: ${{ steps.release.outcome }}
-      play_outcome: ${{ steps.play.outcome }}
     # The one job that elevates, and only for the Release it creates.
     permissions:
       contents: write
@@ -663,17 +420,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      # Before the Release is created, not just before the upload: a runner that
-      # cannot install the uploader must fail while there is still nothing
-      # published to clean up (v0.1.0 created its Release, then died here).
-      - uses: ./.github/actions/setup-fastlane
-
-      - uses: actions/download-artifact@v8
-        if: contains(needs.credentials.outputs.platforms, 'android')
-        with:
-          name: android-release
-          path: artifacts
 
       - uses: actions/download-artifact@v8
         if: contains(needs.credentials.outputs.platforms, 'ios')
@@ -751,33 +497,10 @@ jobs:
             echo "::error::no release asset for platforms '$PLATFORMS'"
             exit 1
           fi
-          gh release create "$TAG" \
+          gh release create "$TAG" --verify-tag \
             --title "Local Operator $VERSION" \
             --notes-file notes.md \
             "${assets[@]}"
-
-      - name: Decode the Play service account
-        if: contains(needs.credentials.outputs.platforms, 'android')
-        env:
-          PLAY_SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON_BASE64 }}
-        run: |
-          set -euo pipefail
-          umask 077
-          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON_BASE64" | base64 --decode > "$RUNNER_TEMP/play-service-account.json"
-
-      - name: Upload the AAB to the Play internal track (fastlane)
-        id: play
-        if: contains(needs.credentials.outputs.platforms, 'android')
-        env:
-          SUPPLY_JSON_KEY: ${{ runner.temp }}/play-service-account.json
-          # The SAME path the staging step produced, which is the whole of QA Q1:
-          # the store steps used to be handed the pre-rename location.
-          LO_ANDROID_AAB: ${{ github.workspace }}/artifacts/local-operator-${{ needs.version.outputs.version }}.aab
-        run: bundle exec fastlane android internal
-
-      - name: Remove the decoded Play credential
-        if: always()
-        run: rm -f "$RUNNER_TEMP/play-service-account.json"
 
   testflight:
     name: TestFlight upload (macOS)
@@ -965,7 +688,6 @@ jobs:
           # not be reported as an upload. `success`, `failure`, `skipped` or
           # `cancelled` (empty if the output was never set).
           RELEASE_OUTCOME: ${{ needs.publish.outputs.release_outcome }}
-          PLAY_OUTCOME: ${{ needs.publish.outputs.play_outcome }}
           # The `testflight` and `app-store` JOBS' results, not a step's.
           TESTFLIGHT_OUTCOME: ${{ needs.testflight.result }}
           APP_STORE_OUTCOME: ${{ needs.app-store.result }}
@@ -977,13 +699,8 @@ jobs:
           uploaded=()
           not_done=()
           if [ "$RELEASE_OUTCOME" = success ]; then
-            case ",$PLATFORMS," in *,android,*) attached+=("signed APK" "signed AAB") ;; esac
             case ",$PLATFORMS," in *,ios,*) attached+=("IPA") ;; esac
           fi
-          case ",$PLATFORMS," in *,android,*)
-            if [ "$PLAY_OUTCOME" = success ]; then uploaded+=("Play internal track")
-            else not_done+=("Play internal track (${PLAY_OUTCOME:-not reached})"); fi ;;
-          esac
           case ",$PLATFORMS," in *,ios,*)
             if [ "$TESTFLIGHT_OUTCOME" = success ]; then uploaded+=("TestFlight")
             else not_done+=("TestFlight (${TESTFLIGHT_OUTCOME:-not reached})"); fi
@@ -1007,7 +724,8 @@ jobs:
             echo "| published build number (versionCode / CFBundleVersion) | \`$BUILD_NUMBER\` |"
             echo "| GitHub Release | https://github.com/$REPOSITORY/releases/tag/$TAG |"
             echo
-            echo "Platforms in this release: **${PLATFORMS:-none}**"
+            echo "Platforms in this workflow: **${PLATFORMS:-none}**"
+            echo "On tag pushes, see [Android Play release](https://github.com/$REPOSITORY/actions/workflows/android-play-release.yml) after this run completes."
             echo
             echo "Attached: $(join_list ${attached[@]+"${attached[@]}"}). Uploaded: $(join_list ${uploaded[@]+"${uploaded[@]}"})."
             if [ "${#not_done[@]}" -gt 0 ]; then
