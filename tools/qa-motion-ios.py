@@ -160,17 +160,22 @@ def connection_helper(origin, password):
 ''' + PRIMER
 
 
-def admission(origin):
+def admission(origin, label='connect'):
     port = int(origin.rsplit(':', 1)[1])
     with urllib.request.urlopen(f'http://127.0.0.1:{port}/__mock/record', timeout=5) as res:
         requests = json.load(res)['requests']
-    rows = []
+    rows, timings = [], []
+    kinds = {('POST', '/login'): 'login', ('GET', '/api/sessions'): 'list',
+             ('GET', '/'): 'redirect', ('GET', '/login'): 'login-form',
+             ('GET', '/api/models'): 'models', ('POST', '/api/sessions/start'): 'start'}
     for row in requests:
         endpoint = (row.get('method'), row.get('path', '').split('?')[0])
-        if endpoint == ('POST', '/login'):
-            rows.append(('login', row['status']))
-        elif endpoint == ('GET', '/api/sessions'):
-            rows.append(('list', row['status']))
+        kind = kinds.get(endpoint)
+        if kind:
+            timings.append(dict(kind=kind, status=row['status'], at=row.get('at'), serverMs=row.get('ms')))
+            if kind in ('login', 'list'):
+                rows.append((kind, row['status']))
+    save(label + '-transport.json', timings)
     save('native-admission.json', rows)
     print('Native admission (method classes and status only):', rows)
     return ('login', 303) in rows and ('list', 200) in rows[rows.index(('login', 303)) + 1:]
@@ -190,7 +195,7 @@ def driver_evidence(label, steps, log, failed):
     print('Last driver operations:', commands[-4:])
     if not failed:
         return
-    if label != 'connect':
+    if not label.startswith('connect'):
         screenshot(label + '-failed')
         return
     result = run('maestro', '--device', udid, 'hierarchy', timeout=600)
@@ -212,14 +217,14 @@ def driver_evidence(label, steps, log, failed):
         for child in node.get('children') or []:
             walk(child, depth + 1)
     walk(tree)
-    save('connect-screen.json', {'controls': boxes, 'verdictKeys': verdicts})
+    save(label + '-screen.json', {'controls': boxes, 'verdictKeys': verdicts})
     print('Visible control IDs and verdict keys:', sorted(boxes), verdicts)
     # Only crop the test/answer card bounded by two known controls below
     # both input fields. No export without a proven point-to-pixel mapping.
     test, save_button = boxes.get('own-tunnel-test'), boxes.get('custom-connect')
     if ('home-screen' in boxes or 'notification-primer-not-now' in boxes) and not any(
             name.startswith(('custom-', 'own-tunnel-')) for name in boxes):
-        screenshot('connect-home-failed')
+        screenshot(label + '-home-failed')
         return
     if not test or not save_button or not frames or 'return' in boxes:
         return
@@ -235,11 +240,12 @@ def driver_evidence(label, steps, log, failed):
     top, bottom = round(test[1] * scale), min(height, round(save_button[3] * scale))
     if 0 < top < bottom and test[3] <= save_button[1]:
         run('sips', '--cropToHeightWidth', str(bottom - top), str(width),
-            '--cropOffset', str(top), '0', raw, '--out', out / 'connect-test-card.png')
+            '--cropOffset', str(top), '0', raw, '--out', out / (label + '-test-card.png'))
 
 
 def flow(label, steps, bundle=APP):
     print('Driving', label)
+    started = time.monotonic()
     # All Maestro output (including failure images and typed inputs) stays private.
     path = work / (label + '.yaml')
     header = f'appId: {bundle}\n'
@@ -257,13 +263,14 @@ def flow(label, steps, bundle=APP):
                 os.killpg(driver.pid, signal.SIGKILL)
                 log, _ = driver.communicate()
             try:
-                if label == 'connect':
+                if label.startswith('connect'):
                     steps += (work / 'connect-relay-ios.yaml').read_text()
                 driver_evidence(label, steps, log, bool(driver.returncode))
             except Exception as exc:
                 print('Additional driver evidence unavailable:', type(exc).__name__)
             require(driver.returncode == 0, 'Maestro failed: ' + label)
     finally:
+        save(label + '-driver-time.json', dict(elapsedSeconds=time.monotonic() - started))
         path.unlink()
 
 
@@ -338,6 +345,138 @@ def check_send(origin, *, sent=True):
     require(match, 'first prompt not admitted exactly once to the new session')
 
 
+def transient_test(rows, commands, screen):
+    # Exactly the R3 fault boundary: authenticated POST, no list, disabled
+    # Save and a completed transport refusal. Never retry login rejection,
+    # a save, a stale selector, an incomplete UI transition, or a send.
+    ui = screen['controls']
+    if ['COMPLETED', ['own-tunnel-test']] not in commands:
+        return False
+    return (rows == [['login', 303]] and {'own-tunnel-test', 'custom-connect'} <= ui.keys()
+            and bool({'verdict_unreachable', 'verdict_timeout'} & set(screen['verdictKeys']))
+            and ['FAILED', ['custom-connect']] in commands
+            and ['COMPLETED', ['custom-connect']] not in commands[commands.index(['COMPLETED', ['own-tunnel-test']]) + 1:])
+
+
+def connect(origin, password):
+    helper = work / 'connect-relay-ios.yaml'
+    steps = connection_helper(origin, password)
+    helper.write_text(steps)
+    try:
+        try:
+            flow('connect', CONNECT)
+        except RuntimeError:
+            admission(origin)
+            files = [out / name for name in ('native-admission.json', 'connect-commands.json', 'connect-screen.json')]
+            if not all(path.exists() for path in files) or not transient_test(*(json.loads(path.read_text()) for path in files)):
+                raise
+            check_send(origin, sent=False)
+            # R3's transient occurred once. Use a single warm, read-only
+            # connection-test recovery on the same form, without retyping.
+            print('Observed authenticated transport interruption; retesting existing form')
+            tail = steps[steps.index('- assertVisible:\n    id: custom-connect'):]
+            helper.write_text(f'appId: {APP}\n---\n' + tail)
+            flow('connect-retest', CONNECT[CONNECT.index('- runFlow:'):])
+    finally:
+        helper.unlink()
+        admitted = admission(origin, 'final-connect')
+    require(admitted, 'native login and list not witnessed')
+
+
+@contextlib.contextmanager
+def transport_monitor():
+    # CFNetwork events can contain URLs. Project only Apple error domain,
+    # code and time into evidence; never publish the event or its userInfo.
+    path = work / 'connect-private.log'
+    predicate = 'process == "LocalOperator" AND (subsystem == "com.apple.CFNetwork" OR subsystem == "com.apple.network")'
+    live = False
+    try:
+        with path.open('w') as log, group('xcrun', 'simctl', 'spawn', udid, 'log', 'stream',
+                '--style', 'compact', '--level', 'info', '--predicate', predicate, stdout=log, stderr=sp.DEVNULL) as monitor:
+            try:
+                yield
+            finally:
+                live = monitor.poll() is None
+    finally:
+        errors = []
+        for line in path.read_text(errors='replace').splitlines():
+            stamp = re.match(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?', line)
+            for domain, code in re.findall(r'(NSURLErrorDomain|kCFErrorDomainCFNetwork|NSPOSIXErrorDomain|Error Domain=NWError)\s+Code=(-?\d{1,5})\b', line):
+                errors.append(dict(time=stamp[0] if stamp else None, domain=domain, code=int(code)))
+            for code in re.findall(r'finished with error \[(-?\d{1,5})\]', line):
+                errors.append(dict(time=stamp[0] if stamp else None, domain='task', code=int(code)))
+        save('native-network.json', dict(monitorAlive=live, errors=errors))
+
+
+def exercise(origin):
+    # A media or driver failure never erases other phases. Record the failure
+    # immediately and fail the job at the end. Never replay a prompt tap.
+    results = {}
+    @contextlib.contextmanager
+    def phase(name):
+        started = time.monotonic()
+        entry = results[name] = dict(startEpoch=time.time(), status='running')
+        save('phases.json', results)
+        try:
+            yield
+            entry.update(status='completed')
+        except Exception as exc:
+            entry.update(status='failed', error=type(exc).__name__)
+            print('Failed phase:', name, entry['error'])
+            with contextlib.suppress(Exception):
+                screenshot(name + '-failure')
+        finally:
+            entry.update(elapsedSeconds=time.monotonic() - started)
+            save('phases.json', results)
+
+    with phase('home'):
+        screenshot('connected-home')
+    with phase('new'):
+        capture('new')
+    invoked = False
+    def send_once():
+        nonlocal invoked
+        require(not invoked, 'send already attempted')
+        invoked = True
+        flow('send', SEND)
+    with phase('first-send'):
+        capture('first-send', send_once)
+    if not invoked:
+        # Recording setup failed before the first UI action, never after it.
+        with phase('send-without-recorder'):
+            send_once()
+    with phase('send-receipt'):
+        check_send(origin)
+    confirmed = results['send-receipt']['status'] == 'completed'
+    with phase('active'):
+        capture('active' if confirmed else 'post-send-unconfirmed')
+    settings = 'com.apple.Preferences'
+    with phase('lifecycle'), lifecycle():
+        with phase('background'):
+            sim('launch', settings)
+            capture('background')
+        with phase('resumed'):
+            sim('launch', APP)
+            capture('resumed')
+    with phase('motion-settings'):
+        sim('launch', settings)
+        flow('accessibility', MOTION, settings)
+        screenshot('motion-before')
+        flow('reduce', '''- tapOn: "Reduce Motion(,.*)?"
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible: "Reduce Motion(,.*)?"
+''', settings)
+        screenshot('motion-settings')
+    with phase('reduced'):
+        sim('launch', APP)
+        capture('reduced' if results['motion-settings']['status'] == 'completed' else 'motion-unconfirmed')
+    with phase('final-receipt'):
+        check_send(origin)
+    failed = [name for name, entry in results.items() if entry['status'] != 'completed']
+    require(not failed, 'Incomplete iOS phases: ' + ', '.join(failed))
+
+
 def walk():
     global process
     with group('node', 'tools/qa-motion-ios.ts', stdin=sp.PIPE, stdout=sp.PIPE) as relay:
@@ -348,46 +487,16 @@ def walk():
         probe = json.loads(relay.stdout.readline())
         origin = probe.pop('origin')
         save('relay.json', probe)
-        helper = work / 'connect-relay-ios.yaml'
-        helper.write_text(connection_helper(origin, password))
-        try:
-            flow('connect', CONNECT)
-        finally:
-            helper.unlink()
-            admitted = admission(origin)
-        require(admitted, 'native login and list not witnessed')
-        screenshot('connected-home')
+        with transport_monitor():
+            connect(origin, password)
         process = pid()
         check_send(origin, sent=False)
-        capture('new')
         try:
-            capture('first-send', lambda: flow('send', SEND))
+            exercise(origin)
         finally:
-            check_send(origin)
-        capture('active')
-        # Background the real process, never simulate suspension with SIGSTOP.
-        settings = 'com.apple.Preferences'
-        with lifecycle():
-            sim('launch', settings)
-            capture('background')
-            sim('launch', APP)
-            capture('resumed')
-        sim('launch', settings)
-        try:
-            flow('accessibility', MOTION, settings)
-            screenshot('motion-before')
-            flow('reduce', '''- tapOn: "Reduce Motion(,.*)?"
-- waitForAnimationToEnd:
-    timeout: 3000
-- assertVisible: "Reduce Motion(,.*)?"
-''', settings)
-        finally:
-            screenshot('motion-settings')
-        sim('launch', APP)
-        capture('reduced')
-        check_send(origin)
-        relay.stdin.close()
-        require(relay.wait(timeout=180) == 0, 'relay teardown failed')
+            admission(origin, 'full-run')
+            relay.stdin.close()
+            require(relay.wait(timeout=180) == 0, 'relay teardown failed')
 
 
 @contextlib.contextmanager

@@ -3,16 +3,18 @@
 import AVFoundation
 import Foundation
 
+enum CaptureError: Error { case noVideo, notReadable, badSample, incomplete }
+
 func decode(_ file: String) throws {
     let asset = AVURLAsset(url: URL(fileURLWithPath: file))
     let reader = try AVAssetReader(asset: asset)
-    guard let track = asset.tracks(withMediaType: .video).first else { fatalError("no video track") }
+    guard let track = asset.tracks(withMediaType: .video).first else { throw CaptureError.noVideo }
     let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
     ])
     output.alwaysCopiesSampleData = false
     reader.add(output)
-    guard reader.startReading() else { fatalError("cannot decode recording") }
+    guard reader.startReading() else { throw CaptureError.notReadable }
     var previous = [UInt8]()
     var ptsList = [Double]()
     var csv = "pts_seconds,mean_abs_rgb_delta\n"
@@ -21,7 +23,7 @@ func decode(_ file: String) throws {
     // the PNGs for foreground occlusion, and compare with Reduce Motion.
     while let sample = output.copyNextSampleBuffer() {
         let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-        guard pts.isFinite, let image = CMSampleBufferGetImageBuffer(sample) else { fatalError("bad sample") }
+        guard pts.isFinite, let image = CMSampleBufferGetImageBuffer(sample) else { throw CaptureError.badSample }
         ptsList.append(pts)
         CVPixelBufferLockBaseAddress(image, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
@@ -45,7 +47,7 @@ func decode(_ file: String) throws {
         csv += "\(pts),\(change)\n"
         previous = current
     }
-    guard reader.status == .completed, !previous.isEmpty else { fatalError("incomplete capture") }
+    guard reader.status == .completed, !previous.isEmpty else { throw CaptureError.incomplete }
     try csv.write(toFile: file + ".csv", atomically: true, encoding: .utf8)
     let gaps = zip(ptsList.dropFirst(), ptsList).map { ($0.0 - $0.1) * 1000 }.sorted()
     let name = URL(fileURLWithPath: file).lastPathComponent
@@ -56,4 +58,13 @@ func decode(_ file: String) throws {
     }
 }
 
-for file in CommandLine.arguments.dropFirst() { try decode(file) }
+// One incomplete recording must not suppress evidence from later phases.
+var failed = false
+for file in CommandLine.arguments.dropFirst() {
+    do { try decode(file) }
+    catch {
+        failed = true
+        print(URL(fileURLWithPath: file).lastPathComponent, "decode failed:", error)
+    }
+}
+if failed { exit(1) }

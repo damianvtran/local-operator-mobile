@@ -1,11 +1,9 @@
 // Disposable CI sidecar. stdin carries the per-run password, not argv or logs.
-// As in theme-ios-proof.ts, iOS ATS needs a .local name, never a real tunnel.
-
-import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+// The shipped NSAllowsLocalNetworking admits unqualified names (ADR 0002).
+// localhost is also explicitly admitted by profile.ts and the mock, unlike a
+// literal 127/8 ATS exception. Avoid mDNS during the native eight-second test.
 import { lookup } from "node:dns/promises";
 import { createInterface } from "node:readline";
-import { setTimeout as delay } from "node:timers/promises";
 import { probeNativeRelay } from "../scripts/ci/native-relay-preflight.ts";
 import { createRelay } from "./mock-relay/relay.ts";
 
@@ -19,31 +17,14 @@ const relay = createRelay({
 	password,
 });
 const { port } = await relay.listen();
-const name = `motion-${randomBytes(6).toString("hex")}`;
-const host = `${name}.local`;
-const origin = `http://${host}:${port}`;
-relay.state.allowedOrigins = [...(relay.state.allowedOrigins ?? []), origin];
-const publisher = spawn(
-	"/usr/bin/dns-sd",
-	["-P", name, "_http._tcp", "local.", String(port), host, "127.0.0.1"],
-	{ stdio: "ignore" },
-);
+const origin = `http://localhost:${port}`;
 try {
-	// Inherit theme-ios-proof's DNS budget. Reject any non-loopback address.
-	for (let attempt = 0; attempt < 30; attempt++) {
-		const rows = await Promise.race([
-			lookup(host, { all: true }).catch(() => []),
-			delay(2000, [], { ref: false }),
-		]);
-		if (rows.length) {
-			if (rows.some((r) => r.address !== "127.0.0.1"))
-				throw Error("nonlocal relay");
-			break;
-		}
-		if (attempt === 29 || publisher.exitCode !== null)
-			throw Error("mDNS unavailable");
-		await delay(250);
-	}
+	const rows = await lookup("localhost", { all: true });
+	if (
+		!rows.some((r) => r.address === "127.0.0.1") ||
+		rows.some((r) => r.address !== "127.0.0.1" && r.address !== "::1")
+	)
+		throw Error("localhost must resolve only to loopback");
 	const negative = await fetch(`${origin}/api/sessions`, {
 		signal: AbortSignal.timeout(5000),
 	});
@@ -60,6 +41,5 @@ try {
 	console.log(JSON.stringify({ origin, anonymous: negative.status, ...probe }));
 	await input.next();
 } finally {
-	publisher.kill();
 	await relay.shutdown();
 }

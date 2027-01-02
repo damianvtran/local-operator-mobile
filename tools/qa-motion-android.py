@@ -45,6 +45,7 @@ def connection_receipt(port):
         return [int(req['status']) for req in requests if req.get('method') == method
                 and req.get('path', '').partition('?')[0] == path]
     event('connection', login=statuses('POST', '/login'), sessions=statuses('GET', '/api/sessions'))
+    return len(requests)
 
 
 @contextmanager
@@ -84,19 +85,64 @@ def ledger(port, submitted):
               and cmd['body']['text'] == MESSAGE, 'Wrong first send')
 
 
-def maestro(name, steps, *env):
+# ADR 0003 permits one reported re-run. Spend it only on driver startup,
+# never on a failed assertion, interaction, or an already admitted login.
+recovery_used = False
+
+
+def maestro(name, steps, *env, signin_port=None):
+    global recovery_used
     # Both flows and private Maestro diagnostics live outside the artifact.
     # Do not echo argv even on failure.
     flow = TEMP / f'{name}.yaml'
     flow.write_text('appId: ${APP_ID}\n---\n' + steps)
-    argv = ['maestro', 'test', '--test-output-dir', str(TEMP / 'driver'),
-            '-e', f'APP_ID={APP}', *env, str(flow)]
-    result = sp.run(argv, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, start_new_session=True)
-    # Only expose control names reached, never the command's text or values.
+    # 2.11.0 AndroidDriver.kt defaults to 15 s for instrumentation and
+    # reachability. Runs 53219964765 / 53221999972: whole sign-in invocation
+    # (upper bound on startup), n=2, median 61.76 s, max 98.25 s; inherit
+    # await-emulator-ready.sh's 180 s budget. No UI wait is extended.
+    driver_env = dict(os.environ, MAESTRO_DRIVER_STARTUP_TIMEOUT='180000')
     ids = re.findall(r'(?:id|text): "?([A-Za-z-]+)', steps + (TEMP / 'connect-relay.yaml').read_text())
-    controls = sorted({key for key in ids if key in result.stdout}, key=result.stdout.find)
-    event(name, driver_exit=result.returncode, controls=controls)
-    check(result.returncode == 0, f'Maestro {name} failed')
+    startup = ('AndroidDriverTimeoutException', 'AndroidInstrumentationSetupFailure',
+               'driver did not start up in time', 'instrumentation could not be initialized',
+               'DeviceServerDiedException', 'device offline', 'DeviceUnreachableException')
+    assertions = ('Assertion is false', 'Element not found', 'AssertionError', 'AssertionFailed')
+    markers = startup + assertions + ('StatusRuntimeException', 'INSTALL_FAILED', 'not installed',
+                                     'No devices', 'Timed out', 'Flow failed', 'YAML', 'Invalid flow')
+    for attempt in (1, 2):
+        start = time.monotonic()
+        event('driver-start', flow=name, attempt=attempt)
+        argv = ['maestro', '--device', os.environ['ANDROID_SERIAL'], 'test',
+                '--test-output-dir', str(TEMP / f'driver-{name}-{attempt}'),
+                '-e', f'APP_ID={APP}', *env, str(flow)]
+        result = sp.run(argv, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, errors='replace',
+                        start_new_session=True, env=driver_env)
+        # Only publish fixed diagnostics. Raw output, screenshots and hierarchy
+        # can contain a typed password, even if the client never reached login.
+        controls = sorted({key for key in ids if key in result.stdout}, key=result.stdout.find)
+        flags = [m for m in markers if m.lower() in result.stdout.lower()]
+        event(name, driver_exit=result.returncode, attempt=attempt, seconds=time.monotonic() - start,
+              controls=controls, signals=flags, output_lines=len(result.stdout.splitlines()))
+        if result.returncode == 0:
+            return
+        # No raw device output in the receipt, including on a failed login.
+        state = sp.run(['adb', 'get-state'], capture_output=True)
+        online = state.returncode == 0 and state.stdout.strip() == b'device'
+        running = online and sp.run(['adb', 'shell', 'pidof', APP], capture_output=True).returncode == 0
+        event('driver-failure', flow=name, online=online, app_running=running)
+        # R3 emitted no control, no relay traffic, and failed 25 s after
+        # warm-up. Even if Maestro omits the exception, the clear-state
+        # sign-in may restart only if the fixture saw zero requests.
+        if recovery_used or controls or set(flags).intersection(assertions):
+            break
+        if signin_port is not None:
+            if connection_receipt(signin_port):
+                break
+        elif not set(flags).intersection(startup):
+            break
+        recovery_used = True
+        print('::warning::Maestro failed before any control; rechecking ADB before one driver restart')
+        sp.run(['sh', 'scripts/ci/await-emulator-ready.sh'], check=True)
+    raise RuntimeError(f'Maestro {name} failed')
 
 
 def motion(enabled):
@@ -224,6 +270,16 @@ def run(port, password):
     check(shell('sha256sum', installed).split()[0] == json.loads((OUT / 'source.json').read_text())['apk'],
           'Installed APK differs from signed artifact')
     sp.run(['sh', 'scripts/ci/await-emulator-ready.sh', APP], check=True)
+    # Before any credentials reach the app, witness a real native launch on
+    # the serial the driver will use. Keep only this clean pre-login frame.
+    serial = sp.check_output(['adb', 'get-serialno'], text=True).strip()
+    check(serial == os.environ['ANDROID_SERIAL'] and serial.startswith('emulator-'), 'Unexpected AVD')
+    component = shell('cmd', 'package', 'resolve-activity', '--brief', APP).splitlines()[-1]
+    check(component.startswith(APP + '/'), 'Missing launcher activity')
+    started = shell('am', 'start', '-W', '-n', component)
+    check('Status: ok' in started, 'Launch failed before driver startup')
+    foreground(shell('pidof', '-s', APP))
+    event('preflight', geometry=shot('preflight-uncredentialed'))
     # First-arrival notification consent is a native Modal, which can hide
     # Home's root from Android accessibility. Handle it before the helper's
     # terminal Home check, not after a check that may never be satisfied.
@@ -255,7 +311,7 @@ def run(port, password):
     id: notification-primer
 - assertNotVisible:
     id: startup-transcript
-''', '-e', f'RELAY_URL=http://10.0.2.2:{port}', '-e', f'RELAY_PASSWORD={password}')
+''', '-e', f'RELAY_URL=http://10.0.2.2:{port}', '-e', f'RELAY_PASSWORD={password}', signin_port=port)
     ledger(port, False)
     pid = shell('pidof', '-s', APP)
     motion(True)
